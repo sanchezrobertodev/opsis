@@ -1,5 +1,5 @@
 {
- "endpoint": "fal-ai/kling-video/v4/image-to-video",
+ "endpoint": "kling/v4/image-to-video",
  "variant": null,
  "input": {
   "duration": {
@@ -10,6 +10,9 @@
   },
   "end_image_url": {
    "type": "null|string"
+  },
+  "hdr": {
+   "type": "boolean"
   },
   "middle_image_urls": {
    "type": "array<string>|null",
@@ -26,7 +29,8 @@
    "type": "string",
    "enum": [
     "720p",
-    "1080p"
+    "1080p",
+    "4k"
    ],
    "default": "1080p"
   },

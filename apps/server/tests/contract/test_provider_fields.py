@@ -242,7 +242,7 @@ def test_kling_4_fal_sends_frames_and_shots():
     assert p["resolution"] == "1080p" and p["duration"] == 5 and "aspect_ratio" not in p
     shots = [{"prompt": "wide", "duration": 4}, {"prompt": "close", "duration": 3}]
     endpoint, p, _ = payload("kling-4.0", "kling-4.0@fal", "multi_shot", {"shots": shots}, prompt="")
-    assert endpoint == "fal-ai/kling-video/v4/text-to-video"
+    assert endpoint == "kling/v4/text-to-video"
     assert p["multi_prompt"] == shots and "prompt" not in p
     with pytest.raises(Exception, match="at most 512 characters"):
         payload("kling-4.0", "kling-4.0@fal", "multi_shot", {"shots": [{"prompt": "x" * 513, "duration": 4}, *shots]},
