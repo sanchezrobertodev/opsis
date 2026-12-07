@@ -35,6 +35,8 @@ elements: {strategy: lora, lora_base: wan-2.2-a14b}
 routes:
   - id: wan-2.2-image@fal
     provider: fal
+    # fal retires its Wan 2.2 endpoints (VACE too) on 2027-01-04 08:00 UTC; Wan 2.7 can't load Wan 2.2 LoRAs.
+    sunset: 2027-01-04
     modes:
       t2i: {endpoint: fal-ai/wan/v2.2-a14b/text-to-image/lora}
     transform: studio.providers.transforms.lora:lora_list
