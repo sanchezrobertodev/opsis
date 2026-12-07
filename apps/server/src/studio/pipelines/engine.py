@@ -461,7 +461,10 @@ async def _reword(session: AsyncSession, step: PipelineStep, run: PipelineRun) -
     before = [text for *_, text in texts]
     try:
         new = await reword(session, run, before, reason)
-    except StepFailed as exc:
+    except Exception as exc:  # anything escaping would leave the step running, and the reaper would call Claude again
+        if not isinstance(exc, StepFailed):
+            log.exception("rewording step %s failed", step.key)
+            exc = StepFailed(f"{type(exc).__name__}: {str(exc)[-300:]}")
         step.input = {**rest, "_reworded": {"from": before, "failed": str(exc)}}
         step.status, step.finished_at = StepStatus.failed, _now()
         step.error = f"{reason or 'refused'} (a reworded try wasn't possible: {exc})"[:2000]

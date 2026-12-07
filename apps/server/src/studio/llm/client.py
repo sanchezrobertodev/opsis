@@ -17,7 +17,7 @@ from decimal import Decimal
 from typing import Any
 
 import anthropic
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from studio.budget import modes
@@ -129,13 +129,15 @@ async def structured[T: BaseModel](
     await _check_budget(session, user_id, pricing.ceiling(model, input_tokens=input_ceiling(system, prompt),
                                                                 max_tokens=max_tokens))
     try:
-        response = await client.beta.messages.parse(
+        # create, not parse: parse validates the JSON before returning, so a cut-off answer raised before its
+        # charge was booked; here the charge is booked first and the answer checked after
+        response = await client.beta.messages.create(
             model=model,
             max_tokens=max_tokens,
             system=system,
             messages=[{"role": "user", "content": prompt}],
-            output_format=output,
-            output_config={"effort": effort},
+            output_config={"effort": effort,
+                           "format": {"type": "json_schema", "schema": anthropic.transform_schema(output)}},
             **({} if model in NO_FALLBACK else {"betas": [FALLBACK_BETA], "fallbacks": "default"}),
         )
     except anthropic.AuthenticationError as exc:
@@ -174,7 +176,11 @@ async def structured[T: BaseModel](
         raise LLMError(f"Claude declined this request{f' ({category})' if category else ''}. Try rewording it.")
     if response.stop_reason == "max_tokens":
         raise LLMError("Claude ran out of room before finishing. Try a shorter prompt.")
-    parsed = response.parsed_output
-    if parsed is None:
-        raise LLMError("Claude's answer didn't match the expected shape. Try again.", retryable=True)
-    return LLMResult(output=parsed, model=response.model, mock=False, cost_usd=charge, usage=usage)
+    for block in response.content:
+        if block.type == "text":
+            try:
+                parsed = output.model_validate_json(block.text)
+            except ValidationError:
+                continue
+            return LLMResult(output=parsed, model=response.model, mock=False, cost_usd=charge, usage=usage)
+    raise LLMError("Claude's answer didn't match the expected shape. Try again.", retryable=True)
