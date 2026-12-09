@@ -9,6 +9,7 @@ from __future__ import annotations
 from decimal import Decimal
 from types import SimpleNamespace
 
+import anthropic
 import httpx
 import pytest
 from sqlalchemy import select
@@ -35,17 +36,19 @@ class FakeMessages:
         self.response = response
         self.calls: list[dict] = []
 
-    async def parse(self, **kwargs):
+    async def create(self, **kwargs):
         self.calls.append(kwargs)
         return self.response
 
 
 def fake_response(*, text="A red kite climbs over the bay, tail ribbons snapping", stop="end_turn",
                   model="claude-sonnet-5-5", parsed=True):
+    answer = EnhancedPrompt(prompt=text, changes=["Added motion beats"]).model_dump_json()
     return SimpleNamespace(
         model=model, stop_reason=stop, stop_details=SimpleNamespace(category="general_harms") if stop == "refusal" else None,
         usage=SimpleNamespace(input_tokens=900, output_tokens=300, cache_read_input_tokens=0, cache_creation_input_tokens=0),
-        parsed_output=EnhancedPrompt(prompt=text, changes=["Added motion beats"]) if parsed else None,
+        # an unparsed answer is a cut-off one: its JSON stops partway
+        content=[SimpleNamespace(type="text", text=answer if parsed else answer[: len(answer) // 2])],
         _request_id="req_test",
     )
 
@@ -142,9 +145,10 @@ async def test_live_call_is_structured_charged_and_cached(client, live):
     assert r.json()["prompt"].startswith("A red kite climbs") and r.json()["mock"] is False
 
     call = messages.calls[0]
-    assert call["model"] == "claude-sonnet-5-5" and call["output_format"] is EnhancedPrompt
-    assert call["fallbacks"] == "default" and call["betas"] == ["server-side-fallback-2026-07-01"]
-    assert call["output_config"] == {"effort": "low"}
+    assert call["model"] == "claude-sonnet-5-5" and call["fallbacks"] == "default"
+    assert call["betas"] == ["server-side-fallback-2026-07-01"]
+    assert call["output_config"] == {"effort": "low", "format": {
+        "type": "json_schema", "schema": anthropic.transform_schema(EnhancedPrompt)}}
 
     rows = await ledger()
     assert len(rows) == before + 1
@@ -170,6 +174,15 @@ async def test_refusal_is_reported_and_still_billed(client, live):
     before = len(await ledger())
     r = await client.post("/llm/enhance", json={"model_id": "veo-3.1", "mode": "t2v", "prompt": "something"})
     assert r.status_code == 502 and "declined" in r.json()["detail"]
+    assert len(await ledger()) == before + 1
+
+
+@pytest.mark.parametrize(("stop", "says"), [("max_tokens", "ran out of room"), ("end_turn", "expected shape")])
+async def test_cut_off_answer_is_reported_and_still_billed(client, live, stop, says):
+    live(fake_response(stop=stop, parsed=False))
+    before = len(await ledger())
+    r = await client.post("/llm/enhance", json={"model_id": "veo-3.1", "mode": "t2v", "prompt": "something"})
+    assert r.status_code == 502 and says in r.json()["detail"]
     assert len(await ledger()) == before + 1
 
 

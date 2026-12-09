@@ -13,7 +13,7 @@ import subprocess
 from pathlib import Path
 from typing import Literal
 
-from studio.media.ffmpeg import FFMPEG, FFmpegError, Probe, ffmpeg, probe
+from studio.media.ffmpeg import FFMPEG, FFmpegError, Probe, _fps, ffmpeg, probe
 from studio.media.ops import encode_args
 
 ASPECTS = {"16:9": (16, 9), "9:16": (9, 16), "1:1": (1, 1), "4:5": (4, 5), "4:3": (4, 3), "3:4": (3, 4),
@@ -94,7 +94,13 @@ async def retime(src: Path, dest: Path, speed: float) -> None:
     if not 0.25 <= speed <= 4:
         raise ValueError("speed must be between 0.25x and 4x")
     info = await probe(src)
-    await _encode(src, dest, vf=f"setpts=PTS/{speed:.4f}", af=_atempo(speed), audio=info.has_audio)
+    # keep the source's frame rate: on ffmpeg 7, setpts leaves it unknown and a 0.5x clip came out at half the rate.
+    # The nominal rate, as ffmpeg guesses it, so a variable-rate clip keeps its frames (its average would drop some)
+    video = next((s for s in info.raw["streams"] if s.get("codec_type") == "video"), {})
+    nominal = _fps(video.get("r_frame_rate"))
+    rate = nominal if nominal and not (nominal > 210 and (info.fps or 0) < 70) else info.fps
+    keep = f",fps={rate}" if rate else ""
+    await _encode(src, dest, vf=f"setpts=PTS/{speed:.4f}{keep}", af=_atempo(speed), audio=info.has_audio)
 
 
 async def reverse(src: Path, dest: Path) -> None:

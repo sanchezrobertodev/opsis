@@ -1,5 +1,5 @@
 {
- "endpoint": "fal-ai/kling-video/v4/text-to-video",
+ "endpoint": "kling/v4/text-to-video",
  "variant": null,
  "input": {
   "aspect_ratio": {
@@ -8,6 +8,8 @@
     "16:9",
     "9:16",
     "1:1",
+    "4:3",
+    "3:4",
     "21:9"
    ],
    "default": "16:9"
@@ -17,6 +19,9 @@
    "default": 5,
    "minimum": 3,
    "maximum": 30
+  },
+  "hdr": {
+   "type": "boolean"
   },
   "multi_prompt": {
    "type": "array<object<KlingV4Shot>>|null",
@@ -29,7 +34,8 @@
    "type": "string",
    "enum": [
     "720p",
-    "1080p"
+    "1080p",
+    "4k"
    ],
    "default": "1080p"
   }
