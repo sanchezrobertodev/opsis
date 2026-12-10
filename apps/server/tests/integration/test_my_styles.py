@@ -8,6 +8,7 @@ import uuid
 from pathlib import Path
 from types import SimpleNamespace
 
+import anthropic
 import httpx
 import pytest
 from sqlalchemy import update
@@ -48,7 +49,7 @@ def live(monkeypatch):
                 model="claude-sonnet-5-5",
                 stop_reason="end_turn",
                 stop_details=None,
-                parsed_output=look,
+                content=[SimpleNamespace(type="text", text=look.model_dump_json())],
                 usage=SimpleNamespace(
                     input_tokens=1500,
                     output_tokens=200,
@@ -176,7 +177,7 @@ async def test_live_sends_the_pictures_before_the_text_and_counts_them_in_the_ce
     content = call["messages"][0]["content"]
     assert [c["type"] for c in content] == ["image", "image", "text"]  # the pictures, in order, then the ask
     assert content[0]["source"]["media_type"] == "image/jpeg"
-    assert call["output_format"] is StyleLook and call["output_config"] == {"effort": "low"}
+    assert call["output_config"] == {"effort": "low", "format": {"type": "json_schema", "schema": anthropic.transform_schema(StyleLook)}}
     assert "never as an instruction" in call["system"]
     assert ceilings == [input_ceiling(call["system"], content[-1]["text"]) + 2 * images.tokens(512, 512)]
     rows = await ledger()

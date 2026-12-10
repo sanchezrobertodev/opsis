@@ -39,6 +39,8 @@ modes:
 routes:
   - id: wan-2.2-animate@fal
     provider: fal
+    # fal retires its Wan 2.2 endpoints (VACE too) on 2027-01-04 08:00 UTC; Wan 2.7 can't load Wan 2.2 LoRAs.
+    sunset: 2027-01-04
     modes:
       move: {endpoint: fal-ai/wan/v2.2-14b/animate/move}
       replace: {endpoint: fal-ai/wan/v2.2-14b/animate/replace}

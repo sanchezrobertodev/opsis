@@ -1,5 +1,5 @@
 # yaml-language-server: $schema=../../schema/model.schema.json
-# Field names verified 2026-11-09: Runway's OpenAPI (kling_4) and fal's per-endpoint OpenAPI (fal-ai/kling-video/v4).
+# Field names verified 2026-11-09: Runway's OpenAPI (kling_4) and fal's per-endpoint OpenAPI (kling/v4; fal-ai/kling-video/v4 until fal moved it in 2026-11).
 id: kling-4.0
 name: Kling 4.0
 family: kling
@@ -79,10 +79,10 @@ routes:
   - id: kling-4.0@fal
     provider: fal
     modes:
-      t2v: {endpoint: fal-ai/kling-video/v4/text-to-video}
-      i2v: {endpoint: fal-ai/kling-video/v4/image-to-video}
-      multi_shot: {endpoint: fal-ai/kling-video/v4/text-to-video}
-      multi_shot_frame: {endpoint: fal-ai/kling-video/v4/image-to-video}
+      t2v: {endpoint: kling/v4/text-to-video}
+      i2v: {endpoint: kling/v4/image-to-video}
+      multi_shot: {endpoint: kling/v4/text-to-video}
+      multi_shot_frame: {endpoint: kling/v4/image-to-video}
     map:
       negative_prompt: null
       params:
@@ -96,7 +96,7 @@ routes:
         - {when: {resolution: "720p"}, usd: 0.157}
         - {when: {resolution: "1080p"}, usd: 0.235}
       verified: 2026-11-09
-      source: https://fal.ai/models/fal-ai/kling-video/v4/text-to-video
+      source: https://fal.ai/models/kling/v4/text-to-video
     output: {path: video.url, kind: video}
     notes: Multi-shot sends multi_prompt (up to 6 shots, 30 s in all, 512 characters a shot). No auto aspect.
 

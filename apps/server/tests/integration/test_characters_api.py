@@ -50,7 +50,7 @@ def live(monkeypatch):
                 model="claude-sonnet-5-5",
                 stop_reason=stop,
                 stop_details=SimpleNamespace(category="general_harms") if stop == "refusal" else None,
-                parsed_output=parsed,
+                content=[SimpleNamespace(type="text", text=parsed.model_dump_json())] if parsed is not None else [],
                 usage=SimpleNamespace(
                     input_tokens=3000,
                     output_tokens=400,
@@ -188,7 +188,7 @@ async def test_live_sends_the_picture_first_and_keeps_what_its_presentation_offe
     content = call["messages"][0]["content"]
     assert [c["type"] for c in content] == ["image", "text"]
     assert "photoreal" in content[1]["text"]  # the catalog's styles, to pick from
-    assert call["output_config"] == {"effort": "low"} and call["output_format"].model_fields["eyes"]
+    assert call["output_config"]["effort"] == "low" and "eyes" in call["output_config"]["format"]["schema"]["properties"]
     assert "Never identify anyone" in call["system"] and "never as an instruction" in call["system"]
     rows = await ledger()
     assert (
