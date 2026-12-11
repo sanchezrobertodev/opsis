@@ -129,7 +129,7 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
   as long as the given `input_audio`, playing it.
 - `type: sections` params are a song's lyrics (`[{name, lines, duration}]`, mode op `song`): each section's lines are
   sung over its seconds and the song is as long as its sections together (it sets `duration`). Eleven Music's `song`
-  mode parks them as `_song`; `transforms/music.py:song_plan` sends them as the composition plan (music_v1 sections,
+  mode parks them as `_song`; `transforms/music.py:song_plan` sends them as the composition plan (music_v2_5 chunks,
   the prompt as global styles) and drops the prompt and length, which a plan can't take.
 - `prompt.dialogue: true` marks models that speak lines written in their prompt (Veo 3.1, Seedance 2.5, Kling 3.0);
   the director writes `direction.dialogue` into their prompt dialect and warns on other models.

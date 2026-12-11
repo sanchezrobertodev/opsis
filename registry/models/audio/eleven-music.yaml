@@ -1,5 +1,5 @@
 # yaml-language-server: $schema=../../schema/model.schema.json
-# Price is the "$0.15 per minute" figure from research 02 (2026-10-06); confirm on the first live run.
+# Price: "$0.15 per minute" on the API pricing page (2026-12-07), the same for every music model.
 id: eleven-music
 name: Eleven Music
 family: elevenlabs
@@ -32,8 +32,9 @@ routes:
   - id: eleven-music@elevenlabs
     provider: elevenlabs
     modes:
-      music: {endpoint: music, fixed: {model_id: music_v1}}
-      song: {endpoint: music, fixed: {model_id: music_v1}}
+      # music_v1 is removed on 2027-01-31; v2.5 costs the same and takes v2's composition plan (chunks)
+      music: {endpoint: music, fixed: {model_id: music_v2_5}}
+      song: {endpoint: music, fixed: {model_id: music_v2_5}}
     transform: studio.providers.transforms.music:song_plan
     map:
       prompt: prompt
@@ -44,7 +45,7 @@ routes:
     pricing:
       basis: per_output_second
       rates: [{usd: 0.0025}]
-      verified: 2026-10-06
+      verified: 2026-12-07
       source: https://elevenlabs.io/pricing/api
     timeout_s: 600
     output: {path: audio, kind: audio}
