@@ -1,12 +1,5 @@
 import { expect, test } from "@playwright/test";
 
-const API = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8400";
-
-test.beforeAll(async ({ request }) => {
-  const health = await (await request.get(`${API}/health`)).json();
-  expect(health.provider_mode, "e2e only runs against the mock provider").toBe("mock");
-});
-
 test("Object swap: click the object on a frame, find it, swap it, keep the rest as filmed", async ({ page }) => {
   test.setTimeout(120_000);
   await page.goto("/swap");

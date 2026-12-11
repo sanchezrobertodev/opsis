@@ -12,9 +12,8 @@
   Files named ams-* (what the server sent before the rename to Opsis) are collected the same way.
   Run hourly and at logon by the scheduled task install-backup-task.ps1 registers; a log is kept in <Dest>.
 
-  Restore: copy <Dest>\media back over the server's data/media, put a dump in data/backups and run
-  `podman exec opsis-worker python scripts/restore_db.py --replace --file data/backups/<dump> --yes` with the API and
-  worker stopped (infra/server/README.md).
+  Restore: copy <Dest>\media back over the server's data/media, put a dump in data/backups and follow "Restoring the
+  database" in infra/server/README.md.
 #>
 param(
     [string]$Source = (New-Object -ComObject Shell.Application).NameSpace('shell:Downloads').Self.Path,

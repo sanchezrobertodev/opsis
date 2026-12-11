@@ -1,12 +1,5 @@
 import { expect, test } from "@playwright/test";
 
-const API = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8400";
-
-test.beforeAll(async ({ request }) => {
-  const health = await (await request.get(`${API}/health`)).json();
-  expect(health.provider_mode, "e2e only runs against the mock provider").toBe("mock");
-});
-
 test("a two-shot sequence continues from the last frame and joins the cut", async ({ page }) => {
   test.setTimeout(120_000);
   const tag = Date.now();

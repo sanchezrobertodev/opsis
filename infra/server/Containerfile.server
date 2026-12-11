@@ -10,8 +10,10 @@ ENV PYTHONUNBUFFERED=1 \
 
 # ffmpeg with x264 and libass (assembly, captions), the system file-type table (uploads guess types from names), the
 # Postgres 18 client tools for backups (PGDG), and open fonts standing in for the caption looks' Windows fonts
-# (fonts.conf maps the names).
-RUN apt-get update \
+# (fonts.conf maps the names). deploy.sh sets APT_REFRESH to the week, so security updates land within a week even
+# when nothing above changed.
+ARG APT_REFRESH=
+RUN echo "packages as of ${APT_REFRESH:-build}" && apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl gnupg ffmpeg fontconfig media-types \
       fonts-liberation2 fonts-dejavu-core fonts-comic-neue \
  && install -d /usr/share/postgresql-common/pgdg \

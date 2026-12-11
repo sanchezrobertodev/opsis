@@ -56,10 +56,16 @@ wait_for_memory() {
 }
 wait_for_memory
 
+# New images are built as :next and become :latest (what the units run) only once the database is migrated. The ones
+# they replace are kept as :previous, to roll back to (README.md, "Rolling back"). --pull=newer and APT_REFRESH (the
+# week) bring in base-image and Debian security fixes (ffmpeg reads every upload) without a full rebuild every time.
 echo "==> building images (API address $API_URL)"
-podman build -q -t localhost/opsis-server:latest -f "$HERE/Containerfile.server" --ignorefile .dockerignore .
-podman build -q -t localhost/opsis-web:latest -f "$HERE/Containerfile.web" --ignorefile .dockerignore \
+podman build -q --pull=newer --build-arg APT_REFRESH="$(date +%G-%V)" -t localhost/opsis-server:next \
+  -f "$HERE/Containerfile.server" --ignorefile .dockerignore .
+podman build -q --pull=newer -t localhost/opsis-web:next -f "$HERE/Containerfile.web" --ignorefile .dockerignore \
   --build-arg NEXT_PUBLIC_API_URL="$API_URL" .
+podman pull -q docker.io/library/postgres:18 >/dev/null \
+  || echo "==> couldn't check for a newer Postgres 18; keeping this one"  # minor releases of 18 only
 
 # Before the rename to Opsis the pod and its units were called ams. Stop and remove those, so the new pod can take
 # the ports; the database volume keeps its old name (opsis-pgdata.volume), so the data stays.
@@ -81,9 +87,27 @@ systemctl --user daemon-reload
 
 echo "==> database"
 systemctl --user start opsis-pod.service opsis-postgres.service  # waits until Postgres answers
-podman run --rm --pod opsis --env-file .env \
-  -e DATABASE_URL=postgresql+asyncpg://studio:studio@127.0.0.1:5432/studio \
-  -w /app/apps/server localhost/opsis-server:latest alembic upgrade head
+if [ "$(podman container inspect -f '{{.Image}}' opsis-postgres)" != "$(podman image inspect -f '{{.Id}}' docker.io/library/postgres:18)" ]; then
+  echo "==> restarting Postgres on its updated image"
+  systemctl --user restart opsis-postgres.service
+fi
+# A dump before every migration (data/backups/, kept 14 days like the nightly ones): the way back if this one goes wrong
+db_run() {
+  podman run --rm --pod opsis --tz=local --env-file .env \
+    -e DATABASE_URL=postgresql+asyncpg://studio:studio@127.0.0.1:5432/studio \
+    -e PGHOST=127.0.0.1 -e PGPASSWORD=studio -e DB_EXEC= -v "$APP_DIR/data:/app/data:z" "$@"
+}
+db_run localhost/opsis-server:next python scripts/backup_db.py
+db_run -w /app/apps/server localhost/opsis-server:next alembic upgrade head
+
+for image in opsis-server opsis-web; do
+  if [ "$(podman image inspect -f '{{.Id}}' "localhost/$image:next")" != \
+       "$(podman image inspect -f '{{.Id}}' "localhost/$image:latest" 2>/dev/null)" ]; then
+    podman tag "localhost/$image:latest" "localhost/$image:previous" 2>/dev/null || true
+    podman tag "localhost/$image:next" "localhost/$image:latest"
+  fi
+  podman untag "localhost/$image:next"
+done
 
 echo "==> restarting the API, worker and web app"
 systemctl --user restart opsis-codex.service opsis-api.service opsis-worker.service opsis-web.service
