@@ -4,6 +4,7 @@ character reaches prompts (its description in a mention, its expression in its p
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 import shutil
@@ -13,11 +14,12 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from pydantic import ValidationError
 from test_style_fanout import Answers
 
 from studio.characters import traits as vocab
 from studio.characters.traits import CREATURE, get_characters, load_characters, slug
-from studio.characters.writer import _draft, _mock_photo, _mock_text, answer_fields, answer_model
+from studio.characters.writer import _draft, _mock_photo, _mock_text, _options, answer_fields, answer_model
 from studio.config import get_settings
 from studio.db.models import ElementKind
 from studio.director.elements import DESCRIPTION_LIMIT, resolve_mentions
@@ -415,6 +417,18 @@ def test_claude_answers_from_the_vocabulary_in_one_flat_model():
     assert all(f.is_required() for f in ANSWER.model_fields.values())  # flat, nothing optional
     # built once per vocabulary
     assert answer_model(tuple(CAT.presentations), answer_fields(CAT), tuple(s.id for s in STYLES)) is ANSWER
+
+
+def test_a_capitalized_option_reads_as_the_option():
+    """Claude can capitalize a multi-word option; that's the option it means, not a failed answer."""
+    picks = {**_mock_text(CAT, FIELDS, STYLES, "a woman"), "hair_color": "Dark Brown", "presentation": "Woman"}
+    multi = next(key for key, _, _, many in FIELDS if many)
+    options = _options(ANSWER.model_fields[multi].annotation)
+    picks[multi] = [options[0].upper()]
+    answer = ANSWER.model_validate_json(json.dumps(picks))
+    assert (answer.hair_color, answer.presentation, getattr(answer, multi)) == ("dark brown", "woman", [options[0]])
+    with pytest.raises(ValidationError):  # a value that isn't an option still fails
+        ANSWER.model_validate_json(json.dumps({**picks, "hair_color": "plaid"}))
 
 
 def test_the_text_mock_picks_the_options_a_sentence_names():

@@ -7,9 +7,9 @@ import re
 import uuid
 from dataclasses import replace
 from functools import lru_cache
-from typing import Any, Literal
+from typing import Any, Literal, get_args, get_origin
 
-from pydantic import BaseModel, Field, create_model
+from pydantic import BaseModel, Field, create_model, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from studio.characters.traits import CREATURE, CharacterCatalog, get_characters
@@ -58,6 +58,32 @@ def answer_fields(cat: CharacterCatalog) -> Fields:
     )
 
 
+def _options(annotation: Any) -> tuple[str, ...]:
+    if get_origin(annotation) is list:
+        annotation = get_args(annotation)[0]
+    return get_args(annotation) if get_origin(annotation) is Literal else ()
+
+
+class _Answer(BaseModel):
+    @model_validator(mode="before")
+    @classmethod
+    def _as_offered(cls, data: Any) -> Any:
+        """Claude can capitalize an option ("Dark Brown"): read it as the option it names, not as an error."""
+        if not isinstance(data, dict):
+            return data
+        out = dict(data)
+        for key, f in cls.model_fields.items():
+            offered = {o.casefold(): o for o in _options(f.annotation)}
+            if not offered or key not in out:
+                continue
+
+            def fix(v: Any, offered: dict[str, str] = offered) -> Any:
+                return offered.get(v.strip().casefold(), v) if isinstance(v, str) else v
+
+            out[key] = [fix(v) for v in out[key]] if isinstance(out[key], list) else fix(out[key])
+        return out
+
+
 @lru_cache(maxsize=4)
 def answer_model(presentations: tuple[str, ...], fields: Fields, styles: tuple[str, ...]) -> type[BaseModel]:
     """Claude's flat answer, built once per vocabulary: a Literal of the options for each trait."""
@@ -75,7 +101,7 @@ def answer_model(presentations: tuple[str, ...], fields: Fields, styles: tuple[s
             else (Literal[(*options, "")], Field(description=f'{about}; "" when unknown'))
         )
     spec["style"] = (Literal[(*styles, "")], Field(description='A catalog style id, or "" when none fits'))
-    return create_model("CharacterAnswer", **spec)
+    return create_model("CharacterAnswer", __base__=_Answer, **spec)
 
 
 def _draft(cat: CharacterCatalog, answer: Any) -> CharacterDraft:

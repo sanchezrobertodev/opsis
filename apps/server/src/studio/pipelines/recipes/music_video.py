@@ -16,9 +16,10 @@ import uuid
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field, model_validator
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from studio.db.models import StepKind
+from studio.db.models import Asset, StepKind
 from studio.director.elements import SLUG
 from studio.faceless.catalog import get_catalog
 from studio.faceless.writer import (
@@ -47,7 +48,7 @@ from studio.registry.schema import Mode, ModelSpec
 
 TARGET_S, MIN_S = 6.0, 3.0  # a shot's length: about six seconds, at least three
 MAX_SHOT_S = 10.0  # the longest clip we ask for, whatever the video model allows
-SONG_GUESS_S = 180  # the estimate before the song is measured: a three-minute song
+SONG_GUESS_S = 180  # an upload that couldn't be measured is priced as a three-minute song
 
 
 class MusicVideoInput(BaseModel):
@@ -70,6 +71,7 @@ class MusicVideoInput(BaseModel):
     video_model: str = "ltx-2.5"
     captions: bool = True
     caption_style: str = "editorial-motion-graphics"
+    song_seconds: float | None = Field(None, description="Filled in when the run starts: the song's length")
 
     @model_validator(mode="after")
     def _one_star(self) -> MusicVideoInput:
@@ -276,11 +278,19 @@ class MusicVideoRecipe(Recipe):
     def claude_calls(self, inp: MusicVideoInput) -> list[str]:
         return ["music_video.plan"] if inp.song is not None else ["music_video.lyrics", "music_video.plan"]
 
+    async def resolve(self, session: AsyncSession, user_id: uuid.UUID, inp: MusicVideoInput,
+                      reg: Registry) -> MusicVideoInput:
+        """An uploaded song is measured here, so the estimate prices its real length."""
+        if inp.song is None:
+            return inp
+        ms = (await session.execute(select(Asset.duration_ms).where(
+            Asset.id == inp.song, Asset.user_id == user_id))).scalar_one_or_none()
+        return inp.model_copy(update={"song_seconds": ms / 1000 if ms else None})
+
     def jobs(self, inp: MusicVideoInput, reg: Registry) -> list[PlannedJob]:
-        """A song's length is only known once it's measured, so this prices a three-minute upload (the transcript itself
-        at its real length), or a new song of about `minutes`."""
+        """An uploaded song at its measured length (three minutes if it can't be), or a new song of about `minutes`."""
         heard, image, video = (reg.models[m] for m in (inp.transcribe_model, inp.image_model, inp.video_model))
-        length = SONG_GUESS_S if inp.song else inp.minutes * 60
+        length = (inp.song_seconds or SONG_GUESS_S) if inp.song else inp.minutes * 60
         target = min(max(TARGET_S, length / inp.max_shots), self._max_s(inp, reg))  # as lyric_shots cuts it
         n = min(inp.max_shots, math.ceil(length / target))
         pic = _picture_mode(image, inp.star)

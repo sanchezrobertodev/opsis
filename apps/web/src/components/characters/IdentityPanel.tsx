@@ -14,7 +14,10 @@ import { Button, Segmented } from "@/components/ui/controls";
 
 // ---------------------------------------------------------------- trained identities (Soul ID), one per LoRA base
 
-const TRAINER = "wan-2.2-lora-trainer"; // lora_train's own default
+// fal retires the Wan 2.2 endpoints on 2027-01-04, and Wan LoRAs stop loading with them (lora_train's own default
+// stays Wan, so runs stored before there was a choice train as they did)
+const TRAINER = "flux-3-klein-lora-trainer";
+const TRAINING_ASIDE = ["sheet", ...GRID_VIEWS];
 const MIN_PHOTOS = 10;
 const MAX_PHOTOS = 80;
 const DEPTHS = [600, 1000, 1500] as const;
@@ -48,8 +51,9 @@ export function IdentityPanel({ element, onMore }: { element: Element; onMore: (
   const trainer = trainers.find((t) => t.id === trainerId) ?? trainers[0];
   const base = trainer?.lora_base;
   const loads = base ? loaders(models, base) : ""; // what loads what it trains
-  // not a look's (another outfit, or another picture style) or a grid sheet: they'd teach it the wrong face
-  const photos = element.images.filter((i) => !i.look && !GRID_VIEWS.includes(i.view)).map((i) => i.asset.id)
+  // not a look's (another outfit, or another picture style), a grid sheet or the turnaround sheet (small figures):
+  // they'd teach it the wrong face
+  const photos = element.images.filter((i) => !i.look && !TRAINING_ASIDE.includes(i.view)).map((i) => i.asset.id)
     .slice(0, MAX_PHOTOS);
   const training = trained.length === 0 || again;
   const body: RunCreate | null = training && trainer && photos.length >= MIN_PHOTOS

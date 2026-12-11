@@ -476,8 +476,9 @@ async def _reword(session: AsyncSession, step: PipelineStep, run: PipelineRun) -
 
 
 async def cancel_run(session: AsyncSession, run: PipelineRun, fx: Effects) -> None:
+    # a step being run (an ffmpeg op, a Claude call) holds its row: skip it rather than wait; it finishes on its own
     steps = (await session.execute(select(PipelineStep).where(PipelineStep.run_id == run.id)
-                                   .with_for_update())).scalars().all()
+                                   .with_for_update(skip_locked=True))).scalars().all()
     for st in steps:
         if st.status in STEP_DONE:
             continue

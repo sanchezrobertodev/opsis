@@ -85,7 +85,10 @@ def test_request_carries_dialect_direction_and_mention_rules():
 def test_token_pricing():
     assert cost("claude-sonnet-5-5", input_tokens=1_000_000, output_tokens=0) == Decimal("2")
     assert cost("claude-opus-5-5", input_tokens=0, output_tokens=1_000_000) == Decimal("20")
-    assert cost("claude-sonnet-5-5", input_tokens=0, output_tokens=0, cache_read=1_000_000) == Decimal("0.2")
+    assert cost("claude-sonnet-5-5", input_tokens=0, output_tokens=0, cache_read=1_000_000) == Decimal("0.1")
+    assert cost("claude-fable-5-2", input_tokens=1_000_000, output_tokens=1_000_000) == Decimal("48")
+    # an id the table doesn't list (one named in .env) is booked at the dearest rates, never too low
+    assert cost("claude-fable-9", input_tokens=1_000_000, output_tokens=1_000_000) == Decimal("60")
     assert cost("claude-haiku-5-5", input_tokens=100_000, output_tokens=1_000_000) == Decimal("0.51")
     assert cost("claude-haiku-5-5", input_tokens=200_000, output_tokens=0) == Decimal("0.1")  # the long-prompt card
 
@@ -161,6 +164,24 @@ async def test_live_call_is_structured_charged_and_cached(client, live):
     assert len(await ledger()) == before + 1
     history = (await client.get("/budget/history")).json()["entries"]
     assert history[0]["kind"] == "claude" and history[0]["label"] == "Claude: enhance"
+
+
+async def test_a_fallback_books_the_declined_attempt_too(client, live):
+    """After a refusal fallback, top-level usage is only the attempt that answered; each attempt in `iterations` is
+    booked on the model that ran it."""
+    response = fake_response(model="claude-opus-4-8")
+    response.usage.iterations = [
+        SimpleNamespace(type="message", model=None, input_tokens=900, output_tokens=40, cache_read_input_tokens=0,
+                        cache_creation_input_tokens=0),
+        SimpleNamespace(type="fallback_message", model="claude-opus-4-8", input_tokens=900, output_tokens=300,
+                        cache_read_input_tokens=0, cache_creation_input_tokens=0)]
+    live(response)
+    r = await client.post("/llm/enhance", json={"model_id": "seedance-2.5", "mode": "t2v", "prompt": "a kite falls"})
+    assert r.status_code == 200, r.text
+    row = max(await ledger(), key=lambda e: e.created_at)
+    assert row.amount_usd == (cost("claude-sonnet-5-5", input_tokens=900, output_tokens=40)
+                              + cost("claude-opus-4-8", input_tokens=900, output_tokens=300))
+    assert row.estimated  # served by another model than the one asked for
 
 
 async def test_dropped_mentions_are_flagged(client, live):
