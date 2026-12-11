@@ -13,7 +13,7 @@ fields:
     options: [pixverse-swap, minimax-h3-max-recast, wan-2.2-animate]
     option_labels:
       pixverse-swap: "PixVerse Swap: fast, about $0.20 per 5 s"
-      minimax-h3-max-recast: "H3 Max Recast: best, $0.30/s (clips of 5-30 s)"
+      minimax-h3-max-recast: "H3 Max Recast: best, about $1.10 per 5 s (clips of 5-30 s)"
       wan-2.2-animate: "Wan Animate: the whole person, from about $0.04/s"
   - key: consent
     label: Consent
