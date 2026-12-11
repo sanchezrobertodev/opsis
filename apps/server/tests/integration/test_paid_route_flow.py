@@ -494,3 +494,90 @@ async def test_a_fal_take_still_running_past_its_limit_never_goes_elsewhere(clie
     assert submit.call_count == 3
     async with session_scope() as s:
         assert (await s.get(ProviderRouteHealth, "seedance-2.5@fal")).breaker_state == BreakerState.open
+
+
+SEEDANCE = {"model_id": "seedance-2.5", "mode": "t2v", "prompt": "a lantern drifts over the bay",
+            "params": {"duration": 4, "resolution": "480p"}, "route_policy": "cheapest_healthy"}
+
+
+async def _ledger(attempt_id: uuid.UUID) -> dict[str, Decimal]:
+    async with session_scope() as s:
+        return {e.entry_type.value: e.amount_usd for e in (await s.execute(
+            select(SpendLedger).where(SpendLedger.generation_attempt_id == attempt_id))).scalars()}
+
+
+@pytest.mark.parametrize(("status", "charged"), [(200, False), (422, True)])
+async def test_a_cancel_the_provider_wont_stop_is_charged(client, http, mp4_bytes, status, charged):
+    """Cancel books $0 at once; a provider that then says it couldn't stop the job bills it, so its estimate is charged."""
+    from studio.worker.tasks.generation import gen_cancel_remote
+
+    mock_replicate(http, mp4_bytes)
+    http.post(url__regex=rf"{R}/predictions/p-\w+/cancel").respond(status)
+    gen = (await client.post("/generations", json=SEEDANCE)).json()
+    await run_submit(uuid.UUID(gen["id"]))
+    assert (await client.post(f"/generations/{gen['id']}/cancel")).status_code == 200
+    async with session_scope() as s:
+        attempt = (await s.execute(select(GenerationAttempt).where(
+            GenerationAttempt.generation_id == uuid.UUID(gen["id"])))).scalar_one()
+    assert "charge" not in await _ledger(attempt.id)
+
+    await gen_cancel_remote(str(attempt.id))
+    ledger = await _ledger(attempt.id)
+    assert ("charge" in ledger) is charged
+    if charged:
+        assert ledger["charge"] == attempt.estimated_cost_usd
+
+
+async def test_a_take_waits_for_its_only_route_to_recover(client, http, mp4_bytes, in_memory_queue):
+    """A burst of errors opened the only route's breaker: queued takes wait for it to close, not fail (and their run)."""
+    from datetime import UTC, datetime, timedelta
+
+    from studio.domain.enums import BreakerState
+
+    mock_replicate(http, mp4_bytes)
+    gen = (await client.post("/generations", json=SEEDANCE)).json()  # queued, then the route starts failing
+    async with session_scope() as s:
+        s.add(ProviderRouteHealth(route_id="seedance-2.5@replicate", provider="replicate", consecutive_failures=3,
+                                  success_24h=0, failure_24h=3, breaker_state=BreakerState.open,
+                                  open_until=datetime.now(UTC) + timedelta(minutes=4)))
+    for job in in_memory_queue.jobs.values():  # the worker is running the submit job it queued
+        job["status"] = "doing"
+    await run_submit(uuid.UUID(gen["id"]))
+    waiting = (await client.get(f"/generations/{gen['id']}")).json()
+    assert waiting["status"] == "queued" and waiting["status_reason"] == "route_resting"
+    async with session_scope() as s:
+        assert not (await s.execute(select(GenerationAttempt).where(
+            GenerationAttempt.generation_id == uuid.UUID(gen["id"])))).scalars().all()
+    again = [j for j in in_memory_queue.jobs.values()
+             if j["task_name"] == "gen.submit" and j["args"]["generation_id"] == gen["id"]]
+    assert again and again[-1]["scheduled_at"] > datetime.now(UTC) + timedelta(minutes=3)
+
+    async with session_scope() as s:  # the breaker closes: the take goes
+        (await s.get(ProviderRouteHealth, "seedance-2.5@replicate")).open_until = datetime.now(UTC)
+    await run(uuid.UUID(gen["id"]))
+    assert (await client.get(f"/generations/{gen['id']}")).json()["status"] == "succeeded"
+
+
+async def test_an_unknown_take_can_be_checked_again(client, http, mp4_bytes):
+    """Its status couldn't be read (a 404), so it went to unknown with its money held. Checked again once the
+    provider answers, its result is saved and charged like any other."""
+    routes = mock_replicate(http, mp4_bytes)
+    finished = routes["status"].return_value
+    routes["status"].return_value = httpx.Response(404, json={"detail": "not found"})
+    gen = (await client.post("/generations", json=SEEDANCE)).json()
+    gid = uuid.UUID(gen["id"])
+    await run_submit(gid)
+    async with session_scope() as s:
+        attempt = (await s.execute(select(GenerationAttempt).where(GenerationAttempt.generation_id == gid))).scalar_one()
+    await run_poll(attempt.id)
+    assert (await client.get(f"/generations/{gid}")).json()["status"] == "unknown"
+
+    routes["status"].return_value = finished
+    r = await client.post(f"/generations/{gid}/check-again")
+    assert r.status_code == 200 and r.json()["status"] == "in_progress", r.text
+    await run_poll(attempt.id)
+    await run_ingest(attempt.id)
+    done = (await client.get(f"/generations/{gid}")).json()
+    assert done["status"] == "succeeded" and done["assets"]
+    assert (await _ledger(attempt.id))["charge"] == attempt.estimated_cost_usd
+    assert (await client.post(f"/generations/{gid}/check-again")).status_code == 409

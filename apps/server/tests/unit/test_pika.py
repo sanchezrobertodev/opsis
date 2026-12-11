@@ -136,22 +136,16 @@ async def test_poll_status_and_actual_charge(status, charge):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("billing", [{"state": "pending"}, {"state": "unavailable"},
-                                      {"state": "settled", "charge_micro_usd": None}])
-async def test_unsettled_cost_parks_job(monkeypatch, billing):
-    waits = []
-
-    async def sleep(seconds):
-        waits.append(seconds)
-
-    monkeypatch.setattr(pika.asyncio, "sleep", sleep)
+@pytest.mark.parametrize(("billing", "error"), [({"state": "pending"}, ErrorClass.transient),
+                                               ({"state": "unavailable"}, ErrorClass.transient),
+                                               ({"state": "settled", "charge_micro_usd": None}, ErrorClass.route_unavailable),
+                                               ({"state": "mystery"}, ErrorClass.route_unavailable)])
+async def test_unsettled_cost_is_polled_again_and_a_bad_one_parks_the_job(billing, error):
     adapter = pika.PikaAdapter(httpx.MockTransport(lambda _: httpx.Response(200, json={
         "status": "completed", "billing": billing})))
     with pytest.raises(ProviderError) as exc:
         await adapter.poll(ROUTE, "media_1")
-    assert exc.value.error_class == ErrorClass.route_unavailable
-    if billing["state"] == "unavailable":
-        assert waits == [30]
+    assert exc.value.error_class == error  # transient: polled again later; otherwise parked as unknown
 
 
 @pytest.mark.asyncio

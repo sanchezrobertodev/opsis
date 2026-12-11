@@ -1050,6 +1050,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/generations/{generation_id}/check-again": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check Again
+         * @description A take whose outcome is unknown but whose job the provider accepted: ask the provider about it again. A result is
+         *     saved and charged, a failure handled as usual; with no answer yet it goes back to unknown.
+         */
+        post: operations["check_again_generations__generation_id__check_again_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/generations/{generation_id}/resolve-unknown": {
         parameters: {
             query?: never;
@@ -7551,6 +7572,37 @@ export interface operations {
         };
     };
     cancel_generations__generation_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                generation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GenerationOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    check_again_generations__generation_id__check_again_post: {
         parameters: {
             query?: never;
             header?: never;

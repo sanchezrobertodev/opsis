@@ -84,9 +84,9 @@ class TopviewAdapter(ProviderAdapter):
         status = data.get("status")
         if status in ("created", "processing"):
             return PollResult(status="queued" if status == "created" else "running")
-        if status == "payment_required":
-            raise ProviderError(ErrorClass.route_unavailable,
-                                "Topview requires payment in the original workspace. Settle and recover this task; do not resubmit.")
+        if status == "payment_required":  # normal (Topview's docs): it resumes once the workspace is paid, so poll on
+            raise ProviderError(ErrorClass.transient,
+                                "Topview is waiting for payment in the workspace; the task resumes once it's paid")
         if status not in ("completed", "failed"):
             raise ProviderError(ErrorClass.route_unavailable, "Topview task state is unknown; do not resubmit")
         # Only final, validated charges are handed to the ledger, including a confirmed $0 refund.

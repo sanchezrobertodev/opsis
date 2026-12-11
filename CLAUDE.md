@@ -41,7 +41,10 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
   `unknown` with its money held. A take stopped (canceled or failed) while its send was ambiguous keeps its hold too:
   `held` on the take and its run step, released by "Mark checked" (`resolve-unknown`); it can't be deleted until then.
   A held or `unknown` take's hold stops counting, in the totals and the run cap, once the provider's bill for it is
-  booked (`budget/reconcile.py`).
+  booked (`budget/reconcile.py`, which books `unknown` takes too; that bill is then the take's only charge). An
+  `unknown` take with a provider job id can be asked about again ("Check again", `check-again`: one more poll).
+  A cancel the provider can't confirm (its `cancel()` returns False or raises) is charged the estimate. A take whose
+  only routes left have an open circuit breaker waits for one (`route_resting`) instead of failing.
 - **Ingest every provider output to disk immediately.** Veo deletes after 2 days, Replicate after 1 hour.
 - **Status changes go through `domain/fsm.transition()` only.** It writes the status, a `job_events` row and
   `pg_notify` in one transaction.

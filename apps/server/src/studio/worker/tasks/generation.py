@@ -46,7 +46,7 @@ from studio.providers.factory import get_adapter
 from studio.registry.loader import get_registry
 from studio.registry.mapping import build_payload, load_hook
 from studio.registry.pricing import eta_seconds
-from studio.registry.routing import candidates
+from studio.registry.routing import BREAKER_OPEN, candidates
 from studio.registry.schema import ModelSpec, Route
 from studio.registry.validate import MediaRef, NormalizedRequest
 from studio.storage.base import asset_key
@@ -286,12 +286,15 @@ async def run_submit(gen_id: uuid.UUID) -> None:
                     "start it again to see the new price"))
                 return
             eligible = affordable
-        if not eligible:
+        # routes resting after a burst of errors (their breaker, 10 min) that this take hasn't tried: it waits for one
+        # rather than fail, and with it every take of a run queued on that route
+        resting = [] if eligible else [c for c in cands if c.reason == BREAKER_OPEN and c.route.id not in tried]
+        if not eligible and not resting:
             why = "; ".join(f"{c.route.id}: {c.reason or 'already tried'}" for c in cands)
             await fsm.transition(s, gen, GenStatus.failed,
                                  error=(ErrorClass.route_unavailable, f"no eligible route left ({why})"))
             return
-        chosen = eligible[0]
+        chosen = (eligible or resting)[0]
         route = chosen.route
         provider = reg.providers[route.provider]
 
@@ -301,7 +304,12 @@ async def run_submit(gen_id: uuid.UUID) -> None:
             select(func.count()).select_from(GenerationAttempt).where(
                 GenerationAttempt.provider == route.provider, GenerationAttempt.status.in_(INFLIGHT))
         )).scalar_one()
-        if inflight >= provider.concurrency:
+        if resting:
+            opens = min(env.health[c.route.id].breaker_open_until for c in resting)
+            requeue_in = max((opens - env.now).total_seconds(), 0.0) + 1.0
+            if gen.status_reason != "route_resting":
+                await fsm.transition(s, gen, GenStatus.queued, reason="route_resting")
+        elif inflight >= provider.concurrency:
             if gen.status_reason != "provider_concurrency":
                 await fsm.transition(s, gen, GenStatus.queued, reason="provider_concurrency")
             requeue_in = 5.0
@@ -625,7 +633,7 @@ async def _ingest_failed(attempt_id: uuid.UUID, exc: Exception) -> None:
         tries = int((attempt.last_response or {}).get("ingest_tries", 0)) + 1
         attempt.last_response = {**(attempt.last_response or {}), "ingest_tries": tries, "ingest_error": repr(exc)}
         if tries < MAX_INGEST_TRIES:
-            retry_in = float(3 * tries)
+            retry_in = float(30 * 2**tries)  # 60 s to 8 min, about 15 min in all: a home network drop is outlived
         else:
             # Output exists at the provider but we couldn't save it. Charge stands; regenerating would pay twice.
             reported = _reported_cost((attempt.last_response or {}).get("usage") or {}, free_ok=True)
@@ -759,7 +767,20 @@ async def gen_cancel_remote(attempt_id: str) -> None:
         provider = reg.providers.get(attempt.provider)
     if route is None or provider is None:
         return
+    stopped = False
     try:
-        await get_adapter(provider.adapter).cancel(route, attempt.provider_job_id)
+        stopped = await get_adapter(provider.adapter).cancel(route, attempt.provider_job_id)
     except Exception:
         log.warning("remote cancel of %s failed (job may still finish and bill)", attempt_id, exc_info=True)
+    if stopped:
+        return
+    # the provider can't stop it (Google, ElevenLabs, World Labs...) or didn't say it would: it bills the job, so the
+    # take's estimate is charged instead of the $0 its cancel booked (fal's and our RunPod bills correct it later)
+    async with session_scope() as s:
+        attempt = await s.get(GenerationAttempt, uuid.UUID(attempt_id), with_for_update=True)
+        gen = await s.get(Generation, attempt.generation_id) if attempt else None
+        if attempt is None or gen is None or not attempt.estimated_cost_usd:
+            return
+        attempt.actual_cost_usd = attempt.estimated_cost_usd
+        await guard.settle(s, gen.user_id, attempt, attempt.estimated_cost_usd, estimated=True,
+                           basis=attempt.cost_basis)

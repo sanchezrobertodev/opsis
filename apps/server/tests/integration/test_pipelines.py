@@ -388,6 +388,26 @@ async def test_a_deploy_never_redoes_finished_takes_but_an_edit_does(client, in_
     await drain(in_memory_queue)
     assert await takes() == before + 3
 
+    # an optional take that failed (the run went on without it) is kept failed through a deploy, not bought again
+    from studio.db.models import PipelineStep, StepKind, StepStatus
+
+    async with session_scope() as s:
+        st = (await s.execute(select(PipelineStep).where(PipelineStep.run_id == uuid.UUID(run["id"]),
+                                                         PipelineStep.kind == StepKind.generate))).scalars().first()
+        st.status, st.error, st.input = StepStatus.failed, "refused", {**st.input, "_optional": True}
+
+    def deployed_a_third_time(self, inp, settled, reg):
+        specs = deployed_again(self, inp, settled, reg)
+        for sp in specs:
+            if sp.kind.value == "generate":
+                sp.input["params"] = {**sp.input["params"], "third_default": 3}
+        return specs
+
+    monkeypatch.setattr(type(recipe), "plan", deployed_a_third_time)
+    await defer_advance(uuid.UUID(run["id"]))
+    await drain(in_memory_queue)
+    assert await takes() == before + 3
+
 
 async def test_runs_that_used_to_hang_now_end_or_carry_on(client, in_memory_queue, monkeypatch):
     """Ways a run sat at "running" forever: a take blocked by the budget cap, a local step whose job was lost in a

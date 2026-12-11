@@ -257,6 +257,15 @@ export function useResolveUnknown() {
   });
 }
 
+export function useCheckAgain() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      unwrap(api.POST("/generations/{generation_id}/check-again", { params: { path: { generation_id: id } } })),
+    onSuccess: (gen) => patchGeneration(qc, gen.id, gen),
+  });
+}
+
 export function usePatchAsset() {
   const qc = useQueryClient();
   return useMutation({
