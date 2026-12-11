@@ -39,6 +39,10 @@ test("Lipsync: a clip re-synced to a recording offers only lipsync models", asyn
   await page.getByRole("radio", { name: "Use a recording" }).click();
   await page.getByRole("group", { name: "Recorded speech" }).locator('input[type="file"]')
     .setInputFiles(path.join(FIXTURES, "audio", "line.mp3"));
+  // the cloud model only: the local InfiniteTalk dub, picked first, needs ComfyUI running
+  await page.getByRole("button", { name: /^Sync lipsync-3/ }).click();
+  const local = page.getByRole("button", { name: /^InfiniteTalk dub/ });
+  if ((await local.getAttribute("aria-pressed")) === "true") await local.click();
   await page.getByRole("button", { name: "Make it speak" }).click();
   await expect(page.getByLabel("The talking take")).toBeVisible({ timeout: 90_000 });
 });

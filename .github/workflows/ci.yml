@@ -27,9 +27,9 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends git ca-certificates ffmpeg fontconfig media-types \
             fonts-liberation2 fonts-dejavu-core fonts-comic-neue
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: cp infra/server/fonts.conf /etc/fonts/local.conf && fc-cache -f
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v10.4.2
       # --locked: a pyproject change without its uv.lock fails here, not in the server's --frozen build
       - run: uv sync --locked
       - run: uv run ruff check apps/server
@@ -40,9 +40,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: pnpm
