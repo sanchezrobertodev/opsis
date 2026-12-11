@@ -1,8 +1,8 @@
 """Price check: do the routes' YAML prices still match what the providers list now?
 
 Each provider with a price list has a `Feed` that reads it and returns `Price`s per endpoint: fal's pricing API (one
-base price per endpoint, any key), Pika's catalog (a price per option: resolution, mode, with or without a video
-input) and Reactor's `/pricing` (its session rate). A listed price is compared with the route's YAML:
+base price per endpoint, any key) and Pika's catalog (a price per option: resolution, mode, with or without a video
+input). A listed price is compared with the route's YAML:
 - on the route's own basis: with the rate for the options it names (a tier, the `{param}` an endpoint is templated
   on, the one mode that calls the endpoint), else with any of the route's rates, multiplied or not. Only a
   single-rate route can be found "changed"; one priced by tier, resolution or audio is flagged "check by hand" when
@@ -136,27 +136,7 @@ class PikaFeed(Feed):
         return out
 
 
-class ReactorFeed(Feed):
-    """Reactor's `/pricing`: a per-second session rate per model (what its adapter checks before every session)."""
-
-    URL = "https://api.reactor.inc/pricing"
-
-    async def prices(self, endpoints: list[str], fetch: drift.Fetch, settings: Any) -> dict[str, list[Price]]:
-        status, body = await fetch(self.URL, {})
-        if status != 200 or not isinstance(body, dict):
-            raise drift.Unavailable(f"Reactor pricing returned {status}")
-        by_name = {e.rsplit("/", 1)[-1]: e for e in endpoints}  # route endpoint reactor/<model name>
-        out: dict[str, list[Price]] = {}
-        for m in body.get("models") or []:
-            rate = m.get("rate") or {}
-            if m.get("name") in by_name and rate.get("currency_code") == "USD":
-                unit = str(rate.get("denomination") or "second")
-                out[by_name[m["name"]]] = [price(float(rate["amount_per_sec_usd"]), unit,
-                                                 {"second": ("per_gpu_second", 1)})]
-        return out
-
-
-FEEDS: dict[str, Feed] = {"fal": FalFeed(), "pika": PikaFeed(), "reactor": ReactorFeed()}
+FEEDS: dict[str, Feed] = {"fal": FalFeed(), "pika": PikaFeed()}
 
 
 # ---------------------------------------------------------------- comparing

@@ -136,11 +136,27 @@ def test_eleven_v4_prices_by_characters():
 def test_music_and_sfx_payloads():
     (endpoint, p, _), _ = payload("eleven-music", "music", "calm piano", {"duration": 45})
     assert endpoint == "music"
-    assert p == {"prompt": "calm piano", "music_length_ms": 45000, "force_instrumental": True, "model_id": "music_v1"}
+    assert p == {"prompt": "calm piano", "music_length_ms": 45000, "force_instrumental": True, "model_id": "music_v2_5"}
     (endpoint, p, _), _req = payload("eleven-sound-effects", "sfx", "thunder", {"duration": 4})
     assert endpoint == "sound-generation" and p["text"] == "thunder" and p["duration_seconds"] == 4
+    assert p["model_id"] == "eleven_text_to_sound_v3"  # v2, the unnamed default, goes on 2027-03-01
     pricing = REG.model("eleven-music").route("eleven-music@elevenlabs").pricing
     assert float(estimate(pricing, {"duration": 60}, "x").usd) == pytest.approx(0.15)
+
+
+def test_a_song_goes_as_v2_chunks_with_its_sections_timing():
+    sections = [{"name": "Verse 1", "lines": ["Little boats go out to sea", "One for you and one for me"], "duration": 8},
+                {"name": "[Chorus]", "lines": ["Row along"], "duration": 6.5}, {"name": "Outro", "lines": [], "duration": 3}]
+    (endpoint, p, _), _ = payload("eleven-music", "song", "kids pop, ukulele; bright vocals", {"sections": sections})
+    assert endpoint == "music" and p["model_id"] == "music_v2_5"
+    assert p["composition_plan"] == {"chunks": [
+        {"text": "[Verse 1]\nLittle boats go out to sea\nOne for you and one for me", "duration_ms": 8000,
+         "positive_styles": ["kids pop", "ukulele", "bright vocals"]},
+        {"text": "[Chorus]\nRow along", "duration_ms": 6500, "positive_styles": ["kids pop", "ukulele", "bright vocals"]},
+        {"text": "[Outro]", "duration_ms": 3000, "positive_styles": ["kids pop", "ukulele", "bright vocals"]},
+    ]}
+    # a plan goes without a prompt or a length, and v1's fields would be refused
+    assert not {"prompt", "music_length_ms", "force_instrumental", "respect_sections_durations"} & p.keys()
 
 
 def test_voice_labels_cover_known_options():

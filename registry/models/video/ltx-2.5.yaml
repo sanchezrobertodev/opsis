@@ -70,7 +70,7 @@ routes:
         resolution: {to: null}
         aspect_ratio: {to: null}
       media: {start_image: start_image, end_image: end_image}
-    # Billed per GPU second on an RTX PRO 6000 ($3.49/h), then corrected to RunPod's bill (studio/budget/reconcile.py).
+    # Billed per GPU second on an RTX PRO 6000 ($3.69/h), then corrected to RunPod's bill (studio/budget/reconcile.py).
     pricing:
       basis: per_gpu_second
       # the run time (eta) + 60 s idle tail + ~90 s loading ~39 GB of weights on a cold worker (like Wan 14B's 37 GB).
@@ -79,10 +79,10 @@ routes:
       quantity: >-
         ((10 + (6 if mode == 'flf2v' else 4) * duration) if resolution == '720p'
         else (20 + (15 if mode == 'flf2v' else 10) * duration)) + 60 + 90
-      rates: [{usd: 0.000969}]
-      verified: 2026-10-10
+      rates: [{usd: 0.001025}]
+      verified: 2026-12-10
       source: >-
-        RunPod serverless RTX PRO 6000 $3.49/h (get-gpu-type); run time estimated for the distilled 8+3-step graph
+        RunPod serverless RTX PRO 6000 $3.69/h (get-gpu-type); run time estimated for the distilled 8+3-step graph
         (unbenchmarked)
     # two-stage graphs: 8 steps at half size + 3 at full; first-and-last-frame runs 8 steps at full size
     eta: >-

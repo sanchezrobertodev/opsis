@@ -7,6 +7,9 @@
    "minimum": 3,
    "maximum": 30
   },
+  "hdr": {
+   "type": "boolean"
+  },
   "model": {
    "type": "str",
    "enum": [
@@ -25,7 +28,8 @@
    "type": "string",
    "enum": [
     "auto_720p",
-    "auto_1080p"
+    "auto_1080p",
+    "auto_4k"
    ]
   },
   "referenceVideos": {

@@ -32,11 +32,6 @@ dependencies = [
     "tzdata>=2025.1",  # TIMEZONE where the OS has no zone database (Windows, slim images)
 ]
 
-[project.optional-dependencies]
-reactor = [
-    "reactor-sdk==1.13.0",
-]
-
 [dependency-groups]
 dev = [
     "pytest>=8.3",

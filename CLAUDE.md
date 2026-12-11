@@ -116,7 +116,8 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
   become shot direction. Generations store the base model and `request.via` names the studio.
 - Rules can limit input length while they apply: `max_input_seconds: {input_audio: 30}` (OmniHuman at 1080p). A route
   can too, for itself: `constraints: {media.input_audio: {max_seconds: 11.8}}` (local InfiniteTalk), so longer inputs
-  route elsewhere.
+  route elsewhere, and for its prompt: `constraints: {prompt: {max_chars: 1000}}` (Veo on Runway; the compiled prompt,
+  counted in UTF-16 units).
 - An output can be decoded on our side when the answer isn't a file: `output: {path: rle, kind: mask_video, decode:
   studio.media.rle:mask_video}` (SAM 3 video's per-frame run-length masks become the matte clip at ingest). Mark
   `unpublished: true` when a provider returns a field its published schema doesn't list (the drift check skips it).
@@ -129,7 +130,7 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
   as long as the given `input_audio`, playing it.
 - `type: sections` params are a song's lyrics (`[{name, lines, duration}]`, mode op `song`): each section's lines are
   sung over its seconds and the song is as long as its sections together (it sets `duration`). Eleven Music's `song`
-  mode parks them as `_song`; `transforms/music.py:song_plan` sends them as the composition plan (music_v1 sections,
+  mode parks them as `_song`; `transforms/music.py:song_plan` sends them as the composition plan (music_v2_5 chunks,
   the prompt as global styles) and drops the prompt and length, which a plan can't take.
 - `prompt.dialogue: true` marks models that speak lines written in their prompt (Veo 3.1, Seedance 2.5, Kling 3.0);
   the director writes `direction.dialogue` into their prompt dialect and warns on other models.
@@ -455,7 +456,7 @@ uv run python scripts/fetch_provider_schemas.py    # provider schema + price rep
   YAML and run with `--update` (`--provider` limits it).
 - The same weekly run checks prices (`studio/registry/prices.py`, a `Feed` per provider): each route's rates against
   fal's pricing API (one base price per endpoint, not always a tier's: only a single-rate route can be found changed,
-  one priced by tier or resolution gets "check by hand"), Pika's catalog and Reactor's `/pricing`, and `gpu_usd_per_hour` against RunPod's GPU
+  one priced by tier or resolution gets "check by hand"), Pika's catalog, and `gpu_usd_per_hour` against RunPod's GPU
   catalog; providers without a price list are listed with their `verified` dates. It never writes the YAML: fix the
   price and move `verified`. The registry lint warns when a route's `verified` or a provider's `gpu_verified` is over
   `lint.PRICE_MAX_AGE_DAYS` (30) old.

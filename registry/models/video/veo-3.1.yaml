@@ -1,5 +1,5 @@
 # yaml-language-server: $schema=../../schema/model.schema.json
-# Field names verified 2026-10-06 against fal's per-endpoint OpenAPI and the google-genai 2.28 SDK.
+# Field names verified 2026-10-06 against fal's per-endpoint OpenAPI, and 2026-12-07 against Runway's OpenAPI.
 id: veo-3.1
 name: Veo 3.1
 family: veo
@@ -52,34 +52,6 @@ modes:
 elements: {strategy: refs_native, ref_role: image_references, max_refs: 3}
 
 routes:
-  - id: veo-3.1@google
-    provider: google
-    # Gemini API retires the Veo 3.1 preview models on 2026-10-22 (earliest date; Gemini Omni is the successor).
-    sunset: 2026-10-22
-    modes:
-      t2v: {endpoint: veo-3.1-generate-preview, fixed: {person_generation: allow_all}}
-      i2v: {endpoint: veo-3.1-generate-preview, fixed: {person_generation: allow_adult}}
-      flf2v: {endpoint: veo-3.1-generate-preview, fixed: {person_generation: allow_adult}}
-      reference: {endpoint: veo-3.1-generate-preview, fixed: {person_generation: allow_adult}}
-    map:
-      params:
-        duration: {to: duration_seconds, transform: int}
-        aspect_ratio: aspect_ratio
-        resolution: resolution
-        # The SDK rejects these in Gemini API mode: audio is always on, and seed isn't accepted.
-        generate_audio: {to: null}
-        seed: {to: null}
-      media: {start_image: image, end_image: last_frame, image_references: reference_images}
-    unsupported_params: [generate_audio]   # can't turn audio off here; silent requests go to fal
-    pricing:
-      basis: per_output_second
-      rates:
-        - {usd: 0.40}
-        - {when: {resolution: "4k"}, usd: 0.60}
-      verified: 2026-10-06
-      source: https://ai.google.dev/gemini-api/docs/pricing
-    timeout_s: 900
-    notes: Copy outputs out within 2 days. Not charged when a video is blocked.
   - id: veo-3.1@fal
     provider: fal
     modes:
@@ -102,9 +74,41 @@ routes:
         - {usd: 0.40}
         - {when: {resolution: "4k"}, usd: 0.60}
         - {when: {generate_audio: false}, usd: 0.20}
-      verified: 2026-10-06
+        - {when: {resolution: "4k", generate_audio: false}, usd: 0.40}
+      verified: 2026-12-07
       source: https://fal.ai/models/fal-ai/veo3.1
     output: {path: video.url, kind: video}
+  # Google's own Veo 3.1 (Gemini API) shut down on 2026-10-22; Runway is the failover when fal is down
+  - id: veo-3.1@runway
+    provider: runway
+    modes:
+      t2v: {endpoint: text_to_video, fixed: {model: veo3.1}}
+      i2v: {endpoint: image_to_video, fixed: {model: veo3.1}}
+      flf2v: {endpoint: image_to_video, fixed: {model: veo3.1}}
+    map:
+      prompt: promptText
+      negative_prompt: negativePrompt
+      passthrough: false
+      params:
+        duration: duration
+        resolution: {to: null}    # the hook folds resolution and aspect into `ratio`
+        aspect_ratio: {to: null}
+        generate_audio: audio
+        seed: seed
+      media: {start_image: promptImage, end_image: _last}
+    transform: studio.providers.transforms.runway:ratio_and_frames
+    constraints:
+      resolution: {options: ["720p", "1080p"]}
+      prompt: {max_chars: 1000}
+    pricing:
+      basis: per_output_second
+      rates:
+        - {usd: 0.40}  # 40 credits/s with audio, 20 without, at $0.01 a credit
+        - {when: {generate_audio: false}, usd: 0.20}
+      verified: 2026-12-07
+      source: https://docs.dev.runwayml.com/guides/pricing/
+    charges_on_failure: true  # Runway charges for accepted tasks that fail input moderation.
+    output: {path: output, kind: video}
 
 examples:
   - name: t2v_smoke

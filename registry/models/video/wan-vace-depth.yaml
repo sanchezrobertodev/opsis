@@ -46,16 +46,16 @@ routes:
       aspect_ratio: {options: [auto]}  # the output keeps the depth's shape
       media.control_video: {max_seconds: 5}
       media.image_references: {max: 1}  # VACE takes one reference picture
-    # Billed per GPU second on an RTX PRO 6000 ($3.49/h): run time as wan-vace's masked edit (same weights, steps and
+    # Billed per GPU second on an RTX PRO 6000 ($3.69/h): run time as wan-vace's masked edit (same weights, steps and
     # sizes), plus the 60 s idle tail and ~150 s to load the model on a cold worker: a ceiling, corrected to RunPod's
     # bill.
     pricing:
       basis: per_gpu_second
       quantity: "(60 if resolution == '480p' else 100 if resolution == '580p' else 160) * min(control_video_seconds * 16 + 1, 81) / 81 + 60 + 150"
-      rates: [{usd: 0.000969}]
+      rates: [{usd: 0.001025}]
       verified: 2026-12-10
       # live 2026-12-10: 3 s of depth + an opening frame at 480p, cold worker, 160 s and $0.188 billed (estimate $0.239)
-      source: RunPod serverless RTX PRO 6000 $3.49/h (get-gpu-type); run time from wan-vace's estimate and one live take
+      source: RunPod serverless RTX PRO 6000 $3.69/h (get-gpu-type); run time from wan-vace's estimate and one live take
     eta: "(60 if resolution == '480p' else 100 if resolution == '580p' else 160) * min(control_video_seconds * 16 + 1, 81) / 81 + 150"
     timeout_s: 3600
     output: {path: output.outputs, kind: video}

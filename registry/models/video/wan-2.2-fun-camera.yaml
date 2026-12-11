@@ -62,9 +62,9 @@ routes:
       # (wan-core 0.3.0, 2026-10-08: Wan 2.2 Fast ran 81 s cold, 10 s warm; Fun Camera ran ~25% longer on 0.1.0). A ceiling for caps: a warm run costs less, and the
       # hourly reconcile books what RunPod billed.
       quantity: "((20 + 6 * duration) if quality == '480p' else (30 + 14 * duration)) + 60 + 90"
-      rates: [{usd: 0.000969}]
-      verified: 2026-10-06
-      source: RunPod serverless RTX PRO 6000 $3.49/h (get-gpu-type); run time per docs/research/03 (unbenchmarked)
+      rates: [{usd: 0.001025}]
+      verified: 2026-12-10
+      source: RunPod serverless RTX PRO 6000 $3.69/h (get-gpu-type); run time per docs/research/03 (unbenchmarked)
     eta: "(20 + 6 * duration) if quality == '480p' else (30 + 14 * duration)"
     timeout_s: 3600
     output: {path: output.outputs, kind: video}

@@ -351,7 +351,7 @@ billed (generation Mixed or Live, or Claude Live), Claude shows the estimate and
   test-restores the newest dump.
 - **Prices go stale.** Each price in `registry/` carries the date it was verified, and the registry lint warns once
   that date is more than 30 days old. The weekly provider check (`uv run python scripts/fetch_provider_schemas.py`,
-  free) also compares the prices with fal's pricing API, Pika's and Reactor's price lists and RunPod's GPU catalog,
+  free) also compares the prices with fal's pricing API, Pika's price list and RunPod's GPU catalog,
   and lists the rest to check by hand; it reports and never edits the YAML. fal (with an admin key) and your RunPod
   endpoint report their bills, which correct the charges; Google, ElevenLabs and Replicate stay estimates.
 - **Hosted models need your own accounts** and cost money. The local routes are the ones that are free and open
@@ -379,7 +379,7 @@ Adding a model, a preset or a template is mostly YAML; [CLAUDE.md](CLAUDE.md) li
 - [`infra/server/`](infra/server/): an example Linux deployment (rootless Podman, systemd timers, nightly backups)
 - [`infra/runpod/wan-core/`](infra/runpod/wan-core/): your own RunPod endpoint for the larger open models
 - [`docs/local-model-storage.md`](docs/local-model-storage.md): choosing ComfyUI's model folder from Settings
-- [`docs/pika.md`](docs/pika.md), [`docs/reactor.md`](docs/reactor.md), and [`docs/topview.md`](docs/topview.md): optional providers
+- [`docs/pika.md`](docs/pika.md) and [`docs/topview.md`](docs/topview.md): optional providers
 
 ## License
 

@@ -36,7 +36,7 @@ def test_payload_and_price(duration, audio, ratio):
     assert endpoint == ENDPOINT
     assert body == {"content": [{"type": "text", "text": "A paper boat"}],
                     "duration": duration, "resolution": "720p", "ratio": ratio, "generate_audio": audio}
-    assert estimate(ROUTE.pricing, req.params, req.prompt, [], req.mode).usd == Decimal("0.1649") * duration
+    assert estimate(ROUTE.pricing, req.params, req.prompt, [], req.mode).usd == Decimal("0.1733") * duration
 
 
 @pytest.mark.parametrize("mode,params", [("i2v", {}), ("omni_reference", {}),

@@ -189,6 +189,26 @@ async def test_a_pinned_provider_runs_there_and_never_falls_back(client, http, m
     assert fal.call_count == 1 and not replicate.called
 
 
+async def test_a_prompt_limit_counts_what_the_director_adds(client, monkeypatch):
+    """Veo on Runway takes 1,000 characters: a prompt under it that the director's look pushes over is refused at
+    the estimate, not accepted and then failed by the worker (which routes on the compiled prompt)."""
+    monkeypatch.setattr(get_settings(), "runway_api_key", "rw-key")
+    body = {"model_id": "veo-3.1", "mode": "t2v", "prompt": "a lighthouse keeper climbs the stairs " * 26,
+            "params": {"duration": 8}, "route_policy": "pinned:veo-3.1@runway"}
+    assert len(body["prompt"]) < 1000
+    plain = (await client.post("/registry/estimate", json=body)).json()
+    assert plain["chosen_route_id"] == "veo-3.1@runway"
+
+    body["direction"] = {"subject": "the keeper", "camera_moves": [{"id": "dolly_in"}], "shot_size": "wide",
+                         "lighting": "golden_hour"}
+    directed = (await client.post("/registry/estimate", json=body)).json()
+    assert len(directed["compiled_prompt"]) > 1000
+    assert directed["chosen_route_id"] is None
+    runway = next(c for c in directed["candidates"] if c["route_id"] == "veo-3.1@runway")
+    assert "at most 1000 characters" in runway["reason"]
+    refused = await client.post("/generations", json=body)
+    assert refused.status_code == 422 and "at most 1000 characters" in refused.text
+
 async def test_runpod_public_endpoint_charges_what_runpod_reports(client, http, mp4_bytes, monkeypatch):
     """Wan 2.2 14B on a RunPod public endpoint: the input image goes inline (no FAL_KEY), and the take is
     charged RunPod's reported `cost` rather than the price-list estimate."""
