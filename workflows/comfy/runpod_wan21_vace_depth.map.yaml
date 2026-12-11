@@ -1,0 +1,28 @@
+# Wan 2.1 VACE 14B depth to video: a clip that follows a depth video's shapes and motion (Jutsu 3D's depth pass),
+# styled by the prompt and an optional reference picture. Runs on the wan-core RunPod endpoint
+# (infra/runpod/wan-core), on the same weights and settings as runpod_wan21_vace_edit (CausVid LoRA at 0.3, 6 steps,
+# cfg 1, uni_pc, shift 5). The depth goes in as VACE's control video with no mask (all of it is made). An opening
+# frame replaces the depth's first frame and a one-frame mask of 0 keeps it (WanVaceToVideo pads the rest of the mask
+# with 1); without one, the batch node drops out and the depth plays from frame 0 (`first_frame`, set by the route's
+# transform). The route re-times the depth to 16 fps (`media_fps`), so up to 81 frames cover 5 s; the output plays at
+# 16 fps.
+description: Wan 2.1 VACE 14B, depth video to video with an optional opening frame and reference picture
+inputs:
+  prompt: [{node: "6", input: text}]
+  negative_prompt: [{node: "7", input: text, mode: append}]
+  seed: [{node: "19", input: seed}]
+  width: [{node: "11", input: resize_type.width}, {node: "14", input: resize_type.width}, {node: "18", input: width}]
+  height: [{node: "11", input: resize_type.height}, {node: "14", input: resize_type.height}, {node: "18", input: height}]
+  length: [{node: "10", input: length}, {node: "18", input: length}]
+  first_frame: [{node: "12", input: batch_index}]
+  input_video: [{node: "8", input: file}]
+  start_image: [{node: "13", input: image}]
+  image_references: [{node: "17", input: image}]
+  filename_prefix: [{node: "23", input: filename_prefix}]
+optional:
+  # no opening frame: VACE gets the whole depth (`first_frame` 0) and no mask
+  start_image: {node: "15", bypass: [image2], unlink: [{node: "18", input: control_masks}]}
+  # no reference picture: the prompt alone sets the look
+  image_references: {node: "17", unlink: [{node: "18", input: reference_image}]}
+outputs:
+  - {node: "23", kind: video}
