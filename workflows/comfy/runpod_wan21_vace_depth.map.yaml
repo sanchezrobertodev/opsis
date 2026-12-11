@@ -3,9 +3,12 @@
 # (infra/runpod/wan-core), on the same weights and settings as runpod_wan21_vace_edit (CausVid LoRA at 0.3, 6 steps,
 # cfg 1, uni_pc, shift 5). The depth goes in as VACE's control video with no mask (all of it is made). An opening
 # frame replaces the depth's first frame and a one-frame mask of 0 keeps it (WanVaceToVideo pads the rest of the mask
-# with 1); without one, the batch node drops out and the depth plays from frame 0 (`first_frame`, set by the route's
-# transform). The route re-times the depth to 16 fps (`media_fps`), so up to 81 frames cover 5 s; the output plays at
-# 16 fps.
+# with 1). That is VACE's own first-frame task (ali-vilab/VACE frameref.py: one kept frame, the rest generated), encoded
+# the same way (Wan2.1 vace_encode_masks, nearest-exact in time): the latent mask's zero is sampled away there too, and
+# the model reads the kept frame from latent 0, which holds frame 0 alone. Don't widen the keep to more frames: that
+# takes depth frames out of the control. Without one, the batch node drops out and the depth plays from frame 0
+# (`first_frame`, set by the route's transform). The route re-times the depth to 16 fps (`media_fps`), so up to 81
+# frames cover 5 s; the output plays at 16 fps.
 description: Wan 2.1 VACE 14B, depth video to video with an optional opening frame and reference picture
 inputs:
   prompt: [{node: "6", input: text}]
