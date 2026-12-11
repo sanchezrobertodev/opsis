@@ -49,7 +49,7 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
     source.onopen = () => {
       setState("live");
       // whatever happened while it was away (a deploy, a dropped connection) sent no events: read it all again
-      if (opened.current) invalidate("generations", "assets", "asset", "runs", "run", "takes", "budget", "elements");
+      if (opened.current) invalidate("generations", "assets", "asset", "runs", "run", "takes", "budget", "elements", "to-check");
       opened.current = true;
     };
     source.onerror = () => {
