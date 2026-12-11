@@ -16,7 +16,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
       - run: uv export --locked --all-packages --format requirements-txt --no-emit-workspace -o requirements.txt
       - run: uvx pip-audit --disable-pip -r requirements.txt --progress-spinner off
