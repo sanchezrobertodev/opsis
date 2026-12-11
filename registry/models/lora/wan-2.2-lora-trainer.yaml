@@ -32,6 +32,8 @@ modes:
 routes:
   - id: wan-2.2-lora-trainer@fal
     provider: fal
+    # fal retires its Wan 2.2 endpoints (VACE too) on 2027-01-04 08:00 UTC; Wan 2.7 can't load Wan 2.2 LoRAs.
+    sunset: 2027-01-04
     modes:
       character: {endpoint: fal-ai/wan-22-image-trainer, fixed: {include_synthetic_captions: true, is_style: false}}
     map:

@@ -129,7 +129,8 @@ async def settle(
             user_id=user_id, entry_type=LedgerEntry.release, amount_usd=-reserved, provider=attempt.provider,
             route_id=attempt.route_id, generation_attempt_id=attempt.id,
         ))
-    if charge is not None and charge > ZERO and LedgerEntry.charge not in existing:
+    # an adjustment already there is the provider's bill, booked while the take's outcome was unknown: that's its charge
+    if charge is not None and charge > ZERO and not existing & {LedgerEntry.charge, LedgerEntry.adjustment}:
         session.add(SpendLedger(
             user_id=user_id, entry_type=LedgerEntry.charge, amount_usd=charge, provider=attempt.provider,
             route_id=attempt.route_id, generation_attempt_id=attempt.id, estimated=estimated, basis=basis or {},

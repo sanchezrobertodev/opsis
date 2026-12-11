@@ -19,6 +19,9 @@ from studio.registry.validate import NormalizedRequest
 ProviderMode = Literal["mock", "mixed", "live"]
 
 
+BREAKER_OPEN = "circuit breaker open"  # the reason a resting route gives; a take waits for it
+
+
 @dataclass
 class RouteHealth:
     breaker_open_until: datetime | None = None
@@ -192,7 +195,7 @@ def candidates(
         if reason is None:
             health = env.health.get(route.id)
             if health and health.breaker_open(env.now):
-                reason = "circuit breaker open"
+                reason = BREAKER_OPEN
         if reason is None:
             reason = _constraint_violation(route, req)
         if reason is None:

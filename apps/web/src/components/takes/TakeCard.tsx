@@ -9,6 +9,7 @@ import { useDraft } from "@/lib/draft";
 import { retryMedia } from "@/lib/mentions";
 import {
   useCancelGeneration,
+  useCheckAgain,
   useContinueFromLastFrame,
   useCreateGeneration,
   useDeleteGeneration,
@@ -149,6 +150,7 @@ function Slate({
 }) {
   const cancel = useCancelGeneration();
   const resolve = useResolveUnknown();
+  const checkAgain = useCheckAgain();
   const pct = Math.round((gen.progress ?? 0) * 100);
   const routing = gen.routing as { chosen?: string; candidates?: { route_id: string; eta_seconds?: number | null; provider_kind?: string | null }[] };
   const chosen = routing.candidates?.find((c) => c.route_id === routing.chosen);
@@ -171,6 +173,8 @@ function Slate({
         : `${STATUS_TEXT.in_progress}${pct > 0 ? ` ${pct}%` : ""}`
       : gen.status_reason === "provider_concurrency"
         ? "Waiting for a free provider slot"
+        : gen.status_reason === "route_resting"
+          ? "Waiting for the provider to recover"
         : waiting && gen.status === "in_progress"
           ? local
             ? "Waiting for this computer"
@@ -209,14 +213,30 @@ function Slate({
           <p className="readout text-3xl leading-none tracking-tight text-chalk">{timecode(gen.created_at, now)}</p>
         </div>
         {gen.status === "unknown" ? (
-          <button
-            type="button"
-            onClick={() => resolve.mutate(gen.id)}
-            className="shrink-0 rounded-[var(--radius-control)] bg-raised px-3 py-1.5 text-xs hover:bg-line"
-            title="The provider may still be working on this. Check its dashboard first; marking it failed releases the reserved budget."
-          >
-            Mark failed
-          </button>
+          <div className="flex shrink-0 gap-2">
+            <button
+              type="button"
+              disabled={checkAgain.isPending}
+              onClick={() =>
+                checkAgain.mutate(gen.id, {
+                  onError: (e) => toast.error(e instanceof Error ? e.message : "Couldn't ask the provider"),
+                })
+              }
+              className="rounded-[var(--radius-control)] bg-raised px-3 py-1.5 text-xs hover:bg-line"
+              title="Ask the provider about this take again: a finished result is saved."
+            >
+              Check again
+            </button>
+            <button
+              type="button"
+              disabled={resolve.isPending}
+              onClick={() => resolve.mutate(gen.id)}
+              className="rounded-[var(--radius-control)] bg-raised px-3 py-1.5 text-xs hover:bg-line"
+              title="The provider may still be working on this. Check its dashboard first; marking it failed releases the reserved budget."
+            >
+              Mark failed
+            </button>
+          </div>
         ) : (
           gen.status !== "ingesting" && (
             <button

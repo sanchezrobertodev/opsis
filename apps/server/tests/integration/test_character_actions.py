@@ -332,7 +332,7 @@ async def test_live_the_references_go_first_and_the_take_last(client, monkeypatc
             model="claude-sonnet-5-5",
             stop_reason="end_turn",
             stop_details=None,
-            parsed_output=answer,
+            content=[SimpleNamespace(type="text", text=answer.model_dump_json())],
             usage=SimpleNamespace(
                 input_tokens=7000, output_tokens=150, cache_read_input_tokens=0, cache_creation_input_tokens=0
             ),

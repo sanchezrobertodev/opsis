@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -158,29 +157,27 @@ class PikaAdapter(ProviderAdapter):
         raise AmbiguousSubmitError("Pika accepted the request but returned no valid job ID; do not resubmit")
 
     async def poll(self, route: Route, job_id: str) -> PollResult:
-        # Wait briefly for terminal billing, within the worker's 60-second poll timeout. Never substitute $0
-        # for an unsettled charge or generate another take because a completed result is temporarily unreadable.
+        # Never substitute $0 for an unsettled charge or generate another take because a completed result is
+        # temporarily unreadable. A finished job whose bill isn't settled yet is polled again later.
         async with self._client() as c:
-            for attempt in range(3):
-                try:
-                    response = await c.get(f"/v1/media/jobs/{quote(job_id, safe='')}", timeout=8)
-                except httpx.HTTPError as exc:
-                    raise ProviderError(ErrorClass.transient, "Pika status temporarily unreachable") from exc
-                if response.status_code != 200:
-                    raise http_error("Pika status", response)
-                data = response.json()
-                status = data.get("status")
-                if status in ("queued", "running"):
-                    return PollResult(status=status)
-                if status not in ("completed", "failed") or data.get("deleted_at") is not None:
-                    raise ProviderError(ErrorClass.route_unavailable, "Pika job is unreadable or its media was deleted")
-                billing = data.get("billing") or {}
-                if billing.get("state") == "settled":
-                    break
-                if attempt == 2 or (billing.get("state") == "unavailable" and attempt > 0):
-                    raise ProviderError(ErrorClass.route_unavailable,
-                                        "Pika job finished but billing is not settled; reconcile this job before retrying")
-                await asyncio.sleep(30 if billing.get("state") == "unavailable" else attempt + 1)
+            try:
+                response = await c.get(f"/v1/media/jobs/{quote(job_id, safe='')}", timeout=8)
+            except httpx.HTTPError as exc:
+                raise ProviderError(ErrorClass.transient, "Pika status temporarily unreachable") from exc
+        if response.status_code != 200:
+            raise http_error("Pika status", response)
+        data = response.json()
+        status = data.get("status")
+        if status in ("queued", "running"):
+            return PollResult(status=status)
+        if status not in ("completed", "failed") or data.get("deleted_at") is not None:
+            raise ProviderError(ErrorClass.route_unavailable, "Pika job is unreadable or its media was deleted")
+        billing = data.get("billing") or {}
+        if billing.get("state") in ("pending", "unavailable"):  # normal for a while after a job ends (Pika's docs)
+            raise ProviderError(ErrorClass.transient, "Pika job finished; waiting for its bill to settle")
+        if billing.get("state") != "settled":
+            raise ProviderError(ErrorClass.route_unavailable,
+                                "Pika job finished but its billing state is unreadable; reconcile this job before retrying")
 
         charge = billing.get("charge_micro_usd")
         if type(charge) is not int or charge < 0:

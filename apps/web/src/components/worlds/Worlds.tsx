@@ -15,7 +15,7 @@ import { uploadFile, useAssets, useGeneration, useRemove } from "@/lib/queries";
 import { canvasPicture, saveThumbnail } from "@/lib/thumbs";
 import { useFilmWorld, useWorldParts } from "@/lib/worlds";
 import { QuickGenerate } from "@/components/create/QuickGenerate";
-import { Button, Dialog, Field, Segmented } from "@/components/ui/controls";
+import { Button, Dialog, Field } from "@/components/ui/controls";
 import { ConfirmDelete, reportRemoval, SelectButton, SelectionBar, SelectMark, useSelection } from "@/components/ui/Selection";
 import type { ViewerHandle } from "./Viewers";
 import { ZoomButton } from "@/components/ui/PictureViewer";
@@ -24,15 +24,13 @@ import { ZoomButton } from "@/components/ui/PictureViewer";
 const WorldViewer = dynamic(() => import("./Viewers").then((m) => m.WorldViewer), { ssr: false });
 const PanoViewer = dynamic(() => import("./Viewers").then((m) => m.PanoViewer), { ssr: false });
 
-type Make = "world" | "panorama";
 type Open = { kind: "world" | "pano"; asset: Asset };
 
 const asSlot = (a: Asset): SlotAsset => ({ id: a.id, kind: a.kind, thumb: a.thumb_url, url: a.url, title: a.title });
 
-/** World Creation: 360 panoramas and explorable splat worlds, views grabbed from them, and locations to reuse. */
+/** World Creation: explorable splat worlds and their 360 panoramas, views grabbed from them, and locations to reuse. */
 export function Worlds() {
   const qc = useQueryClient();
-  const [make, setMake] = useState<Make>("world");
   const [seed, setSeed] = useState<{ key: number; media: Record<string, SlotAsset[]> }>({ key: 0, media: {} });
   const [pending, setPending] = useState<string[]>([]);
   const [open, setOpen] = useState<Open | null>(null);
@@ -65,7 +63,6 @@ export function Worlds() {
   }, [qc]);
 
   function worldFrom(pano: Asset) {
-    setMake("world");
     setSeed((s) => ({ key: s.key + 1, media: { input_image: [asSlot(pano)] } }));
   }
 
@@ -73,17 +70,12 @@ export function Worlds() {
     <div className="grid h-full min-h-0 grid-cols-1 lg:grid-cols-[340px_minmax(0,1fr)]">
       <aside className="flex min-h-0 flex-col gap-6 overflow-y-auto border-b border-line-soft p-5 scrollbar-quiet lg:border-b-0 lg:border-r">
         <section className="flex flex-col gap-4" aria-label="Make">
-          <Segmented label="Make" value={make} options={["world", "panorama"] as const} onChange={setMake}
-                     render={(m) => (m === "world" ? "A world" : "A 360 panorama")} />
           <p className="text-2xs leading-relaxed text-faint">
-            {make === "world"
-              ? "An explorable 3D world from a description, a picture or panorama, several pictures, or a short video of a place. Marble takes about five minutes; Draft about one."
-              : "A full 360 view of a place, from a picture of it and a description of what's around."}
+            An explorable 3D world from a description, a picture or panorama, several pictures, or a short video of a
+            place. Marble takes about five minutes; Draft about one.
           </p>
-          <QuickGenerate key={`${make}-${seed.key}`} op={make === "world" ? "world" : "panorama"} media={seed.media}
-                         submitLabel={make === "world" ? "Make the world" : "Make the panorama"}
-                         promptPlaceholder={make === "world" ? "A quiet stone courtyard at dusk, lanterns on the walls, an old fig tree"
-                           : "Around it: a misty harbour, fishing boats at the quay, a lighthouse on the breakwater"}
+          <QuickGenerate key={seed.key} op="world" media={seed.media} submitLabel="Make the world"
+                         promptPlaceholder="A quiet stone courtyard at dusk, lanterns on the walls, an old fig tree"
                          onStarted={(g) => setPending((p) => [g.id, ...p])} />
           {pending.map((id) => <Pending key={id} id={id} onSettled={settled} />)}
         </section>

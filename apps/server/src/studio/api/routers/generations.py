@@ -31,7 +31,7 @@ from studio.domain.generations import (
 )
 from studio.domain.removal import delete_files, remove_assets
 from studio.registry.loader import get_registry
-from studio.worker.tasks.generation import defer_cancel_remote, defer_submit
+from studio.worker.tasks.generation import defer_cancel_remote, defer_poll, defer_submit
 
 router = APIRouter(prefix="/generations", tags=["generations"])
 
@@ -175,6 +175,26 @@ async def cancel(
     await session.commit()
     if remote is not None:
         await defer_cancel_remote(remote.id)
+    return (await _with_assets(session, [gen]))[0]
+
+
+@router.post("/{generation_id}/check-again", response_model=GenerationOut)
+async def check_again(
+    generation_id: uuid.UUID, session: AsyncSession = Depends(get_session), user: User = Depends(current_user)
+) -> GenerationOut:
+    """A take whose outcome is unknown but whose job the provider accepted: ask the provider about it again. A result is
+    saved and charged, a failure handled as usual; with no answer yet it goes back to unknown."""
+    gen = await _get_owned(session, user, generation_id, lock=True)
+    if gen.status != GenStatus.unknown:
+        raise HTTPException(409, "generation is not in the unknown state")
+    attempt = await inflight_attempt(session, gen.id)
+    if attempt is None or attempt.status != AttemptStatus.unknown or not attempt.provider_job_id:
+        raise HTTPException(409, "its send never got an answer, so there's no job to ask the provider about: check "
+                                 "the provider's dashboard, then mark it failed")
+    attempt.status = AttemptStatus.running  # its error message keeps the past-limit note, so it isn't stopped again
+    await fsm.transition(session, gen, GenStatus.in_progress, reason="checking again")
+    await session.commit()
+    await defer_poll(attempt.id)
     return (await _with_assets(session, [gen]))[0]
 
 
