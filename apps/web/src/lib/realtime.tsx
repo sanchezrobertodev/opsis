@@ -30,8 +30,11 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<Connection>("connecting");
   const pending = useRef<Set<string>>(new Set());
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [retry, setRetry] = useState(0);
+  const opened = useRef(false); // across streams: a later open is a reconnect
 
   useEffect(() => {
+    let again: ReturnType<typeof setTimeout> | undefined;
     const flush = () => {
       timer.current = null;
       for (const scope of pending.current) qc.invalidateQueries({ queryKey: [scope] });
@@ -43,8 +46,18 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
     };
 
     const source = new EventSource(`${API_URL}/events/stream`);
-    source.onopen = () => setState("live");
-    source.onerror = () => setState(source.readyState === EventSource.CLOSED ? "offline" : "connecting");
+    source.onopen = () => {
+      setState("live");
+      // whatever happened while it was away (a deploy, a dropped connection) sent no events: read it all again
+      if (opened.current) invalidate("generations", "assets", "asset", "runs", "run", "takes", "budget", "elements");
+      opened.current = true;
+    };
+    source.onerror = () => {
+      const closed = source.readyState === EventSource.CLOSED; // a dropped connection retries by itself
+      setState(closed ? "offline" : "connecting");
+      // a proxy's 502 while the API restarts (tailscale serve) closes it for good: open a new one
+      if (closed) again = setTimeout(() => setRetry((n) => n + 1), 5_000);
+    };
     source.onmessage = (event) => {
       let msg: EventMessage;
       try {
@@ -72,7 +85,7 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
         const known = patchGeneration(qc, msg.subject_id, patch);
         if (!known || msg.type === "generation.succeeded") invalidate("generations");
         if (msg.type === "generation.succeeded" || msg.type === "generation.failed") invalidate("budget");
-        if (msg.type !== "generation.progress") invalidate("run");
+        if (msg.type !== "generation.progress") invalidate("run", "to-check");
       } else if (msg.topic === "pipeline") {
         // runs can give a character its picture (portraits, reference sheets)
         invalidate("runs", "run", "elements");
@@ -93,9 +106,11 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
     };
     return () => {
       source.close();
+      clearTimeout(again);
       if (timer.current) clearTimeout(timer.current);
+      timer.current = null; // or the next stream's refetches would wait on a timer that never fires
     };
-  }, [qc]);
+  }, [qc, retry]);
 
   return <RealtimeContext.Provider value={state}>{children}</RealtimeContext.Provider>;
 }

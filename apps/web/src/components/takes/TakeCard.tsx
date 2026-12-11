@@ -230,7 +230,7 @@ function Slate({
             <button
               type="button"
               disabled={resolve.isPending}
-              onClick={() => resolve.mutate(gen.id)}
+              onClick={() => resolve.mutate(gen.id, { onError: (e) => toast.error(e instanceof Error ? e.message : "Couldn't mark it failed") })}
               className="rounded-[var(--radius-control)] bg-raised px-3 py-1.5 text-xs hover:bg-line"
               title="The provider may still be working on this. Check its dashboard first; marking it failed releases the reserved budget."
             >
@@ -463,7 +463,7 @@ function TakeFooter({
           </>
         )}
         {!isActive(gen.status) && (
-          <IconButton label="Generate another take with the same settings" onClick={() => retry()}>
+          <IconButton label="Generate another take with the same settings" onClick={() => retry()} disabled={create.isPending}>
             <RotateCcw className="size-4" aria-hidden />
           </IconButton>
         )}
@@ -546,14 +546,17 @@ function TakeFooter({
   );
 }
 
-function IconButton({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
+function IconButton({ label, onClick, disabled, children }: {
+  label: string; onClick: () => void; disabled?: boolean; children: React.ReactNode;
+}) {
   return (
     <button
       type="button"
       onClick={onClick}
+      disabled={disabled}
       aria-label={label}
       title={label}
-      className="grid size-8 place-items-center rounded-full text-muted hover:bg-raised hover:text-chalk"
+      className="grid size-8 place-items-center rounded-full text-muted hover:bg-raised hover:text-chalk disabled:opacity-40"
     >
       {children}
     </button>

@@ -189,10 +189,24 @@ export function Storyboard({ projectId, doc, update, takes, launch, busy }: {
     setSelected(shot.id);
   };
 
-  const noFrames = shots.filter((x) => x.shot.action.trim() && !x.shot.hero_asset_id && x.shot.continuity === "cut");
+  // shots sent to a run that's still going: until their takes show up they'd read as waiting, at the same price
+  const [sent, setSent] = useState<Record<"image" | "video", string[]>>({ image: [], video: [] });
+  const [starting, setStarting] = useState(false);
+  const going = (id: string, kind: "image" | "video") => (busy && sent[kind].includes(id))
+    || byShot(id).some((t) => t.output_type === kind && isActive(t.status));
+  async function send(kind: "image" | "video", ids: string[], go: () => Promise<string | null>) {
+    setStarting(true);
+    try {
+      if (await go()) setSent((s) => ({ ...s, [kind]: [...(busy ? s[kind] : []), ...ids] }));
+    } finally {
+      setStarting(false);
+    }
+  }
+  const noFrames = shots.filter((x) => x.shot.action.trim() && !x.shot.hero_asset_id && x.shot.continuity === "cut"
+    && !going(x.shot.id, "image"));
   // a shot with finished takes waits for a pick, not for more filming
   const unfilmed = shots.filter((x) => x.shot.action.trim() && !x.shot.take_asset_id
-    && !byShot(x.shot.id).some((t) => t.output_type === "video" && t.asset));
+    && !byShot(x.shot.id).some((t) => t.output_type === "video" && t.asset) && !going(x.shot.id, "video"));
   function framesRun(ids: string[], which: "start" | "end"): RunCreate {
     return { recipe: "cinema_frames", input: {
       project_id: projectId, image_model_id: doc.settings.image_model_id, aspect_ratio: doc.settings.aspect_ratio,
@@ -222,11 +236,13 @@ export function Storyboard({ projectId, doc, update, takes, launch, busy }: {
     <div className="grid h-full grid-cols-1 lg:grid-cols-[minmax(0,1fr)_380px]">
       <div className="min-h-0 overflow-y-auto p-6 scrollbar-quiet">
         <div className="mb-5 flex flex-wrap items-center gap-2">
-          <Button size="sm" onClick={() => void framesFor(noFrames.map((x) => x.shot.id))} disabled={!noFrames.length}>
+          <Button size="sm" disabled={!noFrames.length || starting}
+                  onClick={() => { const ids = noFrames.map((x) => x.shot.id); void send("image", ids, () => framesFor(ids)); }}>
             <ImageIcon className="size-4" aria-hidden />
             Hero frames for {noFrames.length} shot{noFrames.length === 1 ? "" : "s"}{priced(noFramesCost)}
           </Button>
-          <Button size="sm" tone="primary" onClick={() => void filmFor(unfilmed.map((x) => x.shot.id))} disabled={!unfilmed.length}>
+          <Button size="sm" tone="primary" disabled={!unfilmed.length || starting}
+                  onClick={() => { const ids = unfilmed.map((x) => x.shot.id); void send("video", ids, () => filmFor(ids)); }}>
             <Film className="size-4" aria-hidden />
             Film {unfilmed.length} unfilmed shot{unfilmed.length === 1 ? "" : "s"}{priced(unfilmedCost)}
           </Button>
@@ -256,7 +272,9 @@ export function Storyboard({ projectId, doc, update, takes, launch, busy }: {
                 {multiShot && sceneShots(scene).length >= 2 && (
                   <FilmScene body={sceneRun(scene)} model={filmModel?.name}
                              seconds={sceneShots(scene).reduce((t, s) => t + (s.duration ?? 5), 0)}
-                             onFilm={(body) => void launch(body, "Filming the scene")} />
+                             sending={starting}
+                             onFilm={(body) => void send("video", sceneShots(scene).map((s) => s.id),
+                                                         () => launch(body, "Filming the scene"))} />
                 )}
               </div>
               <SceneShots sceneId={scene.id} ids={scene.shots.map((s) => s.id)} highlight={Boolean(dragging) && overScene === scene.id}>
@@ -289,8 +307,9 @@ export function Storyboard({ projectId, doc, update, takes, launch, busy }: {
           <ShotInspector key={current.shot.id} projectId={projectId} launch={launch} doc={doc} number={current.index}
                          scene={current.scene} shot={current.shot}
                          takes={byShot(current.shot.id)} patch={(p) => patchShot(current.shot.id, p)} update={update}
-                         onFrames={(which) => void framesFor([current.shot.id], which)}
-                         onFilm={() => void filmFor([current.shot.id])} endFrames={endFrames}
+                         onFrames={(which) => void send("image", [current.shot.id], () => framesFor([current.shot.id], which))}
+                         onFilm={() => void send("video", [current.shot.id], () => filmFor([current.shot.id]))}
+                         sending={starting} endFrames={endFrames}
                          frameCost={frameCost.one(current.shot.id)} filmCost={filmCost.one(current.shot.id)} models={models}
                          onRemoved={() => setSelected(null)} onAdded={setSelected}
                          take={current.shot.take_asset_id ? assets.get(current.shot.take_asset_id) : undefined} />
@@ -497,12 +516,12 @@ function ModelsLine({ image, film, doc, live, onChange }: {
 }
 
 /** A scene's shots in one multi-shot call, priced before it starts. */
-function FilmScene({ body, model, seconds, onFilm }: {
-  body: RunCreate; model?: string; seconds: number; onFilm: (body: RunCreate) => void;
+function FilmScene({ body, model, seconds, sending, onFilm }: {
+  body: RunCreate; model?: string; seconds: number; sending: boolean; onFilm: (body: RunCreate) => void;
 }) {
   const quote = useRunQuote(body);
   return (
-    <Button size="sm" tone="ghost" onClick={() => onFilm({ ...body, confirm_cost_usd: quote.charged })}
+    <Button size="sm" tone="ghost" onClick={() => onFilm({ ...body, confirm_cost_usd: quote.charged })} disabled={sending}
             title={`Renders the scene's shots in one call on ${model ?? "the film's model"}, then gives each shot its piece `
               + `as a take. ${quoteText(quote, ["take", "takes"])}.`}>
       <Clapperboard className="size-4" aria-hidden />
@@ -512,11 +531,11 @@ function FilmScene({ body, model, seconds, onFilm }: {
 }
 
 function ShotInspector({ projectId, launch, doc, number, scene, shot, takes, patch, update, onFrames, onFilm, onRemoved,
-                        onAdded, take, endFrames, frameCost, filmCost, models }: {
+                        onAdded, take, endFrames, frameCost, filmCost, models, sending }: {
   projectId: string; launch: Launch; doc: CinemaDoc; number: number; scene: Scene; shot: Shot; takes: Take[];
   patch: (p: Partial<Shot>) => void; update: Update; onFrames: (which: "start" | "end") => void; onFilm: () => void;
   onRemoved: () => void; onAdded: (id: string) => void; take?: Asset; endFrames: boolean;
-  frameCost?: ShotEstimate; filmCost?: ShotEstimate; models: ReactNode;
+  frameCost?: ShotEstimate; filmCost?: ShotEstimate; models: ReactNode; sending: boolean;
 }) {
   const [splitting, setSplitting] = useState(false);
   const { data: model } = useModel(doc.settings.model_id);
@@ -596,7 +615,7 @@ function ShotInspector({ projectId, launch, doc, number, scene, shot, takes, pat
         <section className="flex flex-col gap-2">
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-xs text-muted">Opening frame</h3>
-            <Button size="sm" onClick={() => onFrames("start")} disabled={!shot.action.trim()}>
+            <Button size="sm" onClick={() => onFrames("start")} disabled={!shot.action.trim() || sending}>
               <ImageIcon className="size-4" aria-hidden />
               Make {doc.settings.hero_frames}{priced(frameCost)}
             </Button>
@@ -609,7 +628,7 @@ function ShotInspector({ projectId, launch, doc, number, scene, shot, takes, pat
       <section className="flex flex-col gap-2" aria-label="Closing frame">
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-xs text-muted">Closing frame</h3>
-          <Button size="sm" onClick={() => onFrames("end")} disabled={!shot.action.trim() || !endFrames}>
+          <Button size="sm" onClick={() => onFrames("end")} disabled={!shot.action.trim() || !endFrames || sending}>
             <ImageIcon className="size-4" aria-hidden />
             Make {doc.settings.hero_frames}{priced(frameCost)}
           </Button>
@@ -629,7 +648,7 @@ function ShotInspector({ projectId, launch, doc, number, scene, shot, takes, pat
       <section className="flex flex-col gap-2">
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-xs text-muted">Takes</h3>
-          <Button size="sm" tone="primary" onClick={onFilm} disabled={!canFilm}>
+          <Button size="sm" tone="primary" onClick={onFilm} disabled={!canFilm || sending}>
             <Film className="size-4" aria-hidden />
             Film {doc.settings.takes_per_shot}{priced(filmCost)}
           </Button>

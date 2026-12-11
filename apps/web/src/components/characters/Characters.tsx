@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { mediaUrl } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { type Element, type ElementKind, KIND_LABEL, useElements, useImportElement } from "@/lib/elements";
-import { Button, Dialog, Segmented } from "@/components/ui/controls";
+import { Button, Dialog, LoadFailed, Segmented } from "@/components/ui/controls";
 import { ZoomButton } from "@/components/ui/PictureViewer";
 import { GLASS_CARD, Lit } from "@/components/ui/Glass";
 import { SelectButton, SelectionBar, SelectMark, useSelection } from "@/components/ui/Selection";
@@ -38,7 +38,7 @@ export function Characters() {
   const importer = useRef<HTMLInputElement>(null);
   const [sent, setSent] = useState(0); // of the zip being imported
   const importing = useImportElement(setSent);
-  const { data, isLoading } = useElements(filter === "all" ? undefined : filter, q);
+  const { data, isLoading, error, refetch } = useElements(filter === "all" ? undefined : filter, q);
   const items = data ?? [];
   // the open one as the list has it now, so the editor shows the looks and pictures just made
   const open = editing && editing !== "new" ? (items.find((e) => e.id === editing.id) ?? editing) : editing;
@@ -122,7 +122,7 @@ export function Characters() {
         </SelectionBar>
       )}
 
-      {isLoading ? null : items.length === 0 ? (
+      {isLoading ? null : error && !data ? <LoadFailed what="your characters" error={error} retry={refetch} /> : items.length === 0 ? (
         <div className="mt-20 max-w-md">
           <p className="type-title text-xl">
             {q ? "No matches" : filter === "cast" ? "No casts yet" : newKind ? `No ${KIND_LABEL[newKind].toLowerCase()}s yet` : "No characters yet"}

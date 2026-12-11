@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 /** `value`, settled for `ms`. Keyed by its JSON so a new-but-equal object doesn't restart the timer. */
 export function useDebounced<T>(value: T, ms: number): T {
@@ -11,4 +11,29 @@ export function useDebounced<T>(value: T, ms: number): T {
     return () => clearTimeout(t);
   }, [key, ms]);
   return v;
+}
+
+/**
+ * Saves a moment after the last edit: `save` runs `ms` after `changes` last changed, while there's something unsaved
+ * and no save is in flight. Leaving the page saves at once, and closing the tab with unsaved edits asks first.
+ */
+export function useAutosave(unsaved: boolean, saving: boolean, changes: unknown, save: () => void, ms: number) {
+  const latest = useRef({ ready: false, save });
+  useEffect(() => {
+    latest.current = { ready: unsaved && !saving, save };
+  });
+  useEffect(() => {
+    if (!unsaved || saving) return;
+    const timer = setTimeout(() => latest.current.save(), ms);
+    return () => clearTimeout(timer);
+  }, [unsaved, saving, changes, ms]);
+  useEffect(() => () => {
+    if (latest.current.ready) latest.current.save();
+  }, []);
+  useEffect(() => {
+    if (!unsaved) return;
+    const ask = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", ask);
+    return () => window.removeEventListener("beforeunload", ask);
+  }, [unsaved]);
 }

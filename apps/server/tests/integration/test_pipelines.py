@@ -85,6 +85,17 @@ async def test_sequence_chains_last_frames_and_joins_the_cut(client, in_memory_q
     assert listed[0]["id"] == run["id"] and listed[0]["steps_done"] == listed[0]["steps_total"] == 6
 
 
+async def test_runs_list_pages_back_without_gaps_or_repeats(client):
+    made = [(await start(client, "sequence", model_id="veo-3.1", shots=[{"prompt": f"shot {i}", "duration": 4}]))["id"]
+            for i in range(5)]
+    seen, page = [], (await client.get("/pipelines", params={"limit": 2})).json()
+    while page and len(seen) < len(made):  # the test database keeps other tests' runs, all older than these
+        seen += [r["id"] for r in page]
+        last = page[-1]
+        page = (await client.get("/pipelines", params={"limit": 2, "before": last["created_at"],
+                                                         "before_id": last["id"]})).json()
+    assert seen[:len(made)] == made[::-1] and len(set(seen)) == len(seen)
+
 async def test_compare_waits_for_a_pick_and_survives_a_failed_take(client, in_memory_queue):
     run = await start(client, "compare", prompt="a paper boat in the rain", entries=[
         {"model_id": "kling-3.0"}, {"model_id": "seedance-2.5"}, {"model_id": "veo-3.1", "params": {"duration": 4}},

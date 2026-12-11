@@ -7,7 +7,7 @@ import { ApiError, type MediaSlot, mediaUrl } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import type { SlotAsset } from "@/lib/draft";
 import { uploadFile, useAsset, useAssets, usePatchAsset } from "@/lib/queries";
-import { Button, Dialog, Segmented } from "@/components/ui/controls";
+import { Button, Dialog, LoadMore, Segmented } from "@/components/ui/controls";
 import { OpensFullSize } from "@/components/ui/PictureViewer";
 
 const ACCEPT: Record<string, string> = { image: "image/*", video: "video/*", audio: "audio/*" };
@@ -254,7 +254,8 @@ function LibraryPicker({
   const tagged = useAssets({ kind, tag: library?.tag });
   const all = useAssets({ kind });
   const showTagged = Boolean(library) && scope === "tagged" && (tagged.data?.items.length ?? 0) > 0;
-  const { data, isLoading } = showTagged ? tagged : all;
+  const shown = showTagged ? tagged : all;
+  const { data, isLoading } = shown;
   const items = (data?.items ?? []).filter((a) => kinds.includes(a.kind));
   return (
     <Dialog
@@ -306,6 +307,7 @@ function LibraryPicker({
           ))}
         </ul>
       )}
+      <LoadMore query={shown} />
     </Dialog>
   );
 }

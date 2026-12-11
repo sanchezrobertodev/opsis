@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Box, Check, Circle, LoaderCircle, Minus, X } from "lucide-react";
 import Link from "next/link";
 import { toast } from "sonner";
-import { api, type Asset, mediaUrl, unwrap } from "@/lib/api";
+import { api, ApiError, type Asset, mediaUrl, unwrap } from "@/lib/api";
 import { cn, usd } from "@/lib/cn";
 import { useRegistry, useResolveUnknown } from "@/lib/queries";
 import {
@@ -17,7 +17,7 @@ import {
   useRun,
 } from "@/lib/runs";
 import { PlanBlocks, ScriptReview } from "@/components/faceless/ScriptReview";
-import { Button } from "@/components/ui/controls";
+import { Button, LoadFailed } from "@/components/ui/controls";
 import { type Quote, quotePrice, quoteText } from "./RunQuote";
 import { statusTone, WHEN } from "./Runs";
 import { OpensFullSize } from "@/components/ui/PictureViewer";
@@ -39,11 +39,12 @@ const KIND_TEXT: Record<string, string> = {
 };
 
 export function RunDetail({ id }: { id: string }) {
-  const { data: run, isLoading, error } = useRun(id);
+  const { data: run, isLoading, error, refetch } = useRun(id);
   if (isLoading) return null;
-  if (error || !run) {
-    return <div className="p-6 text-sm text-muted">This run doesn&rsquo;t exist or was removed.</div>;
+  if (!run && !(error instanceof ApiError && error.status === 404)) {
+    return <div className="p-6"><LoadFailed what="this run" error={error} retry={refetch} /></div>;
   }
+  if (!run) return <div className="p-6 text-sm text-muted">This run doesn&rsquo;t exist or was removed.</div>;
   return (
     <div className="grid h-full grid-cols-1 lg:grid-cols-[1fr_380px]">
       <div className="min-h-0 overflow-y-auto p-6 scrollbar-quiet">
