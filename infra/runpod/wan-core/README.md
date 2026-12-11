@@ -89,6 +89,7 @@ the new files. Live takes through the studio (480p, cold worker each time, RTX P
 | Uni3C, high-noise expert only | ramen-shop still + Seedance lighthouse push-in, 4 s | ~150 s | $0.174 | clean; a gentle push-in, weaker than the reference's |
 | VACE (`wan-vace`) | color-bar test clip + matte, 69 frames | 180 s | $0.211 | edited only the masked bar, but no bricks |
 | VACE via Object swap | Veo paper boat (4 s, 24 fps), SAM 3 matte | ~190 s | $0.190 | the boat became a yellow rubber toy; the rest untouched |
+| VACE depth (`wan-vace-depth`), 2026-12-10 | 3 s synthetic depth (a ball rolling nearer) + opening frame, 49 frames | 160 s | $0.188 | frame 1 kept the opening picture (29.5 dB); the ball followed the depth within 5 px and grew as it neared |
 
 So Uni3C is applied to the high-noise expert only (the camera path is set early; the low-noise expert leaked the
 guidance clip's picture). Clip inputs are re-timed to Wan's 16 fps before upload (the routes' `media_fps`), so the 81

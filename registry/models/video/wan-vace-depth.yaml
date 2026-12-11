@@ -54,7 +54,8 @@ routes:
       quantity: "(60 if resolution == '480p' else 100 if resolution == '580p' else 160) * min(control_video_seconds * 16 + 1, 81) / 81 + 60 + 150"
       rates: [{usd: 0.000969}]
       verified: 2026-12-10
-      source: RunPod serverless RTX PRO 6000 $3.49/h (get-gpu-type); run time from wan-vace's estimate, not benchmarked
+      # live 2026-12-10: 3 s of depth + an opening frame at 480p, cold worker, 160 s and $0.188 billed (estimate $0.239)
+      source: RunPod serverless RTX PRO 6000 $3.49/h (get-gpu-type); run time from wan-vace's estimate and one live take
     eta: "(60 if resolution == '480p' else 100 if resolution == '580p' else 160) * min(control_video_seconds * 16 + 1, 81) / 81 + 150"
     timeout_s: 3600
     output: {path: output.outputs, kind: video}
