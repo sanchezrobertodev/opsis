@@ -106,7 +106,7 @@ flowchart LR
 Mock mode needs no GPU and no keys. You need, on Windows, macOS or Linux:
 
 - [Docker](https://docs.docker.com/get-docker/) running, for Postgres
-- Node 22 or newer with pnpm 9 (`corepack enable` sets up the pinned pnpm)
+- Node 22 or newer with pnpm 10 (`corepack enable` sets up the pinned pnpm)
 - [uv](https://docs.astral.sh/uv/), which installs Python 3.12 for you
 - [ffmpeg](https://ffmpeg.org/download.html) on your PATH
 
