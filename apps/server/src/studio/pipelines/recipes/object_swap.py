@@ -170,7 +170,7 @@ class ObjectSwapRecipe(Recipe):
             specs.append(StepSpec(key, StepKind.generate, spec.name, {
                 "model_id": spec.id, "mode": mode.id, "prompt": edit_prompt(inp), "params": entry.params,
                 "media": self._media(inp, mode, matte), "direction": None, **project,
-            }, (*gate, *(("track",) if needs_matte else ())), optional=True))
+            }, (*gate, "track"), optional=True))  # the cheap track first: if it fails, no edit is paid for
             edited = ok(settled, key)
             if inp.keep_background and edited and matte:
                 specs.append(StepSpec(keep_key(i, spec.id), StepKind.local, f"{spec.name}: keep the rest as filmed", {

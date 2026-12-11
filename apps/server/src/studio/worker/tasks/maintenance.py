@@ -59,7 +59,7 @@ async def maint_reap(timestamp: int) -> None:
 
 
 async def reap(now: datetime) -> dict[str, int]:
-    counts = {"resubmitted": 0, "repolled": 0, "unknown": 0, "reingested": 0, "runs": 0}
+    counts = {"resubmitted": 0, "repolled": 0, "unknown": 0, "reingested": 0, "runs": 0, "capped": 0}
     async with session_scope() as s:
         # API committed `queued` but died before deferring, or a deferred job was lost
         queued = (await s.execute(select(Generation.id).where(
@@ -87,6 +87,15 @@ async def reap(now: datetime) -> dict[str, int]:
                 await fsm.transition(s, gen, GenStatus.unknown, reason="worker stopped mid-submit",
                                      error=(ErrorClass.transient, "submit outcome unknown after a worker restart"))
                 counts["unknown"] += 1
+
+        # takes a cap stopped before 0.5 waited in blocked_budget, which nothing resumes: end them like the worker now
+        # does at once (a run's step then fails with the reason)
+        # shortcut: drop this once no take is left in blocked_budget (a release after the one that ships it)
+        for gen in (await s.execute(select(Generation).where(
+                Generation.status == GenStatus.blocked_budget).with_for_update())).scalars().all():
+            await fsm.transition(s, gen, GenStatus.canceled, error=(
+                ErrorClass.invalid_request, f"stopped by your spending limit: {gen.status_reason or 'over a cap'}"))
+            counts["capped"] += 1
 
         # a run whose wake-up was lost (process died between commit and defer)
         runs = (await s.execute(select(PipelineRun.id).where(

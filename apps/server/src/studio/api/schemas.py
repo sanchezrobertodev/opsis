@@ -117,6 +117,7 @@ class GenerationCreate(ApiModel):
     media: list[MediaInput] = []
     route_policy: str = "cheapest_healthy"
     confirm_cost_usd: float | None = Field(None, description="Echo the estimate to confirm an expensive run")
+    max_cost_usd: float | None = Field(None, ge=0, description="The most this take may cost on any route it ends up on")
     group_id: uuid.UUID | None = None
     parent_generation_id: uuid.UUID | None = None
     direction: ShotDirection | None = Field(None, description="Camera moves and cinema look, compiled into the prompt")

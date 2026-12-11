@@ -21,9 +21,9 @@ from pydantic import BaseModel, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from studio.budget import modes
-from studio.budget.guard import BudgetBlocked, summary
+from studio.budget.guard import BudgetBlocked, get_policy, summary
 from studio.config import get_settings
-from studio.db.models import SpendLedger
+from studio.db.models import PipelineRun, SpendLedger
 from studio.domain.enums import LedgerEntry
 from studio.llm import pricing
 
@@ -104,6 +104,13 @@ async def _check_budget(session: AsyncSession, user_id: uuid.UUID, ceiling: Deci
         raise BudgetBlocked(f"daily cap ${s.daily_cap_usd:.2f} would be exceeded")
     if s.month_usd + s.reserved_usd + ceiling > s.monthly_cap_usd:
         raise BudgetBlocked(f"monthly cap ${s.monthly_cap_usd:.2f} would be exceeded")
+    run = await session.get(PipelineRun, run_id) if (run_id := CURRENT_RUN.get()) else None
+    if run is not None:  # a run's Claude steps count toward its cap like its takes
+        from studio.pipelines.engine import run_spent  # local: the engine imports this module
+
+        cap = run.cap_usd if run.cap_usd is not None else (await get_policy(session, user_id)).default_run_cap_usd
+        if await run_spent(session, run) + ceiling > cap:
+            raise BudgetBlocked(f"the run's ${cap:.2f} cap would be exceeded")
 
 
 # the pipeline run a Claude call is made for, set by the engine while it runs a step: its charge counts toward the

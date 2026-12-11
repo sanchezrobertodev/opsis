@@ -540,6 +540,7 @@ async def test_a_cancel_the_provider_wont_stop_is_charged(client, http, mp4_byte
         attempt = (await s.execute(select(GenerationAttempt).where(
             GenerationAttempt.generation_id == uuid.UUID(gen["id"])))).scalar_one()
     assert "charge" not in await _ledger(attempt.id)
+    assert attempt.finished_at is not None  # RunPod's bill check shares an hour by who ran when
 
     await gen_cancel_remote(str(attempt.id))
     ledger = await _ledger(attempt.id)
@@ -601,3 +602,33 @@ async def test_an_unknown_take_can_be_checked_again(client, http, mp4_bytes):
     assert done["status"] == "succeeded" and done["assets"]
     assert (await _ledger(attempt.id))["charge"] == attempt.estimated_cost_usd
     assert (await client.post(f"/generations/{gid}/check-again")).status_code == 409
+
+
+async def test_a_take_whose_route_left_the_registry_keeps_its_money_held(client, http, mp4_bytes):
+    """The provider took the job and may still bill it: with its route gone nobody can follow it, so it waits for a
+    person with its money held instead of being written off as free."""
+    mock_replicate(http, mp4_bytes)
+    held_before = (await client.get("/budget")).json()["reserved_usd"]
+    gen = (await client.post("/generations", json=SEEDANCE)).json()
+    await run_submit(uuid.UUID(gen["id"]))
+    async with session_scope() as s:
+        attempt = (await s.execute(select(GenerationAttempt).where(
+            GenerationAttempt.generation_id == uuid.UUID(gen["id"])))).scalar_one()
+        attempt.route_id = "seedance-2.5@gone"
+    await run_poll(attempt.id)
+    done = (await client.get(f"/generations/{gen['id']}")).json()
+    assert done["status"] == "unknown" and "no longer in the registry" in done["error_message"]
+    held = (await client.get("/budget")).json()["reserved_usd"] - held_before
+    assert held == pytest.approx(float(attempt.estimated_cost_usd)) and held > 0
+    assert (await client.post(f"/generations/{gen['id']}/resolve-unknown")).status_code == 200  # checked: released
+
+
+async def test_a_take_can_be_held_to_the_price_it_was_planned_at(client, http, mp4_bytes):
+    """The live smoke script holds each take to its planned price, on whatever route it ends up on."""
+    mock_replicate(http, mp4_bytes)
+    planned = (await client.post("/registry/estimate", json=SEEDANCE)).json()["estimate_usd"]
+    gen = (await client.post("/generations", json={**SEEDANCE, "max_cost_usd": planned})).json()
+    assert gen["routing"]["max_cost_usd"] == pytest.approx(planned)
+    assert (await client.post(f"/generations/{gen['id']}/cancel")).status_code == 200
+    r = await client.post("/generations", json={**SEEDANCE, "max_cost_usd": planned / 2})
+    assert r.status_code == 409
