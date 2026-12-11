@@ -277,9 +277,11 @@ async def replace_audio(session: AsyncSession, run: PipelineRun, step: PipelineS
     work.mkdir(parents=True)
     try:
         dest = work / "revoiced.mp4"
+        # -t, not -shortest: apad with -shortest can run forever on some ffmpeg builds, after the dub was paid for
+        length = ["-t", f"{clip.duration_ms / 1000:.3f}"] if clip.duration_ms else ["-shortest"]
         await ffmpeg("-i", str(storage.path_for(clip.storage_key)), "-i", str(storage.path_for(audio.storage_key)),
                      "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
-                     "-af", "apad", "-shortest", str(dest))
+                     "-af", "apad", *length, str(dest))
         out = await save_derived(session, run.user_id, dest, kind=AssetKind.video, source=AssetSource.pipeline,
                                  title=inp.get("title") or clip.title or run.title,
                                  parents=[(clip.id, "picture_from"), (audio.id, "sound_from")],

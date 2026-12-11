@@ -175,8 +175,13 @@ async def structured[T: BaseModel](
         "cache_read_input_tokens": u.cache_read_input_tokens or 0,
         "cache_creation_input_tokens": u.cache_creation_input_tokens or 0,
     }
-    charge = pricing.cost(response.model, input_tokens=u.input_tokens, output_tokens=u.output_tokens,
-                          cache_read=usage["cache_read_input_tokens"], cache_write=usage["cache_creation_input_tokens"])
+    # after a refusal fallback, top-level usage is only the attempt that answered; `iterations` has each attempt, on the
+    # model that ran it (a declined one is the model asked for), so all of them are booked
+    hops = getattr(u, "iterations", None) or [u]
+    charge = sum((pricing.cost(getattr(h, "model", None) or (response.model if h is u else model),
+                               input_tokens=h.input_tokens, output_tokens=h.output_tokens,
+                               cache_read=h.cache_read_input_tokens or 0, cache_write=h.cache_creation_input_tokens or 0)
+                  for h in hops), Decimal(0))
     fell_back = response.model != model
     session.add(SpendLedger(
         user_id=user_id, entry_type=LedgerEntry.charge, amount_usd=charge, provider="anthropic",

@@ -91,6 +91,12 @@ async def reap(now: datetime) -> dict[str, int]:
         # a run whose wake-up was lost (process died between commit and defer)
         runs = (await s.execute(select(PipelineRun.id).where(
             PipelineRun.status == RunStatus.running, PipelineRun.updated_at < now - STALE_RUN))).scalars().all()
+        # a waiting run whose checkpoint was answered but whose wake-up was lost
+        waiting = select(PipelineStep.id).where(PipelineStep.run_id == PipelineRun.id,
+                                                PipelineStep.status == StepStatus.waiting)
+        runs += (await s.execute(select(PipelineRun.id).where(
+            PipelineRun.status == RunStatus.waiting, PipelineRun.updated_at < now - STALE_RUN,
+            ~waiting.exists()))).scalars().all()
         # a run that ended (a step failed) while other takes rendered: settle the steps whose take has finished
         runs += (await s.execute(select(PipelineStep.run_id).distinct()
                                  .join(PipelineRun, PipelineRun.id == PipelineStep.run_id)

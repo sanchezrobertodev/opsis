@@ -27,7 +27,8 @@ const maya = (id: string, slug: string) => ({
   id, kind: "character", name: "Maya", slug, handle: `@${slug}`, description: "a tall woman with short silver hair",
   attributes: {}, voice: null, cover: PHOTOS[0], looks: {}, members: [], created_at: "2026-11-17T10:00:00Z",
   lora: { "wan-2.2-a14b": identity("wan-2.2-a14b", "mayazqwan", 1000), "flux-3-klein": identity("flux-3-klein", "mayazqflux", 600) },
-  images: PHOTOS.map((a, n) => ({ asset: a, view: "front", is_primary: n === 0, look: null })),
+  images: [...PHOTOS.map((a, n) => ({ asset: a, view: "front", is_primary: n === 0, look: null })),
+    { asset: asset("maya-sheet", "Maya sheet"), view: "sheet", is_primary: false, look: null }], // never trained on
   profile: { personality: "", backstory: "", catchphrases: [], speech: "" },
 });
 const ZIP = Buffer.from("PK\u0005\u0006 a character zip, as far as this test cares");
@@ -89,11 +90,12 @@ test("trained identities: one per base, named by the models that load it, forgot
   await expect(again).toBeFocused();
 
   await again.click();
-  await expect(panel.getByLabel("Trainer")).toHaveValue("wan-2.2-lora-trainer"); // the recipe's own default
+  await expect(panel.getByLabel("Trainer")).toHaveValue("flux-3-klein-lora-trainer"); // Wan's retire on 2027-01-04
+  await expect(panel).toContainText("Afterwards, FLUX 3 Klein stills keeps it wherever a prompt mentions @maya.");
+  await panel.getByLabel("Trainer").selectOption("wan-2.2-lora-trainer");
   await expect(panel).toContainText("Afterwards, Wan 2.2 stills or Wan 2.2 with characters keeps it wherever a prompt "
     + "mentions @maya, replacing the one trained before.");
   await panel.getByLabel("Trainer").selectOption("flux-3-klein-lora-trainer");
-  await expect(panel).toContainText("Afterwards, FLUX 3 Klein stills keeps it wherever a prompt mentions @maya.");
   await expect.poll(() => sent.estimate?.at(-1)?.input).toMatchObject({ trainer_model_id: "flux-3-klein-lora-trainer" });
   const train = panel.getByRole("button", { name: /^Train identity/ });
   await expect(train).toHaveText("Train identity · $4.30");
