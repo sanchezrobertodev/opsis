@@ -82,6 +82,11 @@ class Candidate:
 
 def _constraint_violation(route: Route, req: NormalizedRequest) -> str | None:
     for name, rule in route.constraints.items():
+        if name == "prompt":  # counted in UTF-16 units, as Runway counts them
+            chars = len((req.prompt or "").encode("utf-16-le")) // 2
+            if "max_chars" in rule and chars > rule["max_chars"]:
+                return f"takes prompts of at most {rule['max_chars']} characters ({chars} given)"
+            continue
         if name.startswith("media."):
             role = name.removeprefix("media.")
             count = sum(1 for m in req.media if m.role == role)

@@ -63,7 +63,7 @@ routes:
         resolution: {to: null}    # the hook folds resolution and aspect into `ratio`
         aspect_ratio: {to: null}
       media: {start_image: promptImage, middle_images: _middle, end_image: _last}
-    transform: studio.providers.transforms.runway:kling_4
+    transform: studio.providers.transforms.runway:ratio_and_frames
     pricing:
       basis: formula
       # Reserve at list price (15.7 credits/s at 720p, 23.5 at 1080p), rounded up to a whole credit at $0.01.

@@ -116,7 +116,8 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
   become shot direction. Generations store the base model and `request.via` names the studio.
 - Rules can limit input length while they apply: `max_input_seconds: {input_audio: 30}` (OmniHuman at 1080p). A route
   can too, for itself: `constraints: {media.input_audio: {max_seconds: 11.8}}` (local InfiniteTalk), so longer inputs
-  route elsewhere.
+  route elsewhere, and for its prompt: `constraints: {prompt: {max_chars: 1000}}` (Veo on Runway; the compiled prompt,
+  counted in UTF-16 units).
 - An output can be decoded on our side when the answer isn't a file: `output: {path: rle, kind: mask_video, decode:
   studio.media.rle:mask_video}` (SAM 3 video's per-frame run-length masks become the matte clip at ingest). Mark
   `unpublished: true` when a provider returns a field its published schema doesn't list (the drift check skips it).

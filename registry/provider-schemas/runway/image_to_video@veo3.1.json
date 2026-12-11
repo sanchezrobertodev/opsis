@@ -1,0 +1,56 @@
+{
+ "endpoint": "image_to_video",
+ "variant": "veo3.1",
+ "input": {
+  "audio": {
+   "type": "boolean",
+   "default": true
+  },
+  "duration": {
+   "type": "number",
+   "enum": [
+    4,
+    6,
+    8
+   ]
+  },
+  "model": {
+   "type": "str",
+   "enum": [
+    "veo3.1"
+   ]
+  },
+  "negativePrompt": {
+   "type": "string"
+  },
+  "promptImage": {
+   "type": "array<object<PromptImage>>|string",
+   "minItems": 1,
+   "maxItems": 2
+  },
+  "promptText": {
+   "type": "string"
+  },
+  "ratio": {
+   "type": "string",
+   "enum": [
+    "1280:720",
+    "720:1280",
+    "1080:1920",
+    "1920:1080"
+   ]
+  },
+  "seed": {
+   "type": "integer",
+   "minimum": 0,
+   "maximum": 4294967295
+  }
+ },
+ "required": [
+  "model",
+  "promptImage",
+  "ratio"
+ ],
+ "output": [],
+ "deprecated": false
+}

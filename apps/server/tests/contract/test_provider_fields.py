@@ -51,12 +51,37 @@ def test_veo_fal_image_to_video():
     assert p["image_url"] == IMG and p["duration"] == "4s" and isinstance(p["seed"], int)
 
 
-def test_veo_gemini_drops_unsupported_sdk_fields():
-    _, p, _ = payload("veo-3.1", "veo-3.1@google", "t2v", {"duration": 8})
-    assert p["duration_seconds"] == 8 and p["person_generation"] == "allow_all"
-    assert "seed" not in p and "generate_audio" not in p
-    _, p, _ = payload("veo-3.1", "veo-3.1@google", "i2v", {"duration": 8}, {"start_image": 1})
-    assert p["person_generation"] == "allow_adult" and p["image"] == IMG
+def test_veo_on_runway_names_its_size_and_sends_both_frames():
+    endpoint, p, _ = payload("veo-3.1", "veo-3.1@runway", "t2v",
+                             {"duration": 8, "resolution": "1080p", "aspect_ratio": "9:16", "generate_audio": False},
+                             negative="blur")
+    assert endpoint == "text_to_video" and p["model"] == "veo3.1" and p["ratio"] == "1080:1920"
+    assert p["promptText"] == "a test shot" and p["negativePrompt"] == "blur" and p["audio"] is False
+    assert p["duration"] == 8 and isinstance(p["seed"], int) and not {"resolution", "aspect_ratio"} & p.keys()
+    endpoint, p, _ = payload("veo-3.1", "veo-3.1@runway", "flf2v", {"duration": 4},
+                             {"start_image": 1, "end_image": 1})
+    assert endpoint == "image_to_video" and p["ratio"] == "1280:720"
+    assert p["promptImage"] == [{"uri": IMG, "position": "first"}, {"uri": IMG, "position": "last"}]
+
+
+def test_veo_routes_around_runway_for_4k_and_long_prompts_and_prices_silent_4k():
+    from studio.registry.pricing import estimate
+    from studio.registry.routing import RoutingEnv, candidates
+
+    spec = REG.model("veo-3.1")
+    env = RoutingEnv(provider_mode="live", live_allowlist=set(), has_key=lambda _p: True, has_adapter=lambda _a: True)
+
+    def runway(prompt: str, **params):
+        req = normalize(spec, "t2v", prompt, {"duration": 8, **params}, [])
+        return next(c for c in candidates(REG, spec, req, env) if c.route.id == "veo-3.1@runway")
+
+    assert runway("x" * 1000).eligible and runway("short", resolution="1080p").eligible
+    assert "at most 1000 characters (1001 given)" in runway("x" * 1001).reason
+    assert runway("🎬" * 500).eligible and not runway("🎬" * 501).eligible  # an emoji is two UTF-16 units
+    assert "resolution=4k not offered" in runway("short", resolution="4k").reason
+    fal = spec.route("veo-3.1@fal").pricing
+    silent_4k = normalize(spec, "t2v", "x", {"duration": 8, "resolution": "4k", "generate_audio": False}, [])
+    assert float(estimate(fal, silent_4k.params, "x").usd) == pytest.approx(3.20)  # $0.40/s, not 4K's $0.60
 
 
 def test_veo_reference_mode_requires_8_seconds():
@@ -110,11 +135,6 @@ def test_runway_aleph2_payload_and_input_length_pricing():
     clip = [MediaRef("input_video", "v", "video", duration_ms=10_000)]
     assert float(estimate(route.pricing, {}, "x", clip).usd) == pytest.approx(2.80)
     assert float(estimate(route.pricing, {}, "x", [MediaRef("input_video", "v", "video", duration_ms=500)]).usd) == pytest.approx(0.56)
-
-
-def test_gemini_veo_route_retires_on_schedule():
-    route = REG.model("veo-3.1").route("veo-3.1@google")
-    assert route.sunset is not None and route.sunset.isoformat() == "2026-10-22"
 
 
 # ---------------------------------------------------------------- P3: edit, finishing, motion transfer
