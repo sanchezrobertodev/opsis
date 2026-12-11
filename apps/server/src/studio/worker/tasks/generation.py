@@ -765,6 +765,7 @@ async def gen_cancel_remote(attempt_id: str) -> None:
         gen = await s.get(Generation, attempt.generation_id)
         route = _route_for(reg.model(gen.model_id) if gen else None, attempt.route_id)
         provider = reg.providers.get(attempt.provider)
+        gen_id = attempt.generation_id
     if route is None or provider is None:
         return
     stopped = False
@@ -776,9 +777,9 @@ async def gen_cancel_remote(attempt_id: str) -> None:
         return
     # the provider can't stop it (Google, ElevenLabs, World Labs...) or didn't say it would: it bills the job, so the
     # take's estimate is charged instead of the $0 its cancel booked (fal's and our RunPod bills correct it later)
-    async with session_scope() as s:
-        attempt = await s.get(GenerationAttempt, uuid.UUID(attempt_id), with_for_update=True)
-        gen = await s.get(Generation, attempt.generation_id) if attempt else None
+    async with session_scope() as s:  # locked like every settlement, the take then its attempt (reconcile does too)
+        gen = await s.get(Generation, gen_id, with_for_update=True)
+        attempt = await s.get(GenerationAttempt, uuid.UUID(attempt_id), with_for_update=True, populate_existing=True)
         if attempt is None or gen is None or not attempt.estimated_cost_usd:
             return
         attempt.actual_cost_usd = attempt.estimated_cost_usd

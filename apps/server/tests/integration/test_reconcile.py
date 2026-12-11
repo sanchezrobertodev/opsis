@@ -327,6 +327,35 @@ async def test_an_unknown_takes_bill_is_booked_and_stays_its_only_charge(client,
 
 
 @respx.mock
+async def test_the_check_waits_for_a_take_being_settled(client, keys):
+    """Checked again, an unknown take is being saved and charged while the bill check runs: the check waits for it and
+    books only the difference, never the whole bill on top of that charge."""
+    user, now = get_settings().owner_user_id, long_ago()
+    rid = str(uuid.uuid4())
+    async with session_scope() as s:
+        a = await attempt(s, user, provider="fal", route="kling-3.0@fal", job=f"fal-ai/kling::{rid}",
+                          when=now - timedelta(hours=2), status=GenStatus.unknown)
+    respx.get("https://api.fal.ai/v1/models/billing-events").respond(200, json={"next_cursor": None, "billing_events": [
+        {"request_id": rid, "endpoint_id": "fal-ai/kling-video/v3", "cost_total": 0.42}]})
+    respx.get("https://api.runpod.io/v2/billing/serverless").respond(200, json={"records": []})
+
+    async def check():
+        async with session_scope() as s:
+            return {r.provider: r for r in await reconcile(s, days=1, now=now)}["fal"]
+
+    async with session_scope() as ingest:  # locks the take as ingest does, then saves and charges it
+        gen = await ingest.get(Generation, a.generation_id, with_for_update=True)
+        running = asyncio.create_task(check())
+        await asyncio.sleep(0.5)
+        assert not running.done()
+        gen.status = GenStatus.succeeded
+        ingest.add(SpendLedger(user_id=user, entry_type=LedgerEntry.charge, amount_usd=Decimal("0.40"),
+                               provider="fal", route_id="kling-3.0@fal", generation_attempt_id=a.id, estimated=True,
+                               created_at=now - timedelta(hours=2)))
+    assert (await running).booked_usd == pytest.approx(0.02)
+
+
+@respx.mock
 async def test_a_held_runpod_job_takes_its_share_of_the_hours_it_ran(client, keys):
     """Parked unknown while it ran: its hours aren't put on the other jobs or booked as idle."""
     user, now = get_settings().owner_user_id, long_ago()
