@@ -97,7 +97,14 @@ db_run() {
     -e DATABASE_URL=postgresql+asyncpg://studio:studio@127.0.0.1:5432/studio \
     -e PGHOST=127.0.0.1 -e PGPASSWORD=studio -e DB_EXEC= -v "$APP_DIR/data:/app/data:z" "$@"
 }
-db_run localhost/opsis-server:next python scripts/backup_db.py
+# A new server's database is still empty (no alembic_version yet): nothing to dump, and the dump would refuse it.
+# Assigned on its own line, so a failed check stops the deploy instead of skipping the backup.
+migrated="$(podman exec opsis-postgres psql -U studio -d studio -Atc "select to_regclass('public.alembic_version') is not null")"
+if [ "$migrated" = t ]; then
+  db_run localhost/opsis-server:next python scripts/backup_db.py
+else
+  echo "==> new database: no backup before its first migration"
+fi
 db_run -w /app/apps/server localhost/opsis-server:next alembic upgrade head
 
 for image in opsis-server opsis-web; do
