@@ -296,7 +296,10 @@ async def plan(session: AsyncSession, user_id: uuid.UUID, body: CreateRequest, r
             [f"direction: {e['msg']} at {'.'.join(map(str, e['loc']))}" for e in exc.errors()]) from None
     req.warnings.extend(virtual.warnings + mention.warnings + native_warnings + style_warnings)
     env = await routing_env(session, reg, user_id)
-    cands = candidates(reg, spec, req, env, body.route_policy)
+    # route on what the provider gets, as the worker does at submit (worker/tasks/generation.py:request_from): a
+    # route's prompt limit counts what the director and mentions add
+    sent = replace(req, prompt=("" if promptless else compiled.prompt) or req.prompt)
+    cands = candidates(reg, spec, sent, env, body.route_policy)
     chosen = next((c for c in cands if c.eligible), None)
     return Plan(request=req, candidates=cands, chosen=chosen, live_reference=cheapest_live_estimate(cands),
                 compiled=compiled, mentions=mention.elements, spec=spec, direction=body.direction, via=virtual.via,
