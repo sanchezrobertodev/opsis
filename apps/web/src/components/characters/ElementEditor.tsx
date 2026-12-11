@@ -1,7 +1,7 @@
 "use client";
 
 import { Copy, Download, Images, Sparkles, Trash2, UsersRound } from "lucide-react";
-import { useMemo, useState } from "react";
+import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import type { MediaSlot } from "@/lib/api";
 import type { SlotAsset } from "@/lib/draft";
@@ -38,14 +38,19 @@ export function ElementDialog({ element, newKind, onClose }: {
 }) {
   const isNew = element === "new";
   const existing = element && element !== "new" ? element : null;
+  const changedRef = useRef(false);
   return (
-    <Dialog open={element !== null} onClose={onClose} title={isNew ? `New ${KIND_LABEL[newKind].toLowerCase()}` : existing?.name ?? ""} wide>
-      {element !== null && <ElementForm key={existing?.id ?? "new"} existing={existing} newKind={newKind} onDone={onClose} />}
+    <Dialog open={element !== null} onClose={onClose} title={isNew ? `New ${KIND_LABEL[newKind].toLowerCase()}` : existing?.name ?? ""} wide
+            keepOpen={() => changedRef.current && !window.confirm("Close without saving your changes?")}>
+      {element !== null && <ElementForm key={existing?.id ?? "new"} existing={existing} newKind={newKind} onDone={onClose}
+                                        changedRef={changedRef} />}
     </Dialog>
   );
 }
 
-function ElementForm({ existing, newKind, onDone }: { existing: Element | null; newKind: ElementKind; onDone: () => void }) {
+function ElementForm({ existing, newKind, onDone, changedRef }: {
+  existing: Element | null; newKind: ElementKind; onDone: () => void; changedRef: RefObject<boolean>;
+}) {
   const create = useCreateElement();
   const patch = usePatchElement();
   const remove = useDeleteElement();
@@ -82,6 +87,11 @@ function ElementForm({ existing, newKind, onDone }: { existing: Element | null; 
   const unsaved = Boolean(existing && (name !== existing.name || description !== existing.description
     || members.join() !== existing.members.map((m) => m.id).join() || pending.length > 0 || sample !== undefined
     || voice !== savedVoice || JSON.stringify(profile) !== JSON.stringify(existing.profile)));
+  // Escape or a click outside asks before dropping these
+  const typed = existing ? unsaved : Boolean(name.trim() || description.trim() || pending.length || sample || voice);
+  useEffect(() => {
+    changedRef.current = typed;
+  }, [changedRef, typed]);
   // what a plain mention attaches, which looks, sheets and more pictures are drawn from (a cast: its characters')
   const drawable = existing ? hasPictures(existing) : false;
 

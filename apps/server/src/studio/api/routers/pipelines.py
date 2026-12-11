@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Sequence
+from datetime import datetime
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import ValidationError
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from studio.api.deps import current_user, get_session
@@ -161,6 +162,9 @@ async def list_runs(limit: int = Query(30, ge=1, le=100), recipe: str | None = N
                     channel_id: uuid.UUID | None = Query(None, description="Faceless episodes of one channel"),
                     project_id: uuid.UUID | None = Query(None, description="Runs for one Cinema project"),
                     status: RunStatus | None = Query(None, description="Only runs in this status, e.g. running"),
+                    before: datetime | None = Query(None, description="The next page: runs made before the last one "
+                                                                      "shown (its created_at, with before_id its id)"),
+                    before_id: uuid.UUID | None = None,
                     session: AsyncSession = Depends(get_session),
                     user: User = Depends(current_user)) -> list[RunSummary]:
     q = select(PipelineRun).where(PipelineRun.user_id == user.id)
@@ -172,7 +176,11 @@ async def list_runs(limit: int = Query(30, ge=1, le=100), recipe: str | None = N
         q = q.where(PipelineRun.input["project_id"].astext == str(project_id))
     if status:
         q = q.where(PipelineRun.status == status)
-    runs = (await session.execute(q.order_by(PipelineRun.created_at.desc()).limit(limit))).scalars().all()
+    if before:
+        q = q.where(or_(PipelineRun.created_at < before, and_(PipelineRun.created_at == before, PipelineRun.id < before_id))
+                    if before_id else PipelineRun.created_at < before)
+    runs = (await session.execute(q.order_by(PipelineRun.created_at.desc(), PipelineRun.id.desc()).limit(limit))
+            ).scalars().all()
     counts = {rid: (done, total) for rid, done, total in (await session.execute(
         select(PipelineStep.run_id,
                func.count().filter(PipelineStep.status.in_([StepStatus.succeeded, StepStatus.skipped])),

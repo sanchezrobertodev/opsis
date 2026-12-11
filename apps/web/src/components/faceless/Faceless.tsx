@@ -21,7 +21,8 @@ import { useDebounced } from "@/lib/hooks";
 import { useElements } from "@/lib/elements";
 import { useRegistry } from "@/lib/queries";
 import { RUN_STATUS_TEXT, type RunCreate, useEstimateRun, useStartRun } from "@/lib/runs";
-import { AspectPicker, Button, Dialog, Field, Segmented, Select, Slider, Switch } from "@/components/ui/controls";
+import { useKept } from "@/lib/kept";
+import { AspectPicker, Button, Dialog, Field, LoadFailed, Segmented, Select, Slider, Switch } from "@/components/ui/controls";
 import { statusTone } from "@/components/runs/Runs";
 import { useClaudeCost } from "@/components/llm/ClaudeCost";
 import { StyleCard } from "./StyleCard";
@@ -39,7 +40,7 @@ const SONG_THEMES = ["kids"]; // the themes with a song mode
 /** Topic or script in, narrated captioned episode out. Episodes are `faceless` runs, followed on the run page. */
 export function Faceless() {
   const router = useRouter();
-  const { data: catalog } = useFacelessCatalog();
+  const { data: catalog, error: catalogError, refetch: reloadCatalog } = useFacelessCatalog();
   const { data: registry } = useRegistry();
   const { data: channels } = useChannels();
   const startRun = useStartRun();
@@ -47,11 +48,14 @@ export function Faceless() {
   const [channelId, setChannelId] = useState<string>("");
   const [theme, setTheme] = useState("storytelling");
   const [style, setStyle] = useState("watercolor-chronicle");
-  const [writeOwn, setWriteOwn] = useState(false);
+  // what's typed here outlives the page: a pasted script isn't lost by looking elsewhere
+  const [own, setOwn] = useKept("faceless.own");
+  const writeOwn = own === "1";
+  const setWriteOwn = (v: boolean) => setOwn(v ? "1" : "");
   const { data: characters } = useElements("character");
-  const [topic, setTopic] = useState("");
-  const [script, setScript] = useState("");
-  const [title, setTitle] = useState("");
+  const [topic, setTopic] = useKept("faceless.topic");
+  const [script, setScript] = useKept("faceless.script");
+  const [title, setTitle] = useKept("faceless.title");
   const [edited, setEdited] = useState<EpisodeSettings | null>(null);
   const [voiceTouched, setVoiceTouched] = useState(false);
   const [confirm, setConfirm] = useState<number | null>(null);
@@ -110,6 +114,9 @@ export function Faceless() {
     if (!body) return;
     try {
       const run = await startRun.mutateAsync({ ...body, confirm_cost_usd: confirmCost ?? null });
+      setTopic("");
+      setScript("");
+      setTitle("");
       router.push(`/runs/${run.id}`);
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
@@ -120,6 +127,9 @@ export function Faceless() {
     }
   }
 
+  if (catalogError && !catalog) {
+    return <div className="p-6"><LoadFailed what="the themes and styles" error={catalogError} retry={reloadCatalog} /></div>;
+  }
   if (!catalog || !s) return null;
   const song = s.format === "song";
 

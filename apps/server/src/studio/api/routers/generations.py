@@ -19,7 +19,7 @@ from studio.api.schemas import (
     ValidationProblem,
 )
 from studio.api.serializers import generation_out
-from studio.db.models import Asset, Generation, PipelineRun, RunStatus, User
+from studio.db.models import Asset, Generation, GenerationAttempt, PipelineRun, RunStatus, User
 from studio.domain import fsm
 from studio.domain.enums import ACTIVE_STATUSES, AttemptStatus, ErrorClass, GenStatus
 from studio.domain.generations import (
@@ -88,7 +88,9 @@ async def create(
 
 @router.get("", response_model=GenerationPage)
 async def list_generations(
-    status: Literal["active", "all", "succeeded", "failed"] = "all",
+    status: Literal["active", "all", "succeeded", "failed", "to_check"] = Query(
+        "all", description="to_check: takes whose outcome is unknown or whose money is held (stopped while their send "
+                           "may have gone through), which only a person can settle"),
     output_type: Literal["video", "image", "audio"] | None = None,
     ops: str | None = Query(None, description="Comma-separated op tags (e.g. instruction_edit,upscale): only takes "
                                               "whose model mode does one of these"),
@@ -102,6 +104,11 @@ async def list_generations(
         stmt = stmt.where(Generation.status.in_(list(ACTIVE_STATUSES)))
     elif status in ("succeeded", "failed"):
         stmt = stmt.where(Generation.status == GenStatus(status))
+    elif status == "to_check":  # as held_ids decides
+        stmt = stmt.where(or_(Generation.status == GenStatus.unknown, and_(
+            Generation.status.in_([GenStatus.canceled, GenStatus.failed]),
+            select(GenerationAttempt.id).where(GenerationAttempt.generation_id == Generation.id,
+                                               GenerationAttempt.status == AttemptStatus.unknown).exists())))
     if output_type:
         stmt = stmt.where(Generation.output_type == output_type)
     if ops:

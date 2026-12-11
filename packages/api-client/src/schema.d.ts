@@ -6370,6 +6370,9 @@ export interface operations {
                 project_id?: string | null;
                 /** @description Only runs in this status, e.g. running */
                 status?: components["schemas"]["RunStatus"] | null;
+                /** @description The next page: runs made before the last one shown (its created_at, with before_id its id) */
+                before?: string | null;
+                before_id?: string | null;
             };
             header?: never;
             path?: never;
@@ -7432,7 +7435,8 @@ export interface operations {
     list_generations_generations_get: {
         parameters: {
             query?: {
-                status?: "active" | "all" | "succeeded" | "failed";
+                /** @description to_check: takes whose outcome is unknown or whose money is held (stopped while their send may have gone through), which only a person can settle */
+                status?: "active" | "all" | "succeeded" | "failed" | "to_check";
                 output_type?: ("video" | "image" | "audio") | null;
                 /** @description Comma-separated op tags (e.g. instruction_edit,upscale): only takes whose model mode does one of these */
                 ops?: string | null;

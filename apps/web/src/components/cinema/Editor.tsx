@@ -1,12 +1,13 @@
 "use client";
 
 import { History, MessageSquareText } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 import { ApiError } from "@/lib/api";
 import { cn, usd } from "@/lib/cn";
 import { type CinemaDoc, useProject, useRestoreRevision, useRevisions, useProjectRunsActive, useRunsActive, useSaveProject, useTakes } from "@/lib/cinema";
 import { type RunCreate, useStartRun } from "@/lib/runs";
+import { useAutosave } from "@/lib/hooks";
 import { Button, Dialog, Segmented } from "@/components/ui/controls";
 import { WHEN } from "@/components/runs/Runs";
 import { CutTab } from "./CutTab";
@@ -38,25 +39,22 @@ export function CinemaEditor({ id }: { id: string }) {
   const doc = edited?.doc ?? (project?.document as CinemaDoc | undefined);
   const title = edited?.title ?? project?.title ?? "";
 
-  // save a moment after the last edit; a newer edit waits for the save in flight
-  useEffect(() => {
-    if (!edited || !project || save.isPending) return;
-    const timer = setTimeout(() => {
-      save.mutate({ version: project.version, document: edited.doc, title: edited.title || project.title }, {
-        onSuccess: () => setEdited((cur) => (cur && cur.doc === edited.doc && cur.title === edited.title ? null : cur)),
-        onError: (err) => {
-          if (err instanceof ApiError && err.status === 409) {
-            toast.error("This film was saved somewhere else. Reloaded the latest version.");
-            setEdited(null);
-            void refetch();
-          } else {
-            toast.error(err instanceof Error ? err.message : "Couldn't save the film");
-          }
-        },
-      });
-    }, SAVE_AFTER_MS);
-    return () => clearTimeout(timer);
-  }, [edited, project, save, refetch]);
+  // save a moment after the last edit, and at once on leaving; a newer edit waits for the save in flight
+  useAutosave(Boolean(edited && project), save.isPending, edited, () => {
+    if (!edited || !project) return;
+    save.mutate({ version: project.version, document: edited.doc, title: edited.title || project.title }, {
+      onSuccess: () => setEdited((cur) => (cur && cur.doc === edited.doc && cur.title === edited.title ? null : cur)),
+      onError: (err) => {
+        if (err instanceof ApiError && err.status === 409) {
+          toast.error("This film was saved somewhere else. Reloaded the latest version.");
+          setEdited(null);
+          void refetch();
+        } else {
+          toast.error(err instanceof Error ? err.message : "Couldn't save the film");
+        }
+      },
+    });
+  }, SAVE_AFTER_MS);
 
   if (isLoading) return null;
   if (!project || !doc) return <div className="p-6 text-sm text-muted">This film doesn&rsquo;t exist or was removed.</div>;

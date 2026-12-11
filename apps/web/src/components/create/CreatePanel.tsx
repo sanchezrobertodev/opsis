@@ -3,7 +3,7 @@
 import type { Schemas } from "@opsis/api-client";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown } from "lucide-react";
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api, ApiError, isActive, type ModelSummary, unwrap } from "@/lib/api";
 import { cn, usd } from "@/lib/cn";
@@ -140,7 +140,11 @@ export function CreatePanel({ studio, models, ops = KINDS[studio].ops }: {
   const create = useCreateGeneration();
   const [comparing, setComparing] = useState(false);
   const [styling, setStyling] = useState(false);
-  const [confirm, setConfirm] = useState<{ estimate: number; route: string } | null>(null);
+  // the price per take as the server quoted it, sent back unchanged (a total split again can round below it and ask
+  // forever), and the takes still to start
+  type Resume = { each: number; takes: number; group: string | null };
+  const [confirm, setConfirm] = useState<(Resume & { route: string }) | null>(null);
+  const sending = useRef(false); // a second press, or Enter in the prompt, while takes start must not start more
   const [showMore, setShowMore] = useState(false);
 
   const promptMissing = mode?.prompt === "required" && !draft.prompt.trim();
@@ -160,22 +164,27 @@ export function CreatePanel({ studio, models, ops = KINDS[studio].ops }: {
     ...(noRoute ? [noRoute] : []),
   ];
 
-  async function submit(confirmCost?: number) {
-    if (!body) return;
-    const takes = Math.max(1, Math.min(4, draft.takes));
-    const group = takes > 1 ? crypto.randomUUID() : null;
-    for (let i = 0; i < takes; i++) {
-      try {
-        await create.mutateAsync({ ...body, route_policy: routePolicy, group_id: group, confirm_cost_usd: confirmCost ?? null });
-      } catch (err) {
-        if (err instanceof ApiError && err.status === 409) {
-          const b = err.body as { estimate_usd: number; route_id: string };
-          setConfirm({ estimate: b.estimate_usd * takes, route: b.route_id });
+  async function submit(resume?: Resume) {
+    if (!body || sending.current) return;
+    sending.current = true;
+    const takes = resume?.takes ?? Math.max(1, Math.min(4, draft.takes));
+    const group = resume ? resume.group : takes > 1 ? crypto.randomUUID() : null;
+    try {
+      for (let i = 0; i < takes; i++) {
+        try {
+          await create.mutateAsync({ ...body, route_policy: routePolicy, group_id: group, confirm_cost_usd: resume?.each ?? null });
+        } catch (err) {
+          if (err instanceof ApiError && err.status === 409) {
+            const b = err.body as { estimate_usd: number; route_id: string };
+            setConfirm({ each: b.estimate_usd, takes: takes - i, group, route: b.route_id });
+            return;
+          }
+          toast.error(err instanceof Error ? err.message : "Could not start the generation");
           return;
         }
-        toast.error(err instanceof Error ? err.message : "Could not start the generation");
-        return;
       }
+    } finally {
+      sending.current = false;
     }
   }
 
@@ -195,6 +204,11 @@ export function CreatePanel({ studio, models, ops = KINDS[studio].ops }: {
       onSubmit={(e) => {
         e.preventDefault();
         void submit();
+      }}
+      // Enter in a field (the seed, a number) would submit the form and start paid takes; Generate and the prompt's
+      // own shortcut do that
+      onKeyDown={(e) => {
+        if (e.key === "Enter" && e.target instanceof HTMLInputElement) e.preventDefault();
       }}
     >
       <div className="flex-1 space-y-6 overflow-y-auto p-5 scrollbar-quiet">
@@ -434,15 +448,15 @@ export function CreatePanel({ studio, models, ops = KINDS[studio].ops }: {
               onClick={() => {
                 const c = confirm;
                 setConfirm(null);
-                if (c) void submit(c.estimate / Math.max(1, draft.takes));
+                if (c) void submit(c);
               }}
             >
-              Generate for {usd(confirm?.estimate)}
+              Generate for {usd(confirm && confirm.each * confirm.takes)}
             </Button>
           </>
         }
       >
-        This run is estimated at <strong className="text-chalk">{usd(confirm?.estimate)}</strong> on{" "}
+        This run is estimated at <strong className="text-chalk">{usd(confirm && confirm.each * confirm.takes)}</strong> on{" "}
         {confirm?.route}, which is above your confirmation threshold. You can change the threshold in
         Settings.
       </Dialog>
