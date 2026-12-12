@@ -138,7 +138,10 @@ Rolled out 2026-10-11:
 RunPod refuses very large job results, so the handler returns each output inline as base64 only while it is small.
 With each job the studio sends one fal storage upload slot per output the workflow saves (`uploads`: a one-file
 PUT link and the address it will be served at, kept a day; free to make, needs `FAL_KEY`). An output over
-`WAN_CORE_INLINE_MB` (5) is put there and comes back as `url`, and the adapter ingests it from that link at once.
+`WAN_CORE_INLINE_MB` is put there and comes back as `url`, and the adapter ingests it from that link at once. The
+default is 0, so every output goes to its slot: RunPod drops a job's inline result 30 minutes after it finishes, which a
+worker that was down that long would miss. Images up to 0.4.0 default to 5 MB; set `WAN_CORE_INLINE_MB=0` in their
+template's environment.
 If an upload fails, say because the link lapsed while the job queued, the output comes back inline if the whole
 result is still under `WAN_CORE_MAX_OUTPUT_MB` (20); otherwise the job fails with a readable message. Without
 `FAL_KEY` no slots are sent and the 20 MB inline limit applies. Images before 0.2.0 ignore `uploads` and always

@@ -47,6 +47,9 @@ STALE_INGEST = timedelta(minutes=5)
 STALE_RUN = timedelta(minutes=2)
 EVENT_RETENTION = timedelta(days=7)
 ABANDONED_RENDER = timedelta(days=1)
+# work files of an upload or a local op whose process was killed mid-way (a deploy, a crash): each removes its own
+# when it ends, and none runs anywhere near this long
+TEMP_LEFTOVER = timedelta(days=1)
 # a synchronous provider's parked result (ResultStore): ingest copied it into the library long ago, and no job runs
 # anywhere near this long (the longest route timeout is 2 h)
 PARKED_RESULT = timedelta(days=2)
@@ -140,7 +143,9 @@ async def reap(now: datetime) -> dict[str, int]:
         await defer_advance(rid)
         counts["runs"] += 1
     # frames of a 3D render that was never finished (the tab closed): `/finish` removes the rest
-    counts["renders"] = _sweep((get_storage().temp_dir() / "renders").glob("*"), now - ABANDONED_RENDER)
+    tmp = get_storage().temp_dir()
+    counts["renders"] = _sweep((tmp / "renders").glob("*"), now - ABANDONED_RENDER)
+    counts["temp"] = _sweep((p for p in tmp.glob("*") if p.name != "renders"), now - TEMP_LEFTOVER, files=True)
     counts["parked_results"] = _sweep(results_root().glob("*/*"), now - PARKED_RESULT)
     counts["files_left"] = await retry_purges()
     if any(counts.values()):
@@ -148,15 +153,20 @@ async def reap(now: datetime) -> dict[str, int]:
     return counts
 
 
-def _sweep(folders: Iterable[Path], before: datetime) -> int:
+def _sweep(folders: Iterable[Path], before: datetime, *, files: bool = False) -> int:
     old = 0
     for d in folders:
         try:  # a fresh one may be discarded (a failed submit, a cancel) between listing and this
             st = d.stat()
         except FileNotFoundError:
             continue
-        if stat.S_ISDIR(st.st_mode) and st.st_mtime < before.timestamp():
+        if st.st_mtime >= before.timestamp():
+            continue
+        if stat.S_ISDIR(st.st_mode):
             shutil.rmtree(d, ignore_errors=True)
+            old += 1
+        elif files and stat.S_ISREG(st.st_mode):
+            d.unlink(missing_ok=True)
             old += 1
     return old
 

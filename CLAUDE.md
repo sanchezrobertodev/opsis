@@ -474,7 +474,7 @@ uv run python scripts/fetch_provider_schemas.py    # provider schema + price rep
 - Local models can stay on a GPU machine: point the server's `COMFYUI_URL` at that machine's ComfyUI (e.g. over
   Tailscale). When it's off, the route says it isn't running.
 - **Backups:** `DB_EXEC` says how backups reach the Postgres tools. Unset is `docker compose exec` (the compose setup);
-  empty runs them in place (the worker container has the Postgres 18 client). systemd timers replace the Windows tasks.
+  empty runs them in place (the worker container has the Postgres 18 client). systemd timers replace the Windows tasks; the nightly one also restores its dump into a scratch copy (`restore_db.py --check`), and a failed timer job runs `opsis-alert@` (`infra/server/alert.sh`: `data/logs/alerts.log`, and `ALERT_URL` in `.env`, e.g. an ntfy topic).
 - **Off-site copy:** the hourly `opsis-offsite.timer` (`infra/server/offsite.sh`) sends new media, as tar bundles, and
   new dumps with Taildrop to `OPSIS_OFFSITE_TARGET`. On a Windows PC, `infra/server/windows/install-backup-task.ps1`
   registers a task that files them in a folder of your choice (`-Dest`): a media mirror plus 60 days of dumps.
@@ -519,8 +519,9 @@ uv run python scripts/fetch_provider_schemas.py    # provider schema + price rep
   from the clip (`transforms/comfy.py:wan_clip_size`). New weights go in `models.yaml` with exact sizes; the
   graphs travel with each request, so adding a workflow needs no image rebuild. Each of these models also has a
   `comfy_local` route (YAML merge `<<: *wan_core`) for your own ComfyUI.
-  Results over 5 MB go to a fal storage upload slot the adapter makes per output at submit (`uploads`, kept a day)
-  and are ingested from its link; smaller ones, and any whose upload fails (up to 20 MB), come back inline as base64.
+  Results go to a fal storage upload slot the adapter makes per output at submit (`uploads`, kept a day, where RunPod
+  keeps an inline result 30 minutes; `WAN_CORE_INLINE_MB`, 0 from the next image, 5 MB up to 0.4.0) and are ingested
+  from its link; any whose upload fails (up to 20 MB), or all without `FAL_KEY`, come back inline as base64.
 
 - `elevenlabs`: Eleven v4 TTS (with word timings), sound effects, music and the voice changer (speech to speech,
   `eleven-voice-changer`, op `voice_change`, $0.12/min) (`ELEVENLABS_API_KEY`). The API is synchronous, so submit

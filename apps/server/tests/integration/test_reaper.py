@@ -11,6 +11,7 @@ from sqlalchemy import text
 
 from studio.db.session import session_scope
 from studio.providers.common import results_root
+from studio.storage.local import get_storage
 from studio.worker.app import app
 from studio.worker.tasks.maintenance import reap
 from studio.worker.tasks.pipeline import defer_advance
@@ -88,3 +89,23 @@ async def test_parked_provider_results_are_swept_after_two_days(db, in_memory_qu
     counts = await reap(datetime.now(UTC))
     assert counts["parked_results"] == 1
     assert not old.exists() and (fresh / "out.png").exists()
+
+
+async def test_leftover_temp_files_are_swept_after_a_day(db, in_memory_queue):
+    tmp = get_storage().temp_dir()
+    old_file, old_dir, fresh = tmp / f"upload-{uuid.uuid4().hex}.mp4", tmp / f"cut-{uuid.uuid4().hex}", tmp / f"join-{uuid.uuid4().hex}"
+    old_file.write_bytes(b"mp4")
+    old_dir.mkdir()
+    (old_dir / "part.wav").write_bytes(b"wav")
+    fresh.write_bytes(b"in use")
+    rendering = tmp / "renders" / uuid.uuid4().hex  # a render still taking frames, in a folder that looks old
+    rendering.mkdir(parents=True)
+    two_days_ago = time.time() - 2 * 86400
+    for p in (old_file, old_dir, tmp / "renders"):
+        os.utime(p, (two_days_ago, two_days_ago))
+
+    counts = await reap(datetime.now(UTC))
+    assert counts["temp"] >= 2  # others' leftovers in the shared test folder may go too
+    assert not old_file.exists() and not old_dir.exists() and fresh.exists() and rendering.exists()
+    fresh.unlink()
+    rendering.rmdir()

@@ -41,11 +41,12 @@ in the server's `.env` at that machine's ComfyUI (over Tailscale, for example).
 6. Makes the new images `:latest`, keeping the ones they replace as `:previous`.
 7. Restarts the Codex runner, API, worker and web app.
 8. Sets the two `tailscale serve` ports once.
-9. Checks health.
+9. Checks health, and that the worker stays up for 30 s (the API answers even while the worker crash-loops).
 
 ## Timers
 - `opsis-backup.timer`: nightly at 03:30, `scripts/backup_db.py` in the worker container. Dumps go to
-  `data/backups/` (14 days kept) and the log to `data/logs/backup.log`.
+  `data/backups/` (14 days kept) and the log to `data/logs/backup.log`. Each new dump is then restored into a scratch
+  copy and compared with the live database (`restore_db.py --check`), so a dump that can't be restored fails that night.
 - `opsis-schema-check.timer`: Mondays at 09:00, `scripts/fetch_provider_schemas.py`. The report (schemas, prices,
   estimates against bills) goes to `data/reports/`.
 
@@ -57,6 +58,13 @@ in the server's `.env` at that machine's ComfyUI (over Tailscale, for example).
     unit fails, so a monitor that watches failed units shows it. The log is `data/logs/offsite.log`.
 
 Run any of them by hand: `systemctl --user start opsis-backup.service`.
+
+**When one fails** (or runs past its time limit: 1 h for the backup, 4 h for the off-site copy, 20 min for the schema
+check, which also fails when its report needs a look), `opsis-alert@.service` runs `alert.sh`. It adds a line to
+`data/logs/alerts.log` and, with `ALERT_URL` set in `.env`, posts it there: an [ntfy](https://ntfy.sh) topic
+(`https://ntfy.sh/<a topic name no one would guess>`, read on your phone with the ntfy app) or anything else that takes
+a plain-text POST. A unit that keeps failing is posted once every 12 hours. Try it with
+`systemctl --user start opsis-alert@test.service`.
 
 ## Off-site copy on a Windows PC
 - **Setup, once:** on the PC that receives the Taildrop files, run
