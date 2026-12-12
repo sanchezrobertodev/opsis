@@ -74,7 +74,7 @@ async def create(
     gen, created = await create_generation(session, user.id, CreateRequest(
         model_id=body.model_id, mode=body.mode, prompt=body.prompt, negative_prompt=body.negative_prompt,
         params=body.params, media=[{"role": m.role, "asset_id": str(m.asset_id)} for m in body.media],
-        route_policy=body.route_policy, confirm_cost_usd=body.confirm_cost_usd,
+        route_policy=body.route_policy, confirm_cost_usd=body.confirm_cost_usd, max_cost_usd=body.max_cost_usd,
         idempotency_key=idempotency_key, group_id=body.group_id, parent_generation_id=body.parent_generation_id,
         direction=body.direction.model_dump(exclude_none=True) if body.direction else None,
         project_id=body.project_id, shot_key=body.shot_key,

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -461,6 +462,7 @@ async def cancel_generation(session: AsyncSession, gen: Generation) -> Generatio
             return None
         remote = attempt.provider_job_id is not None
         attempt.status = AttemptStatus.canceled
+        attempt.finished_at = datetime.now(UTC)  # the RunPod bill check shares an hour by who ran when
         # Providers may bill partial work; P1 adapters report it. Until then release the reservation.
         await guard.settle(session, gen.user_id, attempt, None, estimated=True)
         return attempt if remote else None

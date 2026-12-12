@@ -217,6 +217,30 @@ async def test_spending_switch_blocks_live_calls(client, live):
         await client.patch("/budget", json={"live_enabled": True})
 
 
+async def test_a_runs_claude_step_keeps_to_the_runs_cap(client, live):
+    """A Claude call made for a run counts toward the run's cap like its takes: one that wouldn't fit isn't sent."""
+    from studio.db.models import PipelineRun, RunStatus
+    from studio.db.session import session_scope
+
+    messages = live(fake_response())
+    user = get_settings().owner_user_id
+    async with session_scope() as s:
+        run = PipelineRun(user_id=user, recipe="faceless", title="tight", status=RunStatus.running, input={},
+                          cap_usd=Decimal("0.0001"))
+        s.add(run)
+    token = llm_client.CURRENT_RUN.set(run.id)
+    try:
+        async with session_scope() as s:
+            with pytest.raises(llm_client.BudgetBlocked, match=r"the run's \$0\.00 cap would be exceeded"):
+                await llm_client.structured(s, user, purpose="enhance", model="claude-sonnet-5-5", system="s",
+                                            prompt="p", output=EnhancedPrompt, mock=lambda: None)
+    finally:
+        llm_client.CURRENT_RUN.reset(token)
+        async with session_scope() as s:  # the test database is shared: no run left for the reaper to wake
+            await s.delete(await s.get(PipelineRun, run.id))
+    assert messages.calls == []
+
+
 async def test_missing_key_explains_itself(client, monkeypatch):
     monkeypatch.setattr(get_settings(), "llm_mode", "live")
     monkeypatch.setattr(llm_client, "_client", None)

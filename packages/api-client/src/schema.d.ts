@@ -2999,6 +2999,11 @@ export interface components {
              * @description Echo the estimate to confirm an expensive run
              */
             confirm_cost_usd?: number | null;
+            /**
+             * Max Cost Usd
+             * @description The most this take may cost on any route it ends up on
+             */
+            max_cost_usd?: number | null;
             /** Group Id */
             group_id?: string | null;
             /** Parent Generation Id */
