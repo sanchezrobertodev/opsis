@@ -238,7 +238,7 @@ merges into `main` as one release. CLAUDE.md describes what the code does now; g
 
 | Release | Merged | What it brought |
 |---|---|---|
-| 0.5 (in progress, `release/0.5`) | | Images and characters: one catalog of picture styles, My styles, the character designer's vocabulary and starter characters, looks, casts, profiles, the likeness check, quick actions, trained identities per LoRA base, character export and import. Also the fixes from the 2026-12-07 platform audit. |
+| 0.5.0 (`release/0.5`, not released yet) | | Images and characters: one catalog of picture styles, My styles, the character designer's vocabulary and starter characters, looks, casts, profiles, the likeness check, quick actions, trained identities per LoRA base, character export and import. Also the fixes from the 2026-12-07 platform audit and new models (Gemini Omni Flash 1.2, Wan 3.0, FLUX 3.1, Seedance 2.5 at 1080p and 4K). |
 | 0.4.0 | 2026-11-17 (#127) | Settings in four tabs (General, Spending, Providers, Local models), Sign in with ChatGPT for Codex, local model Set up. |
 | 0.3.0 | 2026-11-10 (#124) | Characters' voices in Cinema dialogue; local voices (Qwen3-TTS) and local lip-sync (InfiniteTalk, InfiniteTalk dub); `scripts/setup_local.py`. |
 | 0.2.0 | 2026-11-04 (#117) | Codex in its own container, Kling 4.0 on Runway, your own models and workflows from `data/`, the ElevenLabs voice changer, price freshness checks, choosing a model's provider, the character designer's picture sets. |
