@@ -1,0 +1,7 @@
+[Unit]
+Description=Opsis alert: %i failed
+
+[Service]
+Type=oneshot
+ExecStart=@APP_DIR@/infra/server/alert.sh %i
+TimeoutStartSec=1min

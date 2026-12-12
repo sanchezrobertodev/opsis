@@ -41,8 +41,9 @@ OUTPUT_DIR = COMFY_DIR / "output"
 JOB_TIMEOUT_S = int(os.environ.get("WAN_CORE_JOB_TIMEOUT_S", "3300"))  # stay under the endpoint's execution timeout
 # RunPod keeps a job's result for 30 minutes; very large results are refused, so keep the base64 payload modest.
 MAX_OUTPUT_MB = float(os.environ.get("WAN_CORE_MAX_OUTPUT_MB", "20"))
-# Outputs bigger than this go to an upload slot when the job brought one (smaller ones stay inline: one less hop)
-INLINE_MB = float(os.environ.get("WAN_CORE_INLINE_MB", "5"))
+# Outputs bigger than this go to an upload slot when the job brought one. 0 (all of them): a slot keeps its file a day,
+# while RunPod drops an inline result 30 minutes after the job, so a worker that was down a while still gets it.
+INLINE_MB = float(os.environ.get("WAN_CORE_INLINE_MB", "0"))
 MAX_INPUT_MB = float(os.environ.get("WAN_CORE_MAX_INPUT_MB", "500"))
 OUTPUT_KEYS = ("images", "gifs", "videos", "video", "audio")
 SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,150}$")

@@ -133,6 +133,15 @@ for _ in $(seq 1 90); do
 done
 curl -fsS "$health" >/dev/null || { echo; echo "API not healthy: journalctl --user -u opsis-api -e"; exit 1; }
 curl -fsS -o /dev/null "http://127.0.0.1:$WEB_PORT/" || { echo; echo "web not up: journalctl --user -u opsis-web -e"; exit 1; }
+# The API answers even while the worker crash-loops (it restarts 15 s after each exit): watch it a little longer than that
+echo -n "==> checking the worker stays up"
+restarts="$(systemctl --user show -p NRestarts --value opsis-worker.service)"
+sleep 30
+if ! systemctl --user is-active --quiet opsis-worker.service ||
+   [ "$(systemctl --user show -p NRestarts --value opsis-worker.service)" != "$restarts" ]; then
+  echo; echo "worker keeps restarting: journalctl --user -u opsis-worker -e"; exit 1
+fi
+echo " ok"
 
 podman image prune -f >/dev/null
 # the runner's Codex has its own sign-in: until it's done, GPT Image goes to fal (billed). Only grep the status line,
@@ -141,4 +150,5 @@ if [ -n "$CODEX_BIN" ] && ! podman exec opsis-codex "$CODEX_BIN" login status 2>
   echo "WARNING: opsis-codex isn't signed in with ChatGPT, so GPT Image goes to fal (billed) until you run:"
   echo "  podman exec -it opsis-codex $CODEX_BIN login --device-auth"
 fi
+grep -qE '^TIMEZONE=.' .env || echo "WARNING: TIMEZONE isn't set in .env, so the daily and monthly caps reset at midnight UTC."
 echo "Studio: $WEB_ORIGIN  (API $API_URL)"
