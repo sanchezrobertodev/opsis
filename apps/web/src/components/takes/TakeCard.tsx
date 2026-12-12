@@ -307,7 +307,7 @@ function Frame({ asset, aspect, onOpen }: { asset: Asset; aspect: string; onOpen
         poster={mediaUrl(asset.poster_url)}
         controls
         playsInline
-        preload="metadata"
+        preload={asset.poster_url ? "none" : "metadata"} // the poster shows it; fetch the clip on play
         className="w-full rounded-[var(--radius-frame)] bg-black"
         style={{ aspectRatio: aspect }}
       />
@@ -321,7 +321,16 @@ function Frame({ asset, aspect, onOpen }: { asset: Asset; aspect: string; onOpen
       style={{ aspectRatio: aspect }}
     >
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={src} alt={asset.title ?? "Generated image"} className="size-full object-cover" />
+      <img
+        src={src}
+        // a card is about 300-450 px wide: the 480 px thumbnail, unless the screen's density needs the full picture
+        srcSet={asset.thumb_url && asset.width ? `${mediaUrl(asset.thumb_url)} 480w, ${src} ${asset.width}w` : undefined}
+        sizes="(max-width: 640px) 100vw, 450px"
+        loading="lazy"
+        decoding="async"
+        alt={asset.title ?? "Generated image"}
+        className="size-full object-cover"
+      />
     </button>
   );
 }

@@ -590,7 +590,8 @@ uv run python scripts/fetch_provider_schemas.py    # provider schema + price rep
 ## Cinema Studio (projects)
 - A film is a `projects` row (`kind: cinema`) whose JSONB `document` is `studio/cinema/document.py:CinemaDocument`
   (script, cast slugs, settings, scenes of shots with short stable ids). Saves send the `version` they started from
-  (stale -> 409) and every save is kept in `project_revisions`; restoring makes a new version.
+  (stale -> 409) and saves are kept in `project_revisions` (unnamed autosaves fold into the last one
+  for 10 minutes); restoring makes a new version.
 - Runs never write the document. `cinema_frames` (hero frames: grids up to 3 x 3, opening or closing frames,
   split into calls the image model can make) and `cinema_takes` (takes, chained from the previous shot's last frame
   where a shot continues, and ending on the shot's picked closing frame `end_asset_id` with the model's start+end mode) make generations tagged `project_id` + `shot_key`

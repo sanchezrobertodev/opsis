@@ -6,7 +6,6 @@ import { useState } from "react";
 import { toast } from "sonner";
 import type { Asset } from "@/lib/api";
 import { type AssetFilter, type Removal, useAssets, useDeleteAssets } from "@/lib/queries";
-import { redrawModelThumbnails } from "@/lib/thumbs";
 import { Button, Dialog, LoadFailed, LoadMore, Segmented } from "@/components/ui/controls";
 import { SelectButton, SelectionBar, useSelection } from "@/components/ui/Selection";
 import { AssetTile } from "./AssetTile";
@@ -138,6 +137,7 @@ function RedrawModels() {
   async function redraw() {
     setProgress([0, 0]);
     try {
+      const { redrawModelThumbnails } = await import("@/lib/thumbs"); // three.js loads only for this button
       const { redrawn, failed } = await redrawModelThumbnails((done, total) => setProgress([done, total]));
       if (failed) toast.error(`Redrew ${redrawn} pictures; ${failed} model${failed > 1 ? "s" : ""} wouldn't load`);
       else toast.success(`Redrew ${redrawn} picture${redrawn === 1 ? "" : "s"}`);

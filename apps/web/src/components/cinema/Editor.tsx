@@ -133,7 +133,7 @@ export function HistoryDialog({ id, open, onClose, onRestored }: { id: string; o
   const restore = useRestoreRevision(id);
   return (
     <Dialog open={open} onClose={onClose} title="History" wide>
-      <p className="mb-3">Every save is kept. Restoring makes an older version current again, as a new version.</p>
+      <p className="mb-3">Your edits are kept as a version every 10 minutes or so. Restoring makes an older version current again, as a new version.</p>
       <ul className="flex max-h-[60vh] flex-col gap-1 overflow-y-auto">
         {revisions?.map((r, i) => (
           <li key={r.version} className="flex items-center gap-3 rounded-[4px] px-2 py-1.5 hover:bg-raised">

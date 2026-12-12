@@ -58,6 +58,42 @@ async def test_saves_are_versioned_and_revisions_restore(client):
     assert (await client.get(f"/projects/{p['id']}")).status_code == 404
 
 
+async def test_autosaves_minutes_apart_are_one_version(client):
+    """Each pause in editing saves the whole film: a copy per pause would pile up, so autosaves within 10 minutes of
+    the last one replace it. A named save, or one after 10 minutes, starts a new version."""
+    from datetime import timedelta
+
+    from sqlalchemy import select
+
+    from studio.db.models import ProjectRevision
+    from studio.db.session import session_scope
+
+    p = await new_project(client)
+    pid, doc = p["id"], p["document"]
+
+    async def save(version: int, action: str, note: str = "") -> None:
+        body = {"version": version, "note": note,
+                "document": {**doc, "scenes": [{"heading": "INT. ROOM", "shots": [{"action": action}]}]}}
+        assert (await client.put(f"/projects/{pid}", json=body)).status_code == 200
+
+    await save(1, "a")
+    await save(2, "b")
+    await save(3, "c")
+    revs = (await client.get(f"/projects/{pid}/revisions")).json()
+    assert [(r["version"], r["note"]) for r in revs] == [(4, ""), (1, "Created")]
+    restored = (await client.post(f"/projects/{pid}/revisions/4/restore")).json()  # holds the latest autosave
+    assert restored["document"]["scenes"][0]["shots"][0]["action"] == "c"
+
+    await save(5, "d", note="Cut the scene")
+    await save(6, "e")
+    async with session_scope() as s:  # the autosave from 6 is older than the step
+        rev = (await s.execute(select(ProjectRevision).where(ProjectRevision.project_id == uuid.UUID(pid),
+                                                            ProjectRevision.version == 7))).scalar_one()
+        rev.created_at -= timedelta(minutes=11)
+    await save(7, "f")
+    assert [r["version"] for r in (await client.get(f"/projects/{pid}/revisions")).json()] == [8, 7, 6, 5, 4, 1]
+
+
 async def test_plan_proposes_scenes_without_saving(client):
     p = await new_project(client, script="A boat leaves the harbour. Gulls follow it.\n\nNight falls. The lamp turns on.")
     r = await client.post(f"/projects/{p['id']}/plan", json={"max_shots": 3})
@@ -336,8 +372,8 @@ async def test_restoring_a_version_unpicks_what_was_deleted_since(client, in_mem
     assert (await client.put(f"/projects/{pid}", json={"version": 1, "document": doc})).status_code == 200
     r = await client.delete(f"/assets/{old}")
     assert r.status_code == 409 and "the film" in r.json()["detail"].lower()  # the film still plays it
-    doc["scenes"][0]["shots"][0]["take_asset_id"] = None
-    assert (await client.put(f"/projects/{pid}", json={"version": 2, "document": doc})).status_code == 200
+    doc["scenes"][0]["shots"][0]["take_asset_id"] = None  # named, so it doesn't fold into the autosave before it
+    assert (await client.put(f"/projects/{pid}", json={"version": 2, "document": doc, "note": "unpicked"})).status_code == 200
     assert (await client.delete(f"/assets/{old}")).status_code == 204
 
     r = await client.post(f"/projects/{pid}/revisions/2/restore")
