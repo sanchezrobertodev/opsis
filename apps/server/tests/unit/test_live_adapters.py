@@ -370,11 +370,20 @@ async def test_nano_banana_is_synchronous_and_multi_image(tmp_path, monkeypatch)
     res = await a.submit(rt, "gemini-3.1-flash-image", {"prompt": "ramen", "num_images": 2, "resolution": "2k",
                                                         "aspect_ratio": "16:9"}, client_ref="c")
     assert len(fake.generated) == 2 and fake.generated[0]["config"].image_config.image_size == "2K"
+    assert fake.generated[0]["config"].seed is None  # no seed asked for: none sent
     done = await a.poll(rt, res.job_id)
     assert done.status == "succeeded" and len(done.outputs) == 2
     dest = tmp_path / "i.png"
     await a.download(rt, done.outputs[1], dest, tmp_path)
     assert dest.read_bytes() == b"\x89PNGimg"
+
+
+async def test_nano_banana_keeps_a_set_seed(tmp_path):
+    fake = FakeGenAI()
+    a, rt = GoogleGenAIAdapter(client=fake), route(kind="image", path="images")
+    a.store.root = tmp_path / "results"
+    await a.submit(rt, "gemini-3-pro-image", {"prompt": "ramen", "num_images": 2, "seed": 42}, client_ref="c")
+    assert [g["config"].seed for g in fake.generated] == [42, 43]  # one per picture, so the two still differ
 
 
 async def test_a_google_gateway_error_on_submit_is_never_resent(tmp_path):

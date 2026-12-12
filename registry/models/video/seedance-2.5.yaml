@@ -21,7 +21,8 @@ parameters:
   - {name: shots, label: Shots, type: shots, min_shots: 2, max_shots: 8, min_shot_s: 2, max_shot_s: 30,
      max_total_s: 30, prompt_budget: shared, modes: [multi_shot, multi_shot_frame],
      help: "One continuous take of up to 30 s that cuts between your shots on cue."}
-  - {name: resolution, type: enum, options: ["480p", "720p"], default: "720p", ui: segmented}
+  - {name: resolution, type: enum, options: ["480p", "720p", "1080p", "4k"], labels: {"4k": "4K"}, default: "720p",
+     ui: segmented, help: "1080p and 4K run on fal only, at about 2.5x and 4x the price of 720p."}
   - {name: aspect_ratio, label: Aspect, type: enum, options: ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"], default: "16:9", ui: aspect, modes: [t2v, omni_reference, multi_shot]}
   - {name: generate_audio, label: Native audio, type: bool, default: true}
   - {name: seed, type: seed, group: advanced}
@@ -88,6 +89,8 @@ routes:
       params:
         shots: {to: prompt, transform: timed_prompt}   # Seedance cuts between shots on cue in one prompt
       media: {start_image: image, end_image: last_frame_image}
+    constraints:
+      resolution: {options: ["480p", "720p"]}
     pricing:
       basis: per_output_second
       rates:
@@ -130,7 +133,14 @@ routes:
         - {when: {mode: video_edit, resolution: "720p"}, usd: 0.2838}
         - {when: {mode: extend, resolution: "480p"}, usd: 0.1323}
         - {when: {mode: extend, resolution: "720p"}, usd: 0.2838}
-      verified: 2026-11-03
+        # 1080p and 4K: $0.0234 and $0.0094 per 1K tokens, or $0.0140 and $0.0058 with a video input
+        - {when: {resolution: "1080p"}, usd: 1.164}
+        - {when: {resolution: "4k"}, usd: 1.84}
+        - {when: {mode: video_edit, resolution: "1080p"}, usd: 0.6964}
+        - {when: {mode: video_edit, resolution: "4k"}, usd: 1.1353}
+        - {when: {mode: extend, resolution: "1080p"}, usd: 0.6964}
+        - {when: {mode: extend, resolution: "4k"}, usd: 1.1353}
+      verified: 2026-12-12
       source: https://fal.ai/models/bytedance/seedance-2.5/reference-to-video
     output: {path: video.url, kind: video}
     notes: About 2x Replicate for t2v/i2v. Pika is an optional lower-cost route for omni references.
@@ -157,6 +167,8 @@ routes:
       media: {start_image: image_url, end_image: end_image_url, image_references: image_urls,
               video_references: video_urls, audio_references: audio_urls}
     transform: studio.providers.transforms.pika:seedance
+    constraints:
+      resolution: {options: ["480p", "720p"]}
     pricing:
       basis: formula
       # Nominal area, with 12% reservation headroom. Pika's free quote currently reserves ~10% above
