@@ -1,0 +1,91 @@
+# yaml-language-server: $schema=../../schema/model.schema.json
+# Verified 2026-12-12 against fal's per-endpoint OpenAPI (google/gemini-omni-flash/v1.2/text-to-video, image-to-video,
+# reference-to-video, edit, extend) and each endpoint's pricing section.
+id: gemini-omni-flash-1.2
+name: Gemini Omni Flash 1.2
+family: veo
+vendor: google
+description: Google's successor to Veo. Clips with native sound for about a fifth of Veo 3.1, up to 4K, plus edit and extend.
+output_type: video
+status: active
+license_tier: commercial_api
+tags: [cinematic, audio, references, first-last-frame, edit, extend, 4k]
+prompt: {max_chars: 4000, dialect: veo}
+aspect_ratios: ["16:9", "9:16"]
+duration: {min: 3, max: 15, default: 8}
+
+parameters:
+  - {name: duration, label: Duration (s), type: int, min: 3, max: 15, default: 8, ui: slider,
+     modes: [t2v, i2v, reference, extend]}
+  - {name: resolution, type: enum, options: ["360p", "720p", "1080p", "4k"], labels: {"4k": "4K"}, default: "720p",
+     ui: segmented}
+  - {name: aspect_ratio, label: Aspect, type: enum, options: ["16:9", "9:16"], default: "16:9", ui: aspect,
+     modes: [t2v, i2v, reference]}
+
+rules:
+  - when: {mode: extend}
+    require: {duration: [3, 4, 5, 6, 7, 8, 9, 10]}
+    message: Gemini Omni Flash extends a clip by 3 to 10 seconds.
+
+modes:
+  - id: t2v
+    label: Text to video
+    ops: [t2v]
+  - id: i2v
+    label: Image to video
+    ops: [i2v, flf2v]
+    medias:
+      - {role: start_image, kinds: [image], label: Start frame, required: true}
+      - {role: end_image, kinds: [image], label: End frame}
+  - id: reference
+    label: References
+    ops: [multi_ref]
+    medias:
+      - {role: image_references, kinds: [image], label: Image refs, max: 10}
+      - {role: video_references, kinds: [video], label: Video refs, max: 3}
+  - id: video_edit
+    label: Edit a video
+    ops: [instruction_edit, restyle]
+    medias:
+      - {role: input_video, kinds: [video], label: Clip to edit, required: true}
+  - id: extend
+    label: Extend
+    ops: [extend]
+    medias:
+      - {role: input_video, kinds: [video], label: Clip to continue, required: true}
+
+elements: {strategy: refs_native, ref_role: image_references, max_refs: 10}
+
+routes:
+  - id: gemini-omni-flash-1.2@fal
+    provider: fal
+    modes:
+      t2v: {endpoint: google/gemini-omni-flash/v1.2/text-to-video}
+      i2v: {endpoint: google/gemini-omni-flash/v1.2/image-to-video}
+      reference: {endpoint: google/gemini-omni-flash/v1.2/reference-to-video}
+      video_edit: {endpoint: google/gemini-omni-flash/v1.2/edit}
+      extend: {endpoint: google/gemini-omni-flash/v1.2/extend}
+    map:
+      media: {start_image: image_url, end_image: end_image_url, image_references: image_urls,
+              video_references: reference_video_urls, input_video: video_url}
+    pricing:
+      # Per second of video made: an edit is as long as its clip, an extension adds `duration` (the clip isn't
+      # billed). Sound is included. Input tokens ($1.50 per million) come on top and are left out: cents at most.
+      basis: per_output_second
+      quantity: "input_video_seconds if mode == 'video_edit' else duration"
+      rates:
+        - {when: {resolution: "360p"}, usd: 0.0273}
+        - {when: {resolution: "720p"}, usd: 0.0819}
+        - {when: {resolution: "1080p"}, usd: 0.1229}
+        - {when: {resolution: "4k"}, usd: 0.2457}
+      verified: 2026-12-12
+      source: "https://fal.ai/models/google/gemini-omni-flash/v1.2/text-to-video ($0.0273 360p, $0.0819 720p, $0.1229 1080p, $0.2457 4K per second)"
+    output: {path: video.url, kind: video}
+
+examples:
+  - name: t2v_smoke
+    mode: t2v
+    prompt: A paper boat drifts down a rain-soaked city gutter at dusk, neon reflections, gentle rain sounds.
+    params: {duration: 3, resolution: "360p"}
+    smoke: true
+    expect: {cost_usd_range: [0.05, 0.15]}

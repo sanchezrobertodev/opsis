@@ -28,7 +28,8 @@ ALLOWED: dict[GenStatus, frozenset[GenStatus]] = {
     S.draft: frozenset({S.queued, S.awaiting_confirmation, S.blocked_budget, S.canceled}),
     S.awaiting_confirmation: frozenset({S.queued, S.canceled}),
     S.blocked_budget: frozenset({S.queued, S.canceled}),
-    # queued -> failed covers "no eligible route"; -> blocked_budget is the worker-side cap check
+    # queued -> failed covers "no eligible route" and the worker-side cap check; blocked_budget is only left by
+    # takes a cap stopped before 0.5 (the reaper ends them)
     S.queued: frozenset({S.submitting, S.blocked_budget, S.failed, S.canceled}),
     # submitting -> queued: wait for a provider slot or fail over before the provider accepted the job
     S.submitting: frozenset({S.in_progress, S.queued, S.failed, S.unknown, S.canceled}),

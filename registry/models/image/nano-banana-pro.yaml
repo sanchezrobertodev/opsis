@@ -1,5 +1,6 @@
 # yaml-language-server: $schema=../../schema/model.schema.json
 # Verified 2026-10-19 against fal's per-endpoint OpenAPI (fal-ai/nano-banana-pro, /edit) and its model page.
+# The Google route (gemini-3-pro-image) checked 2026-12-12 against the Gemini API's pricing page.
 id: nano-banana-pro
 name: Nano Banana Pro
 family: nano-banana
@@ -33,6 +34,23 @@ modes:
 elements: {strategy: refs_native, ref_role: image_references}
 
 routes:
+  - id: nano-banana-pro@google
+    provider: google
+    modes:
+      t2i: {endpoint: gemini-3-pro-image}
+      edit: {endpoint: gemini-3-pro-image}
+    map:
+      media: {image_references: images}
+    pricing:
+      basis: per_image
+      # $120 per million output image tokens; each reference picture adds about $0.0011 of input, left out
+      rates:
+        - {when: {resolution: "1k"}, usd: 0.134}
+        - {when: {resolution: "2k"}, usd: 0.134}
+        - {when: {resolution: "4k"}, usd: 0.24}
+      verified: 2026-12-12
+      source: "https://ai.google.dev/gemini-api/docs/pricing (Gemini 3 Pro Image: $0.134 per 1K/2K image, $0.24 per 4K)"
+    output: {path: images, kind: image, multiple: true}
   - id: nano-banana-pro@fal
     provider: fal
     modes:

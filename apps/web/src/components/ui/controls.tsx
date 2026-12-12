@@ -1,6 +1,6 @@
 "use client";
 
-import { forwardRef, useEffect, useId, useRef } from "react";
+import { forwardRef, useEffect, useId, useLayoutEffect, useRef } from "react";
 import { cn } from "@/lib/cn";
 
 // ---------------------------------------------------------------- Button
@@ -243,6 +243,35 @@ export function Select({
   );
 }
 
+// ---------------------------------------------------------------- Paged lists and load failures
+
+/** "Load more" under a paged list (useGenerations, useAssets, useRuns), shown while older items remain. */
+export function LoadMore({ query }: {
+  query: { hasNextPage: boolean; isFetchingNextPage: boolean; fetchNextPage: () => unknown };
+}) {
+  if (!query.hasNextPage) return null;
+  return (
+    <div className="mt-4 flex justify-center">
+      <Button type="button" size="sm" tone="ghost" onClick={() => void query.fetchNextPage()} disabled={query.isFetchingNextPage}>
+        {query.isFetchingNextPage ? "Loading…" : "Load more"}
+      </Button>
+    </div>
+  );
+}
+
+/** A list or page that couldn't load, said as such: never "nothing here", which during a deploy reads as lost work. */
+export function LoadFailed({ what, error, retry }: { what: string; error: unknown; retry: () => unknown }) {
+  return (
+    <div className="mt-20 max-w-md" role="alert">
+      <p className="type-title text-xl">Couldn&rsquo;t load {what}</p>
+      <p className="mt-2 text-sm leading-relaxed text-muted">
+        {error instanceof Error ? `${error.message}. ` : ""}Nothing was deleted; the studio may be restarting.
+      </p>
+      <Button type="button" size="sm" className="mt-4" onClick={() => void retry()}>Try again</Button>
+    </div>
+  );
+}
+
 // ---------------------------------------------------------------- Dialog
 
 export function Dialog({
@@ -252,6 +281,7 @@ export function Dialog({
   children,
   footer,
   wide,
+  keepOpen,
 }: {
   open: boolean;
   onClose: () => void;
@@ -259,8 +289,11 @@ export function Dialog({
   children: React.ReactNode;
   footer?: React.ReactNode;
   wide?: boolean | "full";
+  /** Asked before Escape or the backdrop closes it: true keeps it open (unsaved edits the person chose to keep). */
+  keepOpen?: () => boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const pressed = useRef(false); // the last press began on the backdrop
   const titleId = useId();
   useEffect(() => {
     const el = ref.current;
@@ -272,13 +305,29 @@ export function Dialog({
     }
     if (!open && el.open) el.close();
   }, [open]);
+  // Taken off the page while open (its parent stopped drawing it): close it first, so focus goes back to what opened
+  // it instead of the page's start. A layout cleanup runs while it's still on the page.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    return () => el?.close();
+  }, []);
   return (
     <dialog
       ref={ref}
       aria-labelledby={titleId}
-      // React re-dispatches a nested <dialog>'s close to every ancestor dialog; only react to our own
-      onClose={(e) => e.target === e.currentTarget && onClose()}
-      onClick={(e) => e.target === ref.current && onClose()}
+      // React re-dispatches a nested <dialog>'s close to every ancestor dialog; only react to our own, and not to one
+      // shown again since (React's development double mount closes and reopens it)
+      onClose={(e) => e.target === e.currentTarget && !e.currentTarget.open && onClose()}
+      onCancel={(e) => { if (keepOpen?.()) e.preventDefault(); }}
+      onPointerDown={(e) => { pressed.current = e.target === ref.current; }}
+      // a click on the backdrop closes it, but not the end of a drag that began inside (selecting text past its edge)
+      onClick={(e) => e.target === ref.current && pressed.current && !keepOpen?.() && onClose()}
+      // A dialog drawn inside a form (the Create form's pickers) belongs to it: Enter in its search box would submit
+      // that form and start takes. A form inside the dialog still submits on Enter.
+      onKeyDown={(e) => {
+        const t = e.target;
+        if (e.key === "Enter" && t instanceof HTMLInputElement && t.form && !e.currentTarget.contains(t.form)) e.preventDefault();
+      }}
       className={cn(
         "m-auto w-[calc(100%-2rem)] rounded-[var(--radius-panel)] border border-line bg-sheet p-0 text-chalk backdrop:bg-black/60",
         wide === "full" ? "max-w-none" : wide ? "max-w-3xl" : "max-w-md",

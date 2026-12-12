@@ -36,7 +36,7 @@ def test_payload_and_price(duration, audio, ratio):
     assert endpoint == ENDPOINT
     assert body == {"content": [{"type": "text", "text": "A paper boat"}],
                     "duration": duration, "resolution": "720p", "ratio": ratio, "generate_audio": audio}
-    assert estimate(ROUTE.pricing, req.params, req.prompt, [], req.mode).usd == Decimal("0.1649") * duration
+    assert estimate(ROUTE.pricing, req.params, req.prompt, [], req.mode).usd == Decimal("0.1733") * duration
 
 
 @pytest.mark.parametrize("mode,params", [("i2v", {}), ("omni_reference", {}),
@@ -116,7 +116,7 @@ async def test_poll_maps_status_and_final_charges(status, expected):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("data", [task(status="payment_required"), task(status="unknown"),
+@pytest.mark.parametrize("data", [task(status="unknown"),
     task(billing_state="RESERVED"), task(charged_usd=None), task(charged_usd="NaN"),
     task(charged_usd="-1"), task(charged_usd=True), task(charged_usd="Infinity"), task(outputs=[]),
     task(outputs=["http://cdn.example.test/v.mp4"]), task(id="different-task"),
@@ -194,3 +194,12 @@ async def test_output_ingested_to_disk_without_platform_credentials(monkeypatch,
     output = ProviderOutput(index=0, kind="video", url="https://cdn.example.test/video.mp4")
     assert await TopviewAdapter().download(ROUTE, output, dest, tmp_path) == "video/mp4"
     assert dest.read_bytes() == b"offline-video"
+
+
+@pytest.mark.asyncio
+async def test_a_task_waiting_for_payment_is_polled_again():
+    adapter = TopviewAdapter(httpx.MockTransport(lambda _: httpx.Response(200, json={
+        "data": task(status="payment_required")})))
+    with pytest.raises(ProviderError) as exc:
+        await adapter.poll(ROUTE, "task-1")
+    assert exc.value.error_class == ErrorClass.transient

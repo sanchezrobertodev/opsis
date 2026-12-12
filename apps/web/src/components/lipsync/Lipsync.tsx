@@ -147,7 +147,7 @@ export function Lipsync() {
             {problem ?? (body ? `${takes}. ${cost}` : "")}
           </p>
           {confirm !== null ? (
-            <Button tone="primary" onClick={() => void go(confirm)}>Start for {usd(confirm)}</Button>
+            <Button tone="primary" onClick={() => void go(confirm)} disabled={start.isPending}>Start for {usd(confirm)}</Button>
           ) : (
             <Button tone="primary" onClick={() => void go()} disabled={!body || Boolean(problem) || start.isPending}>
               Make it speak

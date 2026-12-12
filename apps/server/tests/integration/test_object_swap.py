@@ -117,6 +117,19 @@ async def test_remove_with_one_model_and_a_mask_review(client, in_memory_queue):
     assert gen.mode == "video_edit" and gen.request["prompt"].startswith("Remove the mug from the video")
 
 
+def test_no_edit_is_paid_for_before_the_track_works():
+    """Tracking costs half a cent and an edit dollars: every edit waits for the track, even one that takes no matte."""
+    from studio.pipelines.recipes import get_recipe
+    from studio.registry.loader import get_registry
+
+    recipe = get_recipe("object_swap")
+    inp = recipe.Input.model_validate({"video_asset_id": str(uuid.uuid4()), "mask_asset_id": str(uuid.uuid4()),
+                                       "points": CLICK, "prompt": "a cactus",
+                                       "models": [{"model_id": "kling-o3-edit"}, {"model_id": "runway-aleph-2"}]})
+    edits = [s for s in recipe.plan(inp, {}, get_registry()) if s.key.startswith("edit[")]
+    assert edits and all("track" in s.depends_on for s in edits)
+
+
 async def test_swap_validation(client):
     body = {"video_asset_id": str(uuid.uuid4()), "mask_asset_id": str(uuid.uuid4()),
             "models": [{"model_id": "veo-3.1"}, {"model_id": "kling-o3-edit"}, {"model_id": "kling-o3-edit"}]}

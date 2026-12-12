@@ -64,7 +64,7 @@ export interface paths {
         };
         /**
          * Library
-         * @description Camera moves and cinema looks for the director panel.
+         * @description Camera moves and cinema looks for the director panel, and the picture styles for the style gallery.
          */
         get: operations["library_director_library_get"];
         put?: never;
@@ -184,6 +184,167 @@ export interface paths {
         delete: operations["remove_image_elements__element_id__images__asset_id__delete"];
         options?: never;
         head?: never;
+        /**
+         * Patch Image
+         * @description Change one of an element's pictures: the look it shows (null: a main picture again), its view, or make it the
+         *     first of its pictures (the main ones, or its look's), the one a mention attaches first.
+         */
+        patch: operations["patch_image_elements__element_id__images__asset_id__patch"];
+        trace?: never;
+    };
+    "/elements/{element_id}/looks/{look}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Look
+         * @description Make or rename one of a character's looks (`@handle:look`). Its pictures are the ones kept with that `look`,
+         *     which the `character_look` recipe draws.
+         */
+        put: operations["put_look_elements__element_id__looks__look__put"];
+        post?: never;
+        /**
+         * Delete Look
+         * @description Forget a look. Its pictures leave the character rather than become main ones; they stay in the library.
+         */
+        delete: operations["delete_look_elements__element_id__looks__look__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/elements/{element_id}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export Element
+         * @description The element as a zip to keep, or to import here or into another studio (`POST /elements/import`):
+         *     `character.json` (name, handle, description, traits, profile, looks, voice, trained identities and which picture
+         *     is which) and its pictures and LoRA files under `files/`. Ids, cloned voices, voice recordings and runs stay here.
+         *     Casts and voices aren't exported; a cast's characters are, one by one.
+         */
+        get: operations["export_element_elements__element_id__export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/elements/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import Element
+         * @description Make a new element of yours from a zip `GET /elements/{id}/export` made, here or in another studio: its
+         *     pictures (checked like uploads), looks, profile, voice and trained identities (their LoRA files). It keeps its
+         *     handle when that's free. A cloned voice never travels: the voice is one of its model's own, or its default, and
+         *     stays behind when no model here can speak it.
+         */
+        post: operations["import_element_elements_import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/elements/{element_id}/profile/draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Draft Element Profile
+         * @description Claude drafts a character's profile from its name, description, traits and looks. Saves nothing: save it
+         *     with PATCH `profile`. Billed to your budget in live LLM mode.
+         */
+        post: operations["draft_element_profile_elements__element_id__profile_draft_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/elements/{element_id}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check Element Likeness
+         * @description Claude compares a picture or clip with the character's pictures (the look's, when the take mentioned
+         *     `@handle:look`) and says how alike they are and what differs. The answer is kept on the asset, in
+         *     `metadata.consistency[<character id>]`. Billed to your budget in live LLM mode.
+         */
+        post: operations["check_element_likeness_elements__element_id__check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/characters/catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Catalog
+         * @description The designer's presentations, a person's and a creature's traits (registry/characters/traits.yaml) and the
+         *     starter characters (starters.yaml).
+         */
+        get: operations["catalog_characters_catalog_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/characters/draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Draft
+         * @description Claude fills in the designer from a picture or a sentence: traits, a name and a style. Saves nothing. Billed to
+         *     your budget in live LLM mode.
+         */
+        post: operations["draft_characters_draft_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
         patch?: never;
         trace?: never;
     };
@@ -301,6 +462,27 @@ export interface paths {
          * @description Rewrite a prompt for the chosen model with Claude. Billed to your budget in live LLM mode.
          */
         post: operations["post_enhance_llm_enhance_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/llm/describe-style": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post Describe Style
+         * @description Claude looks at one to four pictures and names and describes the look they share, for a saved style. Saves
+         *     nothing. Billed to your budget in live LLM mode.
+         */
+        post: operations["post_describe_style_llm_describe_style_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -862,6 +1044,27 @@ export interface paths {
         put?: never;
         /** Cancel */
         post: operations["cancel_generations__generation_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/generations/{generation_id}/check-again": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check Again
+         * @description A take whose outcome is unknown but whose job the provider accepted: ask the provider about it again. A result is
+         *     saved and charged, a failure handled as usual; with no answer yet it goes back to unknown.
+         */
+        post: operations["check_again_generations__generation_id__check_again_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1456,6 +1659,11 @@ export interface components {
              */
             checked_at: string;
         };
+        /** Body_import_element_elements_import_post */
+        Body_import_element_elements_import_post: {
+            /** File */
+            file: string;
+        };
         /** Body_set_thumbnail_assets__asset_id__thumbnail_post */
         Body_set_thumbnail_assets__asset_id__thumbnail_post: {
             /** File */
@@ -1663,6 +1871,61 @@ export interface components {
             is_mock: boolean;
         };
         /**
+         * CaptionLook
+         * @description How Faceless Studio's burned-in captions look. Fonts are ones Windows ships (infra/server/fonts.conf maps them
+         *     to open stand-ins on a Linux server).
+         */
+        CaptionLook: {
+            /**
+             * Font
+             * @default Arial
+             */
+            font: string;
+            /**
+             * Size
+             * @description Font size for a 1080-pixel-tall frame
+             * @default 58
+             */
+            size: number;
+            /**
+             * Bold
+             * @default true
+             */
+            bold: boolean;
+            /**
+             * Color
+             * @default #FFFFFF
+             */
+            color: string;
+            /**
+             * Outline
+             * @default #000000
+             */
+            outline: string;
+            /**
+             * Highlight
+             * @description The word being spoken
+             * @default #FFD54A
+             */
+            highlight: string;
+            /**
+             * Uppercase
+             * @default false
+             */
+            uppercase: boolean;
+            /**
+             * Position
+             * @default bottom
+             */
+            position: string;
+            /**
+             * Max Chars
+             * @description Characters per caption line
+             * @default 30
+             */
+            max_chars: number;
+        };
+        /**
          * CastEmotion
          * @description How one cast member feels in the shot, from the emotion wheel.
          */
@@ -1811,6 +2074,107 @@ export interface components {
             defaults?: {
                 [key: string]: unknown;
             } | null;
+        };
+        /** CharacterCatalog */
+        CharacterCatalog: {
+            /**
+             * Presentations
+             * @description 'non-human creature' takes the creature traits, the others a person's
+             */
+            presentations: string[];
+            /** Person */
+            person: components["schemas"]["CharacterTrait"][];
+            /** Creature */
+            creature: components["schemas"]["CharacterTrait"][];
+            /**
+             * Voice Model
+             * @description The model the starters' voices are from
+             */
+            voice_model: string;
+            /** Starters */
+            starters: components["schemas"]["StarterCharacter"][];
+        };
+        /** CharacterDraftIn */
+        CharacterDraftIn: {
+            /**
+             * Asset Id
+             * @description A picture of yours (a clip gives its middle frame)
+             */
+            asset_id?: string | null;
+            /**
+             * Text
+             * @description A sentence about the character
+             */
+            text?: string | null;
+        };
+        /** CharacterDraftOut */
+        CharacterDraftOut: {
+            /**
+             * Name
+             * @description A name for the character, invented unless the sentence gave one
+             */
+            name: string;
+            /**
+             * Traits
+             * @description The presentation and each of its traits, as the designer saves them: '' for Any, several picks joined with ', '
+             */
+            traits: {
+                [key: string]: string;
+            };
+            /**
+             * Style
+             * @description A catalog style id, or '' for none
+             */
+            style: string;
+            /** Model */
+            model: string;
+            /**
+             * Mock
+             * @description LLM_MODE=mock: a canned draft, nothing was billed
+             */
+            mock: boolean;
+            /** Cost Usd */
+            cost_usd: number;
+        };
+        /** CharacterTrait */
+        CharacterTrait: {
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /**
+             * Options
+             * @description Shown for every presentation
+             */
+            options: string[];
+            /**
+             * Multi
+             * @description Several picks, saved as one string joined with ', '
+             * @default false
+             */
+            multi: boolean;
+            /**
+             * By Presentation
+             * @description A presentation's own options, shown after the shared ones (the man's with none picked)
+             * @default {}
+             */
+            by_presentation: {
+                [key: string]: string[];
+            };
+            /**
+             * Phrase
+             * @description How a pick reads in a description: {o} is the option, {a} the option after a/an. Empty: worded together with other traits in code
+             * @default
+             */
+            phrase: string;
+            /**
+             * Overrides
+             * @description The wording of single options, instead of the phrase
+             * @default {}
+             */
+            overrides: {
+                [key: string]: string;
+            };
         };
         /** CheckpointAnswer */
         CheckpointAnswer: {
@@ -1968,6 +2332,46 @@ export interface components {
             /** Threshold Usd */
             threshold_usd: number;
         };
+        /** DescribeStyleIn */
+        DescribeStyleIn: {
+            /**
+             * Asset Ids
+             * @description Pictures or clips (a clip gives its middle frame), in order
+             */
+            asset_ids: string[];
+        };
+        /** DescribeStyleOut */
+        DescribeStyleOut: {
+            /**
+             * Name
+             * @description One to three words
+             */
+            name: string;
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "photo" | "illustration" | "3d" | "painting" | "retro";
+            /**
+             * Summary
+             * @description One short line for the gallery
+             */
+            summary: string;
+            /**
+             * Look
+             * @description The look in prompt words (a style Element's description), at most 200 characters
+             */
+            look: string;
+            /** Model */
+            model: string;
+            /**
+             * Mock
+             * @description LLM_MODE=mock: a canned answer, nothing was billed
+             */
+            mock: boolean;
+            /** Cost Usd */
+            cost_usd: number;
+        };
         /**
          * DialogueLine
          * @description One spoken line: who says it (an @mention of a cast member, or a name) and the words.
@@ -2003,6 +2407,19 @@ export interface components {
              * @description The shot's picked take was lip-synced to this track (its own sound is the same speech)
              */
             lip_synced: boolean;
+        };
+        /** Difference */
+        Difference: {
+            /**
+             * Aspect
+             * @enum {string}
+             */
+            aspect: "face" | "hair" | "build" | "outfit" | "colors" | "marks" | "other";
+            /**
+             * Detail
+             * @description What the references show and what the checked picture shows instead, briefly
+             */
+            detail: string;
         };
         /** DirectorIn */
         DirectorIn: {
@@ -2055,6 +2472,11 @@ export interface components {
             pacing: components["schemas"]["LookItem"][];
             /** Emotions */
             emotions: components["schemas"]["EmotionItem"][];
+            /**
+             * Styles
+             * @description Picture styles by category (photo, illustration, 3d, painting, retro), then label
+             */
+            styles: components["schemas"]["StyleItem"][];
         };
         /** DirectorOut */
         DirectorOut: {
@@ -2097,7 +2519,7 @@ export interface components {
              * @default character
              * @enum {string}
              */
-            kind: "character" | "location" | "prop" | "style" | "voice";
+            kind: "character" | "location" | "prop" | "style" | "voice" | "cast";
             /** Name */
             name: string;
             /**
@@ -2118,6 +2540,13 @@ export interface components {
              */
             images: components["schemas"]["ElementImageIn"][];
             voice?: components["schemas"]["VoiceIn"] | null;
+            /**
+             * Members
+             * @description A cast (group)'s characters, 2-8, in order
+             */
+            members?: string[] | null;
+            /** @description A character's personality, backstory, catchphrases and how they talk */
+            profile?: components["schemas"]["ElementProfile"] | null;
         };
         /** ElementImageIn */
         ElementImageIn: {
@@ -2131,7 +2560,12 @@ export interface components {
              * @default front
              * @enum {string}
              */
-            view: "front" | "three_quarter" | "side" | "back" | "face" | "full_body" | "sheet" | "wide" | "detail" | "style";
+            view: "front" | "three_quarter" | "side" | "back" | "face" | "full_body" | "sheet" | "wide" | "detail" | "style" | "expressions" | "poses";
+            /**
+             * Look
+             * @description The character's look this picture shows (`@handle:look`); none for a main picture
+             */
+            look?: string | null;
         };
         /** ElementImageOut */
         ElementImageOut: {
@@ -2140,6 +2574,50 @@ export interface components {
             view: string;
             /** Is Primary */
             is_primary: boolean;
+            /** Look */
+            look?: string | null;
+        };
+        /** ElementImagePatch */
+        ElementImagePatch: {
+            /**
+             * Look
+             * @description Make it a picture of this look; null makes it a main picture again
+             */
+            look?: string | null;
+            /** View */
+            view?: ("front" | "three_quarter" | "side" | "back" | "face" | "full_body" | "sheet" | "wide" | "detail" | "style" | "expressions" | "poses") | null;
+            /**
+             * Primary
+             * @description True makes it the picture a mention attaches first
+             */
+            primary?: boolean | null;
+        };
+        /**
+         * ElementLook
+         * @description A character's look: an outfit, or the character in another picture style. `@handle:look` in a prompt attaches
+         *     its pictures first and reads its description after the character's.
+         */
+        ElementLook: {
+            /** Name */
+            name: string;
+            /**
+             * Description
+             * @description Read after the character's description: "wearing a red wool coat and boots", "drawn as a 2D anime character"
+             */
+            description: string;
+        };
+        /** ElementMemberOut */
+        ElementMemberOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Handle */
+            handle: string;
+            cover: components["schemas"]["AssetOut"] | null;
         };
         /** ElementOut */
         ElementOut: {
@@ -2152,7 +2630,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "character" | "location" | "prop" | "style" | "voice";
+            kind: "character" | "location" | "prop" | "style" | "voice" | "cast";
             /** Name */
             name: string;
             /** Slug */
@@ -2174,14 +2652,40 @@ export interface components {
             } | null;
             /**
              * Lora
-             * @description The trained identity: {base, trigger, low, high, steps, run_id, trained_at}; models with the lora strategy load it when the character is mentioned
+             * @description Trained identities by LoRA base: {base: {base, trigger, low, high, steps, run_id, trained_at}}; a model with the lora strategy loads its base's when the character is mentioned
              */
             lora?: {
-                [key: string]: unknown;
+                [key: string]: {
+                    [key: string]: unknown;
+                };
             } | null;
             cover: components["schemas"]["AssetOut"] | null;
             /** Images */
             images: components["schemas"]["ElementImageOut"][];
+            /**
+             * Looks
+             * @description A character's looks by handle (`@handle:look`)
+             * @default {}
+             */
+            looks: {
+                [key: string]: components["schemas"]["ElementLook"];
+            };
+            /**
+             * Members
+             * @description A cast (group)'s characters in order; none for other kinds
+             * @default []
+             */
+            members: components["schemas"]["ElementMemberOut"][];
+            /**
+             * @description A character's personality, backstory, catchphrases and how they talk
+             * @default {
+             *       "personality": "",
+             *       "backstory": "",
+             *       "catchphrases": [],
+             *       "speech": ""
+             *     }
+             */
+            profile: components["schemas"]["ElementProfile"];
             /**
              * Created At
              * Format: date-time
@@ -2191,12 +2695,15 @@ export interface components {
         /** ElementPatch */
         ElementPatch: {
             /** Kind */
-            kind?: ("character" | "location" | "prop" | "style" | "voice") | null;
+            kind?: ("character" | "location" | "prop" | "style" | "voice" | "cast") | null;
             /** Name */
             name?: string | null;
             /** Description */
             description?: string | null;
-            /** Attributes */
+            /**
+             * Attributes
+             * @description Merged into the saved attributes by key (a key set to null is removed), so others are kept
+             */
             attributes?: {
                 [key: string]: unknown;
             } | null;
@@ -2211,10 +2718,46 @@ export interface components {
             clear_voice: boolean;
             /**
              * Clear Lora
-             * @description Forget the trained identity (the LoRA files stay in the library)
-             * @default false
+             * @description Forget the trained identity for this LoRA base (the LoRA files stay in the library)
              */
-            clear_lora: boolean;
+            clear_lora?: string | null;
+            /**
+             * Members
+             * @description A cast (group)'s characters, all of them, in order
+             */
+            members?: string[] | null;
+            /** @description A character's profile: the fields sent replace the saved ones, the others are kept */
+            profile?: components["schemas"]["ElementProfile"] | null;
+        };
+        /**
+         * ElementProfile
+         * @description Who a character is beyond their look, for the lines writers give them.
+         */
+        ElementProfile: {
+            /**
+             * Personality
+             * @description Their temperament and how it shows
+             * @default
+             */
+            personality: string;
+            /**
+             * Backstory
+             * @description Where they come from and what they want
+             * @default
+             */
+            backstory: string;
+            /**
+             * Catchphrases
+             * @description Lines they'd say, used now and then
+             * @default []
+             */
+            catchphrases: string[];
+            /**
+             * Speech
+             * @description How they talk: pace, words, quirks
+             * @default
+             */
+            speech: string;
         };
         /**
          * EmotionItem
@@ -2456,6 +2999,11 @@ export interface components {
              * @description Echo the estimate to confirm an expensive run
              */
             confirm_cost_usd?: number | null;
+            /**
+             * Max Cost Usd
+             * @description The most this take may cost on any route it ends up on
+             */
+            max_cost_usd?: number | null;
             /** Group Id */
             group_id?: string | null;
             /** Parent Generation Id */
@@ -2707,6 +3255,43 @@ export interface components {
              * @enum {string}
              */
             intensity: "dim" | "normal" | "bright";
+        };
+        /** LikenessIn */
+        LikenessIn: {
+            /**
+             * Asset Id
+             * Format: uuid
+             * @description A picture or a clip of yours (a clip is checked at its middle frame)
+             */
+            asset_id: string;
+        };
+        /** LikenessOut */
+        LikenessOut: {
+            /**
+             * Verdict
+             * @description match: the same character, nothing a viewer would notice; close: clearly them with small differences; different: a viewer would take them for someone else, or they aren't in the picture
+             * @enum {string}
+             */
+            verdict: "match" | "close" | "different";
+            /**
+             * Differences
+             * @description Each difference that matters, the biggest first; none for a match
+             */
+            differences: components["schemas"]["Difference"][];
+            /**
+             * Summary
+             * @description One short sentence for the user
+             */
+            summary: string;
+            /** Model */
+            model: string;
+            /**
+             * Mock
+             * @description LLM_MODE=mock: a canned answer, nothing was billed
+             */
+            mock: boolean;
+            /** Cost Usd */
+            cost_usd: number;
         };
         /** LineageEdge */
         LineageEdge: {
@@ -2992,6 +3577,11 @@ export interface components {
              * @default false
              */
             local_ready: boolean;
+            /**
+             * Lora Base
+             * @description The trained identities it's about: the LoRA base it loads for a mentioned character, or a trainer's, the one it trains for
+             */
+            lora_base?: string | null;
         };
         /** MoveChoice */
         MoveChoice: {
@@ -3308,6 +3898,19 @@ export interface components {
             /** Media */
             media: components["schemas"]["MediaInput"][];
             direction?: components["schemas"]["ShotDirection"] | null;
+        };
+        /** ProfileDraftOut */
+        ProfileDraftOut: {
+            profile: components["schemas"]["ElementProfile"];
+            /** Model */
+            model: string;
+            /**
+             * Mock
+             * @description LLM_MODE=mock: a canned draft, nothing was billed
+             */
+            mock: boolean;
+            /** Cost Usd */
+            cost_usd: number;
         };
         /** ProjectIn */
         ProjectIn: {
@@ -4043,6 +4646,11 @@ export interface components {
             /** Pacing */
             pacing?: string | null;
             /**
+             * Style
+             * @description A picture style from the style catalog (registry/styles/), or @handle for one of your saved styles
+             */
+            style?: string | null;
+            /**
              * Emotion
              * @description How the subject feels
              */
@@ -4262,6 +4870,35 @@ export interface components {
                 [key: string]: number;
             };
         };
+        /** StarterCharacter */
+        StarterCharacter: {
+            /**
+             * Id
+             * @description Its portrait is apps/web/public/starters/characters/<id>.webp
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Summary */
+            summary: string;
+            /**
+             * Traits
+             * @description Designer picks as saved in attributes.traits, presentation included
+             */
+            traits: {
+                [key: string]: string;
+            };
+            /**
+             * Style
+             * @description A catalog style id
+             */
+            style: string;
+            /**
+             * Voice Id
+             * @description A voice_id option of the catalog's voice_model
+             */
+            voice_id: string;
+        };
         /** StepOut */
         StepOut: {
             /** Key */
@@ -4329,6 +4966,45 @@ export interface components {
             label: string;
             /** Fields */
             fields: components["schemas"]["FieldChange"][];
+        };
+        /**
+         * StyleItem
+         * @description A picture style, shared by Create image, the character designer and Faceless Studio.
+         */
+        StyleItem: {
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** Prompt */
+            prompt: string;
+            /**
+             * Dialects
+             * @default {}
+             */
+            dialects: {
+                [key: string]: string;
+            };
+            /**
+             * Swatch
+             * @default []
+             */
+            swatch: string[];
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "photo" | "illustration" | "3d" | "painting" | "retro";
+            /** Summary */
+            summary: string;
+            /**
+             * Photographic
+             * @description A photograph or a photographed object: lens and camera apply
+             * @default false
+             */
+            photographic: boolean;
+            /** @description Faceless Studio offers the styles that have one */
+            caption?: components["schemas"]["CaptionLook"] | null;
         };
         /** StyleOut */
         StyleOut: {
@@ -4783,7 +5459,7 @@ export interface operations {
     list_elements_elements_get: {
         parameters: {
             query?: {
-                kind?: ("character" | "location" | "prop" | "style" | "voice") | null;
+                kind?: ("character" | "location" | "prop" | "style" | "voice" | "cast") | null;
                 q?: string | null;
             };
             header?: never;
@@ -5047,6 +5723,362 @@ export interface operations {
             };
         };
     };
+    patch_image_elements__element_id__images__asset_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                element_id: string;
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ElementImagePatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ElementOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_look_elements__element_id__looks__look__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                element_id: string;
+                look: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ElementLook"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ElementOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_look_elements__element_id__looks__look__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                element_id: string;
+                look: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ElementOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_element_elements__element_id__export_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                element_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The element as a zip */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": unknown;
+                };
+            };
+            /** @description A cast or a voice, or files too large to export */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    import_element_elements_import_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_import_element_elements_import_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ElementOut"];
+                };
+            };
+            /** @description The zip is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description A file in it isn't a picture or LoRA weights */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not a character zip, or one the studio can't take */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    draft_element_profile_elements__element_id__profile_draft_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                element_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfileDraftOut"];
+                };
+            };
+            /** @description Spending limit */
+            402: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Claude failed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No Anthropic key */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    check_element_likeness_elements__element_id__check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                element_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LikenessIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LikenessOut"];
+                };
+            };
+            /** @description Spending limit */
+            402: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not a character, no pictures, or an asset that can't go */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Claude failed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No Anthropic key */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    catalog_characters_catalog_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CharacterCatalog"];
+                };
+            };
+        };
+    };
+    draft_characters_draft_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CharacterDraftIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CharacterDraftOut"];
+                };
+            };
+            /** @description Spending limit */
+            402: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description A picture that can't go */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Claude failed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No Anthropic key */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     list_presets_presets_get: {
         parameters: {
             query?: never;
@@ -5227,6 +6259,58 @@ export interface operations {
             };
         };
     };
+    post_describe_style_llm_describe_style_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DescribeStyleIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DescribeStyleOut"];
+                };
+            };
+            /** @description Spending limit */
+            402: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description A picture that can't go */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Claude failed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No Anthropic key */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     list_recipes_pipelines_recipes_get: {
         parameters: {
             query?: never;
@@ -5291,6 +6375,9 @@ export interface operations {
                 project_id?: string | null;
                 /** @description Only runs in this status, e.g. running */
                 status?: components["schemas"]["RunStatus"] | null;
+                /** @description The next page: runs made before the last one shown (its created_at, with before_id its id) */
+                before?: string | null;
+                before_id?: string | null;
             };
             header?: never;
             path?: never;
@@ -6353,7 +7440,8 @@ export interface operations {
     list_generations_generations_get: {
         parameters: {
             query?: {
-                status?: "active" | "all" | "succeeded" | "failed";
+                /** @description to_check: takes whose outcome is unknown or whose money is held (stopped while their send may have gone through), which only a person can settle */
+                status?: "active" | "all" | "succeeded" | "failed" | "to_check";
                 output_type?: ("video" | "image" | "audio") | null;
                 /** @description Comma-separated op tags (e.g. instruction_edit,upscale): only takes whose model mode does one of these */
                 ops?: string | null;
@@ -6493,6 +7581,37 @@ export interface operations {
         };
     };
     cancel_generations__generation_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                generation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GenerationOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    check_again_generations__generation_id__check_again_post: {
         parameters: {
             query?: never;
             header?: never;

@@ -27,7 +27,7 @@ sys.path.insert(0, str(ROOT / "apps" / "server" / "src"))
 from studio.config import get_settings  # noqa: E402
 from studio.registry.loader import MOCK_PROVIDER, load_registry  # noqa: E402
 
-TERMINAL = {"succeeded", "failed", "canceled"}
+TERMINAL = {"succeeded", "failed", "canceled", "unknown"}  # unknown waits for a person: no use polling it
 RETRY_WAITS = (5, 15, 30, 60)  # a restarting API (a code change under --reload) can be away for a minute
 
 
@@ -150,7 +150,8 @@ def main() -> int:
     for route_id, body, usd in runs:
         started = time.monotonic()
         key = f"smoke-{route_id}-{datetime.now(UTC):%Y%m%d%H%M}"  # fixed before any retry
-        r = call(api, "POST", "/generations", json={**body, "confirm_cost_usd": usd}, headers={"Idempotency-Key": key})
+        r = call(api, "POST", "/generations", json={**body, "confirm_cost_usd": usd, "max_cost_usd": usd},
+                 headers={"Idempotency-Key": key})
         if r.status_code != 201:
             report.append({"route": route_id, "status": "rejected", "detail": r.json()})
             save()

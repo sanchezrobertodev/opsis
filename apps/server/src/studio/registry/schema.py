@@ -71,7 +71,7 @@ class EnumParam(_ParamBase):
     options: list[str | int] = []
     default: str | int | None = None
     labels: dict[str, str] = {}  # option -> what the user sees, for options that are ids (voices)
-    # options come from this director list (registry/director/looks.yaml), filled in when the registry loads
+    # options come from this director list (registry/director/, registry/styles/), filled in when the registry loads
     director: str | None = None
     # also takes values that aren't listed (ids made per account, like cloned voices); the options are suggestions
     open: bool = False
@@ -333,7 +333,8 @@ class Route(_Strict):
     media_fps: dict[str, float] = {}
     # local engines: the GPU memory (GB) it needs; a smaller card leaves the route out instead of running out of memory
     min_vram_gb: float | None = None
-    constraints: dict[str, dict[str, Any]] = {}  # param -> {options|min|max}; media.<role> -> {max|max_seconds}
+    # param -> {options|min|max}; media.<role> -> {max|max_seconds}; prompt -> {max_chars}
+    constraints: dict[str, dict[str, Any]] = {}
     unsupported_params: list[str] = []
     pricing: Pricing
     sunset: date | None = None  # provider retires this route on this date; routing skips it from then on
@@ -418,6 +419,15 @@ class ModelSpec(_Strict):
 
     def route(self, route_id: str) -> Route | None:
         return next((r for r in self.routes if r.id == route_id), None)
+
+    def lora_base(self) -> str | None:
+        """Which trained identities this model is about: the LoRA base it loads when a trained character is mentioned
+        (`elements.lora_base`), or for a trainer, the base its LoRA is for (its route's `output.meta.base`)."""
+        if base := (self.elements or {}).get("lora_base"):
+            return str(base)
+        if self.output_type != "lora":
+            return None
+        return next((str(r.output.meta["base"]) for r in self.routes if r.output.meta.get("base")), None)
 
 
 class ProviderSpec(_Strict):

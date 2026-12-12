@@ -85,6 +85,17 @@ async def test_sequence_chains_last_frames_and_joins_the_cut(client, in_memory_q
     assert listed[0]["id"] == run["id"] and listed[0]["steps_done"] == listed[0]["steps_total"] == 6
 
 
+async def test_runs_list_pages_back_without_gaps_or_repeats(client):
+    made = [(await start(client, "sequence", model_id="veo-3.1", shots=[{"prompt": f"shot {i}", "duration": 4}]))["id"]
+            for i in range(5)]
+    seen, page = [], (await client.get("/pipelines", params={"limit": 2})).json()
+    while page and len(seen) < len(made):  # the test database keeps other tests' runs, all older than these
+        seen += [r["id"] for r in page]
+        last = page[-1]
+        page = (await client.get("/pipelines", params={"limit": 2, "before": last["created_at"],
+                                                         "before_id": last["id"]})).json()
+    assert seen[:len(made)] == made[::-1] and len(set(seen)) == len(seen)
+
 async def test_compare_waits_for_a_pick_and_survives_a_failed_take(client, in_memory_queue):
     run = await start(client, "compare", prompt="a paper boat in the rain", entries=[
         {"model_id": "kling-3.0"}, {"model_id": "seedance-2.5"}, {"model_id": "veo-3.1", "params": {"duration": 4}},
@@ -388,6 +399,26 @@ async def test_a_deploy_never_redoes_finished_takes_but_an_edit_does(client, in_
     await drain(in_memory_queue)
     assert await takes() == before + 3
 
+    # an optional take that failed (the run went on without it) is kept failed through a deploy, not bought again
+    from studio.db.models import PipelineStep, StepKind, StepStatus
+
+    async with session_scope() as s:
+        st = (await s.execute(select(PipelineStep).where(PipelineStep.run_id == uuid.UUID(run["id"]),
+                                                         PipelineStep.kind == StepKind.generate))).scalars().first()
+        st.status, st.error, st.input = StepStatus.failed, "refused", {**st.input, "_optional": True}
+
+    def deployed_a_third_time(self, inp, settled, reg):
+        specs = deployed_again(self, inp, settled, reg)
+        for sp in specs:
+            if sp.kind.value == "generate":
+                sp.input["params"] = {**sp.input["params"], "third_default": 3}
+        return specs
+
+    monkeypatch.setattr(type(recipe), "plan", deployed_a_third_time)
+    await defer_advance(uuid.UUID(run["id"]))
+    await drain(in_memory_queue)
+    assert await takes() == before + 3
+
 
 async def test_runs_that_used_to_hang_now_end_or_carry_on(client, in_memory_queue, monkeypatch):
     """Ways a run sat at "running" forever: a take blocked by the budget cap, a local step whose job was lost in a
@@ -535,3 +566,46 @@ async def test_advancing_never_waits_behind_a_running_step(client, in_memory_que
         async with session_scope() as s:  # and the run isn't held: an API call can lock it right away
             await asyncio.wait_for(s.get(PipelineRun, run_id, with_for_update=True), timeout=5)
         await busy.rollback()
+
+
+async def test_cancel_and_the_reaper_never_wait_on_a_busy_step(client, in_memory_queue, monkeypatch):
+    """Cancel doesn't wait for a step being run (its op holds the row for minutes), and the reaper wakes a waiting run
+    whose checkpoint was answered but whose wake-up was lost, never one still asking."""
+    from datetime import UTC, datetime, timedelta
+
+    from studio.config import get_settings
+    from studio.db.models import PipelineRun, PipelineStep, RunStatus, StepKind, StepStatus
+    from studio.worker.tasks import maintenance
+
+    user = get_settings().owner_user_id
+    shots = {"model_id": "kling-3.0", "shots": [{"prompt": "a"}]}
+
+    async def a_run(status, *steps):
+        async with session_scope() as s:
+            run = PipelineRun(user_id=user, recipe="sequence", title="t", status=status, input=shots)
+            s.add(run)
+            await s.flush()
+            for i, (kind, st) in enumerate(steps):
+                s.add(PipelineStep(run_id=run.id, key=f"s{i}", kind=kind, input={}, sort=i, input_hash="x", status=st))
+            await s.commit()
+            return run.id
+
+    busy = await a_run(RunStatus.running, (StepKind.local, StepStatus.running), (StepKind.local, StepStatus.pending))
+    async with session_scope() as op:  # the step task holds its step's row while ffmpeg runs
+        step = (await op.execute(select(PipelineStep).where(PipelineStep.run_id == busy, PipelineStep.key == "s0")
+                                 .with_for_update())).scalar_one()
+        r = await asyncio.wait_for(client.post(f"/pipelines/{busy}/cancel"), 10)
+        assert r.json()["status"] == "canceled"
+        assert step.status == StepStatus.running  # it finishes on its own
+    assert [st["status"] for st in (await get(client, str(busy)))["steps"]] == ["running", "canceled"]
+
+    answered = await a_run(RunStatus.waiting, (StepKind.checkpoint, StepStatus.succeeded))
+    asking = await a_run(RunStatus.waiting, (StepKind.checkpoint, StepStatus.waiting))
+    woken: list = []
+
+    async def advance(run_id):
+        woken.append(run_id)
+
+    monkeypatch.setattr(maintenance, "defer_advance", advance)
+    await maintenance.reap(datetime.now(UTC) + timedelta(minutes=5))
+    assert answered in woken and asking not in woken

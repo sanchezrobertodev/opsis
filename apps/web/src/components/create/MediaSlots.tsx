@@ -7,7 +7,7 @@ import { ApiError, type MediaSlot, mediaUrl } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import type { SlotAsset } from "@/lib/draft";
 import { uploadFile, useAsset, useAssets, usePatchAsset } from "@/lib/queries";
-import { Button, Dialog, Segmented } from "@/components/ui/controls";
+import { Button, Dialog, LoadMore, Segmented } from "@/components/ui/controls";
 import { OpensFullSize } from "@/components/ui/PictureViewer";
 
 const ACCEPT: Record<string, string> = { image: "image/*", video: "video/*", audio: "audio/*" };
@@ -64,11 +64,13 @@ function Chosen({ asset: a, label, onRemove }: { asset: SlotAsset; label: string
 
 /**
  * Ctrl+V anywhere on the page fills a slot: the one holding focus if it takes the file, else the first visible
- * open slot that does. Every slot listens; only that one takes it.
+ * open slot that does. Every slot listens; only that one takes it. While a dialog is open only its own slots count,
+ * as the page behind it is out of reach (a dialog opened from another sits inside or after it in the page).
  */
 function pasteTarget(kind: string): Element | null {
   const takes = (el: Element) => (el.getAttribute("data-paste-kinds") ?? "").split(" ").includes(kind);
-  const open = [...document.querySelectorAll("[data-paste-kinds]")].filter(
+  const within = [...document.querySelectorAll("dialog[open]")].at(-1) ?? document;
+  const open = [...within.querySelectorAll("[data-paste-kinds]")].filter(
     (el) => takes(el) && (el as HTMLElement).offsetParent !== null,
   );
   return open.find((el) => el.contains(document.activeElement)) ?? open[0] ?? null;
@@ -252,7 +254,8 @@ function LibraryPicker({
   const tagged = useAssets({ kind, tag: library?.tag });
   const all = useAssets({ kind });
   const showTagged = Boolean(library) && scope === "tagged" && (tagged.data?.items.length ?? 0) > 0;
-  const { data, isLoading } = showTagged ? tagged : all;
+  const shown = showTagged ? tagged : all;
+  const { data, isLoading } = shown;
   const items = (data?.items ?? []).filter((a) => kinds.includes(a.kind));
   return (
     <Dialog
@@ -304,6 +307,7 @@ function LibraryPicker({
           ))}
         </ul>
       )}
+      <LoadMore query={shown} />
     </Dialog>
   );
 }

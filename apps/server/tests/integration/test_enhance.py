@@ -85,7 +85,10 @@ def test_request_carries_dialect_direction_and_mention_rules():
 def test_token_pricing():
     assert cost("claude-sonnet-5-5", input_tokens=1_000_000, output_tokens=0) == Decimal("2")
     assert cost("claude-opus-5-5", input_tokens=0, output_tokens=1_000_000) == Decimal("20")
-    assert cost("claude-sonnet-5-5", input_tokens=0, output_tokens=0, cache_read=1_000_000) == Decimal("0.2")
+    assert cost("claude-sonnet-5-5", input_tokens=0, output_tokens=0, cache_read=1_000_000) == Decimal("0.1")
+    assert cost("claude-fable-5-2", input_tokens=1_000_000, output_tokens=1_000_000) == Decimal("48")
+    # an id the table doesn't list (one named in .env) is booked at the dearest rates, never too low
+    assert cost("claude-fable-9", input_tokens=1_000_000, output_tokens=1_000_000) == Decimal("60")
     assert cost("claude-haiku-5-5", input_tokens=100_000, output_tokens=1_000_000) == Decimal("0.51")
     assert cost("claude-haiku-5-5", input_tokens=200_000, output_tokens=0) == Decimal("0.1")  # the long-prompt card
 
@@ -163,6 +166,24 @@ async def test_live_call_is_structured_charged_and_cached(client, live):
     assert history[0]["kind"] == "claude" and history[0]["label"] == "Claude: enhance"
 
 
+async def test_a_fallback_books_the_declined_attempt_too(client, live):
+    """After a refusal fallback, top-level usage is only the attempt that answered; each attempt in `iterations` is
+    booked on the model that ran it."""
+    response = fake_response(model="claude-opus-4-8")
+    response.usage.iterations = [
+        SimpleNamespace(type="message", model=None, input_tokens=900, output_tokens=40, cache_read_input_tokens=0,
+                        cache_creation_input_tokens=0),
+        SimpleNamespace(type="fallback_message", model="claude-opus-4-8", input_tokens=900, output_tokens=300,
+                        cache_read_input_tokens=0, cache_creation_input_tokens=0)]
+    live(response)
+    r = await client.post("/llm/enhance", json={"model_id": "seedance-2.5", "mode": "t2v", "prompt": "a kite falls"})
+    assert r.status_code == 200, r.text
+    row = max(await ledger(), key=lambda e: e.created_at)
+    assert row.amount_usd == (cost("claude-sonnet-5-5", input_tokens=900, output_tokens=40)
+                              + cost("claude-opus-4-8", input_tokens=900, output_tokens=300))
+    assert row.estimated  # served by another model than the one asked for
+
+
 async def test_dropped_mentions_are_flagged(client, live):
     live(fake_response(text="A fox runs through tall grass"))
     r = await client.post("/llm/enhance", json={"model_id": "veo-3.1", "mode": "t2v", "prompt": "@juno runs"})
@@ -194,6 +215,30 @@ async def test_spending_switch_blocks_live_calls(client, live):
         assert r.status_code == 402 and messages.calls == []
     finally:
         await client.patch("/budget", json={"live_enabled": True})
+
+
+async def test_a_runs_claude_step_keeps_to_the_runs_cap(client, live):
+    """A Claude call made for a run counts toward the run's cap like its takes: one that wouldn't fit isn't sent."""
+    from studio.db.models import PipelineRun, RunStatus
+    from studio.db.session import session_scope
+
+    messages = live(fake_response())
+    user = get_settings().owner_user_id
+    async with session_scope() as s:
+        run = PipelineRun(user_id=user, recipe="faceless", title="tight", status=RunStatus.running, input={},
+                          cap_usd=Decimal("0.0001"))
+        s.add(run)
+    token = llm_client.CURRENT_RUN.set(run.id)
+    try:
+        async with session_scope() as s:
+            with pytest.raises(llm_client.BudgetBlocked, match=r"the run's \$0\.00 cap would be exceeded"):
+                await llm_client.structured(s, user, purpose="enhance", model="claude-sonnet-5-5", system="s",
+                                            prompt="p", output=EnhancedPrompt, mock=lambda: None)
+    finally:
+        llm_client.CURRENT_RUN.reset(token)
+        async with session_scope() as s:  # the test database is shared: no run left for the reaper to wake
+            await s.delete(await s.get(PipelineRun, run.id))
+    assert messages.calls == []
 
 
 async def test_missing_key_explains_itself(client, monkeypatch):

@@ -12,8 +12,9 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from studio.budget.guard import BudgetBlocked
+from studio.characters.profile import profile_block
 from studio.db.models import Asset, Element, ElementAsset, ElementKind, Generation, PipelineRun, PipelineStep
-from studio.director.elements import mentions
+from studio.director.elements import UNATTACHED_VIEWS, worn
 from studio.domain.enums import AssetStatus
 from studio.faceless.catalog import get_catalog
 from studio.faceless.writer import (
@@ -54,12 +55,13 @@ async def faceless_script(session: AsyncSession, run: PipelineRun, step: Pipelin
     if theme is None:
         raise StepFailed(f"unknown theme {inp['theme']!r}")
     # a starring character is checked before the paid script, so a bad handle fails early
-    star = (await _star(session, run, inp["character"])).name if inp.get("character") else ""
+    element = await _star(session, run, inp["character"]) if inp.get("character") else None
     wpm = await voice_pace(session, run.user_id, inp.get("voice_model", ""), inp.get("voice_id", ""))
     fmt = inp.get("format", "motion")
     res = await write_script(session, run.user_id, topic=inp["topic"], theme=theme, minutes=inp["minutes"],
-                             language=inp.get("language", "English"), notes=inp.get("notes", ""), star=star,
-                             fmt=fmt, wpm=wpm)
+                             language=inp.get("language", "English"), notes=inp.get("notes", ""),
+                             star=element.name if element else "", fmt=fmt, wpm=wpm,
+                             star_profile=profile_block(element.profile) if element else "")
     return {"title": res.output.title, "script": res.output.narration, "model": res.model,
             "cost_usd": float(res.cost_usd), "pace": pace(wpm, fmt)}
 
@@ -123,7 +125,8 @@ async def find_star(session: AsyncSession, user_id: uuid.UUID, slug: str) -> tup
     pictures = (await session.execute(select(func.count()).select_from(ElementAsset).join(
         Asset, Asset.id == ElementAsset.asset_id).where(
         ElementAsset.element_id == element.id, Asset.kind == "image", Asset.status == AssetStatus.ready,
-        Asset.deleted_at.is_(None)))).scalar_one()  # only ready pictures attach to a mention
+        Asset.deleted_at.is_(None), ElementAsset.look.is_(None), ElementAsset.view.not_in(UNATTACHED_VIEWS),
+    ))).scalar_one()  # only what a plain mention attaches: ready main pictures (no look's, no grid sheet)
     if not pictures:
         return None, f"@{slug} has no pictures yet; add one on the Characters page so their face carries through"
     return element, None
@@ -139,11 +142,12 @@ async def _star(session: AsyncSession, run: PipelineRun, slug: str) -> Element:
 
 async def vlog_script(session: AsyncSession, run: PipelineRun, step: PipelineStep) -> dict[str, Any]:
     inp = step.input
-    name = inp.get("name", "")
+    name, profile = inp.get("name", ""), ""
     if inp.get("character"):
-        name = name or (await _star(session, run, inp["character"])).name
+        star = await _star(session, run, inp["character"])
+        name, profile = name or star.name, profile_block(star.profile)
     res = await write_vlog(session, run.user_id, idea=inp["idea"], shots=inp["shots"], name=name,
-                           language=inp.get("language", "English"), notes=inp.get("notes", ""))
+                           language=inp.get("language", "English"), notes=inp.get("notes", ""), profile=profile)
     return {"title": res.output.title, "shots": [s.model_dump() for s in res.output.shots], "model": res.model,
             "cost_usd": float(res.cost_usd)}
 
@@ -177,9 +181,9 @@ studio are false positives: ordinary film scenes whose wording reads as more gra
 
 Reword each prompt so it shows the same scene, action, framing and mood with gentler wording: describe peril, injury,
 weapons or conflict without graphic detail, drop real people's and brands' names, and avoid wording that could read
-as sexual, as involving minors, or as drug or medical detail. Keep every @handle exactly as written, keep the
-language, stay within each prompt's character limit, and don't add anything the scene didn't have. Return as many
-prompts as you were given, in order.
+as sexual, as involving minors, or as drug or medical detail. Keep every @handle exactly as written, with the look
+after its colon when it has one (@maya:winter), keep the language, stay within each prompt's character limit, and
+don't add anything the scene didn't have. Return as many prompts as you were given, in order.
 
 If a prompt asks for something that shouldn't be made at all, return it unchanged and say so."""
 
@@ -207,7 +211,7 @@ async def reword(session: AsyncSession, run: PipelineRun, prompts: list[str], re
     if all(n == old.strip() for n, old in zip(new, prompts, strict=True)):
         raise StepFailed(f"Claude kept the prompt as it was: {out.changed}")
     for n, old in zip(new, prompts, strict=True):
-        if missing := [m for m in mentions(old) if m not in mentions(n)]:
+        if missing := [m for m in worn(old) if m not in worn(n)]:  # a look dropped is a mention dropped
             raise StepFailed(f"the reworded prompt dropped {', '.join('@' + m for m in missing)}")
     return Reworded(prompts=new, changed=out.changed)
 

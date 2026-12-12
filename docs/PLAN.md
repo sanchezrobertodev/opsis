@@ -74,7 +74,7 @@ models and RunPod, Higgsfield's live model catalog).
 
 ## Architecture
 ```
-Browser (Next.js :3000) ──REST──► FastAPI (:8000) ──procrastinate (Postgres queue)──► Worker (Python)
+Browser (Next.js :3000) ──REST──► FastAPI (:8400) ──procrastinate (Postgres queue)──► Worker (Python)
         ▲  SSE (pg LISTEN/NOTIFY)        │  serves /media/* (Range)                   ├─ provider adapters
         └────────────────────────────────┘                                            ├─ pipeline engine
    Postgres (Docker) = data + queue + events      Local disk media store              ├─ media ops (ffmpeg NVENC)
@@ -85,12 +85,12 @@ Browser (Next.js :3000) ──REST──► FastAPI (:8000) ──procrastinate 
   - A *Recipe run* is a DAG of generation, LLM, ffmpeg and human-checkpoint steps.
   - Every studio is a UI over these two.
 - **Web:**
-  - Framework and UI: Next.js App Router, React 19, strict TypeScript, Tailwind v4, shadcn/ui.
-  - State and data: TanStack Query (server state), Zustand (+ zundo undo), react-hook-form with zod schemas
-    generated from the registry, and a typed client via `openapi-typescript` + `openapi-fetch`.
-  - Studio components: TipTap (`@mentions`, `#presets`), media-chrome (player), @xyflow/react (lineage and
-    pipeline graphs), dnd-kit (storyboard), react-konva (mask and trajectory editors), React Three Fiber + drei
-    (3D Jutsu), Spark (Gaussian splats), @xzdarcy/react-timeline-editor + @remotion/player (timeline preview).
+  - Framework and UI: Next.js App Router, React 19, strict TypeScript, Tailwind v4. Controls are hand-built on
+    native elements (`components/ui/controls.tsx`), not a component library.
+  - State and data: TanStack Query (server state), Zustand (+ zundo undo), forms generated from the registry, and
+    a typed client via `openapi-typescript` + `openapi-fetch` (`packages/api-client`).
+  - Studio components: dnd-kit (storyboard), React Three Fiber + drei (3D Jutsu), Spark (Gaussian splats),
+    Remotion player and transitions (the Cut preview). Mentions, players and the mask and path editors are our own.
 - **Server:**
   - One Python package, `studio`, with `api` and `worker` entrypoints, on Python 3.12 + uv.
   - Libraries: FastAPI, Pydantic v2, SQLAlchemy 2 (asyncpg), Alembic, **procrastinate** (Postgres-based queue, so
@@ -110,19 +110,21 @@ Browser (Next.js :3000) ──REST──► FastAPI (:8000) ──procrastinate 
 ### Repo layout (pnpm workspace + uv)
 ```
 apps/web/                         Next.js (routes: /create/{video,image}, /edit, /motion, /motion-transfer, /swap,
-                                  /characters, /worlds, /faceless, /cinema, /jutsu3d, /lipsync, /presets, /library,
-                                  /runs, /settings)
-apps/server/src/studio/           api/ (routers, sse), worker/ (tasks), db/ (models), domain/ (fsm, assets),
-                                  registry/ (schema, loader, pricing, mapping, routing), providers/ (base,
-                                  declarative, fal, google_genai, runway, elevenlabs, replicate, runpod,
-                                  comfy_local, local_tools, higgsfield, mock), director/ (shot_spec, compiler,
-                                  dialects/), llm/, pipelines/ (engine, recipes/), media/ (ffmpeg, probe,
-                                  assemble, captions), storage/ (local, stager), budget/
+                                  /sequence, /characters, /worlds, /faceless, /cinema, /jutsu3d, /lipsync,
+                                  /templates, /library, /runs, /settings)
+apps/server/src/studio/           api/ (routers, mcp_tools), worker/ (tasks), db/ (models), domain/ (fsm, generations),
+                                  registry/ (schema, loader, pricing, mapping, routing, lint, drift), providers/
+                                  (base, fal, google_genai, runway, elevenlabs, replicate, pika, topview, worldlabs,
+                                  runpod, runpod_comfy, comfy_local, local_tools, codex, mock), director/, llm/,
+                                  pipelines/ (engine, recipes/), media/, storage/, budget/, cinema/, faceless/,
+                                  jutsu3d/, characters/, ops/ (backups), keys.py
 packages/api-client/              generated TS types + typed hooks
-registry/{models,providers,director,presets}/*.yaml   single source of truth (Pydantic-validated, JSON Schema)
+registry/{models,providers,director,presets,templates,styles,characters,faceless}/   the catalog (Pydantic-validated)
 workflows/comfy/*.json + *.map.yaml                   ComfyUI API workflows + node-injection maps
-infra/docker-compose.yml          postgres:18   ·   infra/runpod/wan-core/ (Dockerfile, handler.py, models.yaml)
-scripts/                          smoke_live.py, fetch_provider_schemas.py, backup_db.py, restore_db.py
+compose.yaml                      everything in containers (db, migrate, API, worker, web)
+infra/docker-compose.yml          postgres:18 for dev · infra/server/ (the self-hosted deployment) · infra/runpod/wan-core/
+scripts/                          smoke_live.py, fetch_provider_schemas.py, lint_registry.py, backup_db.py, restore_db.py,
+                                  setup_local.py, import_comfy_workflow.py
 docs/research/                    research reports from this planning session
 CLAUDE.md                         conventions + "how to add a model" checklist
 ```
@@ -143,10 +145,11 @@ CLAUDE.md                         conventions + "how to add a model" checklist
    - A route is the same weights through a different vendor. Quality tiers are separate params or models, so
      failover never changes quality.
    - API endpoints: `GET /registry` (ETag = hash), `GET /registry/models/{id}` and `POST /registry/estimate`.
-   - The web renders the model picker and parameter forms dynamically. Registry files hot-reload in dev.
-2. **Provider adapters** share one interface: `prepare_inputs, build_payload, submit, poll, cancel, open_output,
-   estimate_cost, actual_cost, classify`.
-   - `DeclarativeAdapter` builds payloads from the YAML; concrete adapters only override transport.
+   - The web renders the model picker and parameter forms dynamically. Every process notices edited registry YAML.
+2. **Provider adapters** share one interface (`providers/base.py:ProviderAdapter`): `stage_inputs, submit, poll,
+   cancel, download, reachable, unavailable, classify`.
+   - Payloads are built from the YAML (`registry/mapping.py:build_payload`, plus transforms); adapters only do
+     transport. A charge the provider reports comes back as `usage.cost_usd`.
    - Every model automatically gets a **`@mock` route** at $0. It generates ffmpeg test-pattern media at the exact
      requested duration, aspect and fps, simulates queue/progress, and injects failures via prompt tags.
    - `PROVIDER_MODE=mock|mixed|live` controls which routes are eligible; `mixed` uses `LIVE_ROUTE_ALLOWLIST`.
@@ -192,26 +195,30 @@ CLAUDE.md                         conventions + "how to add a model" checklist
    - Checkpoints: approve, edit, pick_one, pick_many, mask, budget.
    - Pipelines never write project documents directly. They produce *takes*, which the user or an explicit step
      selects.
-   - Recipes: faceless, cinema.plan / takes / export, object_swap, motion_transfer, jutsu3d, world,
-     character_sheet, lora_train, talking_shot.
+   - Recipes (`pipelines/recipes/`): sequence, compare, keyframe, faceless, vlog, music_video, talking_shot,
+     object_swap, face_swap, revoice, dub, jutsu3d, lora_train, the character ones (character_sheet, character_look,
+     character_photos, character_figure) and the Cinema ones (cinema_frames, cinema_takes, cinema_scene,
+     cinema_extend, cinema_edit, cinema_cast, cinema_export).
 7. **Claude usage.**
-   - `claude-sonnet-5-5`: interactive prompt enhancement, vision take-review, LoRA captions.
-   - `claude-opus-5-5`: scripts, shot plans, faceless briefs. Uses structured outputs via Pydantic.
+   - `claude-sonnet-5-5` (Settings' "fast" model): prompt enhancement, vision take-review, rewording refused prompts.
+   - `claude-opus-5-5` (the "smart" model): scripts, shot plans, faceless briefs. Structured outputs via Pydantic.
    - Load the `claude-api` skill when implementing `llm/client.py`, to get the current SDK specifics right.
 
 ### Data model (Postgres 18, SQLAlchemy 2, Alembic; UUIDv7, timestamptz, USD as `numeric(12,6)`)
 - **Users and budget:** `users`, `budget_policies`.
 - **Assets:** `assets` (kind, status, source, storage_key, media facts, derivatives/metadata/provider_refs JSONB),
   `asset_lineage` (child, parent, relation: media role or derivation), `asset_provider_uploads`.
-- **Elements:** `elements` (kind, slug for @mention, description, prompt fragments, voice/lora JSONB),
-  `element_assets` (view: front, side, face_closeup…).
+- **Elements:** `elements` (kind, slug for @mention, description, prompt fragments, voice/lora/looks/profile JSONB),
+  `element_assets` (view: front, side, face_closeup…; `look`: a look's pictures), `element_members` (a cast's
+  characters, in order).
 - **Generations:** `generations` (model, mode, status, request/compiled/routing JSONB, estimated/actual cost,
   idempotency key, project_id + shot_key, pipeline_step_id, parent_generation_id for edit threads),
   `generation_attempts` (route, provider_job_id, scrubbed payload, cost basis, polling state), `job_events`.
 - **Pipelines and projects:** `pipeline_runs`, `pipeline_steps`; `projects` (type, document JSONB, version for
-  optimistic concurrency), `project_revisions`, `project_assets`.
-- **Presets, spend and health:** `presets`; `spend_ledger` (append-only reservations, charges and releases),
-  `llm_calls`, `provider_route_health`.
+  optimistic concurrency), `project_revisions`; `channels` (a Faceless series' defaults).
+- **Spend, keys and health:** `budget_policies`; `spend_ledger` (append-only reservations, charges, releases and
+  bill adjustments, Claude calls included); `provider_keys` (encrypted); `provider_route_health`.
+- Presets and templates are registry YAML, not tables.
 - **Columns vs JSONB:** anything filtered, joined, unique or state-driving is a column. Anything whose shape varies
   per model, provider or recipe is versioned JSONB with a Pydantic model.
 
@@ -225,70 +232,19 @@ CLAUDE.md                         conventions + "how to add a model" checklist
 
 ## Phased roadmap (video-first; each phase ships something usable)
 
-**Status (2026-10-06):** P0 done. P1 built and tested against recorded provider contracts but not yet run
-live (waiting for API keys): fal, Google, Runway and Replicate adapters, routing/failover, spend guard and
-history, last-frame continue, compare-across-models. The pipeline engine (planned for P4) landed early with the
-sequence, compare and keyframe recipes plus ffmpeg assembly. P2 done except the Cinema Studio virtual model
-(folded into P5): director and camera moves, Motion control page, Elements/characters with @mentions,
-presets gallery, Claude enhance (mock until a key is added). The opt-in local ComfyUI route (Wan 2.2 5B,
-FLUX.2 klein) runs on a 12 GB local GPU.
-P3 done (merged 2026-10-07, PR #1): Edit video studio (instruction edits on Aleph 2, Kling O3 Edit, Luma Ray 3.2 Modify,
-FLUX 3, Seedance 2.5 edit/extend, P-Video-Edit; Topaz and ByteDance upscalers; Topaz interpolation; Bria
-background removal; Kling video-to-audio; free local ffmpeg tools), Motion transfer studio (Kling 3.0 and 2.6
-Motion Control, Wan 2.2 Animate move/replace, Runway Act-Two) with a movement-clip library, and the RunPod
-adapter on Public Endpoints (Wan 2.2 14B, P-Video-Edit, Kling 2.6 MC). Contracts verified 2026-10-06 from
-published schemas; nothing has run live yet. The custom `wan-core` endpoint (infra/runpod/wan-core) is built:
-worker-comfyui 5.10.0 + our handler, a 118 GB model manifest for a network volume, and validated graphs for Wan 2.2
-14B t2v/i2v (Lightning), Fun Camera and Wan-Move, routed by the `runpod_comfy` adapter; camera moves with a native
-Fun Camera value now set its camera control. Deployed 2026-10-06. All four workflows ran live through the studio ($0.09
-each on an RTX PRO 6000). Wan-Move has a motion-path editor in the Create form (`type: paths` params: drag to draw,
-tap to pin). VACE (masked edit, the Object swap route), Uni3C (camera copied from a reference clip) and Animate-2 (motion transfer) followed on 2026-10-08, each rendered live. Results over 5 MB now go to a fal storage slot made per job instead of the job's base64 result (handler 0.2.0).
-P4 done (merged 2026-10-07, PR #2; mock-tested, nothing live yet): ElevenLabs TTS with word timings,
-SFX and music; Claude steps in the pipeline engine; the Faceless studio (4 themes, 12 styles with caption looks,
-channels, topic ideas, script approval and editing, narrated stills or animated clips, ducked music, burned-in
-captions plus SRT, thumbnail pick); and the Object swap studio (click to select on a frame with SAM 3, tracking, 1-3
-edit models compared, a composite that keeps every pixel outside the mask, removal). The Kids song mode and prompt rephrasing for refused
-takes (every recipe) landed 2026-10-09. Not done: the VACE swap route (blocked on the VACE weights on
-wan-core).
-P5 merged (PR #3, mock-tested): versioned film projects with revisions, Claude shot
-plans, a storyboard with per-shot direction, hero-frame grids, batch takes with last-frame continuity (an edit redoes
-only that shot and the shots chained after it), take picking, and a cut with trims and fades exported by ffmpeg.
-Also built: the Cinema Studio virtual model over Seedance 2.5 / Kling 3.0 / Veo 3.1 (the default film model),
-multi-shot scenes (Kling multi_prompt, Seedance timed prompt) cut back into per-shot takes, and per-shot extend
-after/before plus whole-take and region edits, each a new take linked to its parent, and the director's
-Cinema Studio 4.0 vocabulary: 58 grades, eras by decade, focal lengths, a two-light console and an emotion wheel per
-cast member, with golden snapshots per dialect. The storyboard's cards drag between places and scenes (by
-keyboard too), shots duplicate and split (a filmed shot splits its take: each part plays its stretch), and each card
-shows its length, its status and what it cost or would cost to film. Hero frames come in 2×2 or 3×3 grids, and a shot can also pick a closing
-frame that its takes end on. The AI Director chat revises the storyboard in words and shows each answer
-as a diff to apply or discard. Checked live on 2026-10-09 (shot plan, AI Director chat, hero frames, a Kling multi-shot scene split into takes, a take, export), alongside a Faceless episode and a talking shot. The cut's Remotion preview,
-reordering, title cards and dialogue, music and SFX tracks followed later, timed in frames so the export
-matches the preview.
-P6 merged (PR #4, mock-tested): lipsync and talking-portrait models (Sync lipsync-3, Kling
-Avatar 2.0, OmniHuman 1.5 and VEED Fabric 1.0 on fal; InfiniteTalk on RunPod's public endpoint, flat $0.25/$0.50 a
-clip, so no wan-core volume growth), a `talking_shot` recipe (script -> TTS -> lipsync, optional compare and pick),
-the /lipsync studio with an A/B view, voices on characters, and dialogue lines on Cinema shots: models that voice
-dialogue (Veo 3.1, Seedance 2.5, Kling 3.0) get the lines in their prompt; others get each line voiced and the take
-lip-synced as a new take; a shot's speech can sit on the cut's dialogue track. Not yet: live takes on the
-new routes.
-P7 merged (PR #5, mock-tested): 3D blocking (/jutsu3d) with versioned scene
-documents; an R3F editor with primitives, a posable figure with pose presets, GLB import (thumbnails drawn in the
-browser), image-to-3D (TRELLIS.2, Hunyuan3D 3.1, Meshy 7.1 with rigging, Tripo P2, Tripo H3.1 from a picture, views or a description), lights, cameras with focal
-lengths, keyframes and undo; picture, depth and normal passes drawn in the browser and assembled by ffmpeg; and a
-`jutsu3d` recipe: angles (stills at the camera's keys redrawn on an image model, animated from one to the next with
-start+end-frame models, cut together) or depth (the depth pass drives Wan VACE depth, optionally opening on a
-redrawn first frame). World Creation (/worlds): World Labs Marble worlds (Gaussian splats with their 360 panorama
-and collision mesh, through a new `worldlabs` adapter), HunyuanWorld panoramas on fal, Spark viewers for both,
-grabbed views as pictures, places saved as location Elements, and "film it in 3D blocking", which sets a scene in
-the world so cameras, keys and passes are shared (the depth pass draws the world's collision mesh). Marble usage past
-prepaid credits is billed at month end. Animation clips for rigged GLBs (with Meshy rigging), Marble worlds from
-several pictures or a video, and a "real" path (the picture pass re-rendered as live action by LTX-2.3 render to real)
-landed 2026-10-09. A normals-guided route was dropped: no hosted video model takes normals as a control (VACE, LTX
-IC-LoRA and Cosmos Transfer take depth, edges, pose or segmentation), so the normals pass stays an export.
-P8 started: nightly database backups (pg_dump in the container, 14 days kept, restores that never drop anything;
-media needs its own copy) and a weekly provider schema check against saved baselines, which the contract tests also
-use offline. Character identities: a `lora_train` recipe trains a Wan 2.2 LoRA from a character's photos on fal and stores it on the Element; Wan 2.2 stills and video on fal load it when the character is mentioned. Still to come: auth and R2. The local gpu-worker was dropped (2026-10-31): hosted routes (SAM 3, Scribe, ElevenLabs) and
-local ffmpeg cover its models, and open models run on your ComfyUI.
+**Where it stands (2026-12-12).** The phases below were the plan; all of P0-P7 shipped, and P8's operations work
+continues. Since the open-source release, work ships as versions: each `release/<x.y>` branch collects its PRs and
+merges into `main` as one release. CLAUDE.md describes what the code does now; git history has the details.
+
+| Release | Merged | What it brought |
+|---|---|---|
+| 0.5.0 (`release/0.5`, not released yet) | | Images and characters: one catalog of picture styles, My styles, the character designer's vocabulary and starter characters, looks, casts, profiles, the likeness check, quick actions, trained identities per LoRA base, character export and import. Also the fixes from the 2026-12-07 platform audit and new models (Gemini Omni Flash 1.2, Wan 3.0, FLUX 3.1, Seedance 2.5 at 1080p and 4K). |
+| 0.4.0 | 2026-11-17 (#127) | Settings in four tabs (General, Spending, Providers, Local models), Sign in with ChatGPT for Codex, local model Set up. |
+| 0.3.0 | 2026-11-10 (#124) | Characters' voices in Cinema dialogue; local voices (Qwen3-TTS) and local lip-sync (InfiniteTalk, InfiniteTalk dub); `scripts/setup_local.py`. |
+| 0.2.0 | 2026-11-04 (#117) | Codex in its own container, Kling 4.0 on Runway, your own models and workflows from `data/`, the ElevenLabs voice changer, price freshness checks, choosing a model's provider, the character designer's picture sets. |
+| Open-source release | 2026-10-30 (#72) | Apache-2.0, README, NOTICE, CI. |
+| Phases P0-P7 | 2026-10-06 to 10-29 | The roadmap below, built in mock mode first. |
+
 - **Step 0 — Handoff:**
   1. Save the research reports to `docs/research/`.
   2. Write `CLAUDE.md` (conventions, "add a model" checklist), the plan copy, `.gitignore`, `git init`.

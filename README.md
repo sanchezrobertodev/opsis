@@ -40,11 +40,11 @@ three short films in it.
 
 | Studio | What you get |
 |---|---|
-| **Create video and image** | Text or a picture to video and image across local, RunPod and hosted models, with a camera and look director |
+| **Create video and image** | Text or a picture to video and image across local, RunPod and hosted models, with a camera and look director and 45 picture styles; try one prompt in up to six styles side by side, or save your own style from a few pictures, which Claude describes |
 | **Shot sequence** | Shots that continue from each other's last frame, joined into one cut |
 | **Edit video, Motion control, Motion transfer** | Change or restyle a clip by instruction, stack camera moves from a library of 65, copy a performance onto a character |
 | **Object swap, Face swap** | Click an object, track it through the clip and replace it; swap a face in a picture or a clip |
-| **Characters** | Design a person or a creature from picture tiles, then `@mention` them in any prompt; reference sheets, trained LoRA identities |
+| **Characters** | Design a person or a creature from picture tiles and a picture style, or start from a photo or a sentence (Claude fills in the traits) or one of eight starter characters; lock the traits you like and randomize the rest, then `@mention` them in any prompt; looks (an outfit or another style, `@maya:winter`), casts of characters for group shots (`@crew`), reference, expression and pose sheets, trained LoRA identities (Wan 2.2 or FLUX 3 Klein, one of each); export one as a zip and import it into another studio; a profile (personality, how they talk, catchphrases) the script writers keep them in, a likeness check of any take by Claude, and one-click actions: put them in a location, make a rigged 3D figure of them, have them say hello |
 | **Faceless Studio** | A topic becomes a narrated short: script review, shots, voice, music, captions, thumbnail |
 | **Cinema Studio** | Script to storyboard to takes to a timed cut, with an AI director chat and dialogue lip-sync |
 | **3D blocking and Worlds** | Block a scene with 3D models in Gaussian-splat worlds, then re-render the passes as live action |
@@ -62,7 +62,7 @@ three short films in it.
   </tr>
   <tr>
     <td width="50%"><img src="docs/screenshots/designer.webp" alt="Design a character: a creature picked from picture tiles, four-legged, like an owl, horse-sized"><br><sub><b>Design a character</b>: a person or a creature from picture tiles</sub></td>
-    <td width="50%"><img src="docs/screenshots/keys.webp" alt="Settings, Keys: each provider's key, from .env or pasted here (the last four characters are blanked in this picture)"><br><sub><b>Settings &gt; Keys</b>: paste provider keys in the app, stored encrypted</sub></td>
+    <td width="50%"><img src="docs/screenshots/keys.webp" alt="Settings, Providers: each provider's key, from .env or pasted here (the last four characters are blanked in this picture)"><br><sub><b>Settings &gt; Providers</b>: paste provider keys in the app, stored encrypted</sub></td>
   </tr>
 </table>
 
@@ -74,7 +74,10 @@ Across every studio:
 - **Mock first.** By default every hosted and RunPod model answers with a labelled test clip, so the app works
   without a GPU or keys. Local models run for real once ComfyUI is up and has their files.
 - **Characters stay themselves.** A saved character's pictures attach to any prompt that mentions them; models that
-  take a LoRA load their trained identity instead.
+  take a LoRA load the identity trained for them instead (Wan 2.2's or FLUX 3 Klein's). A look (`@maya:winter`)
+  attaches that outfit's pictures first, and a cast (`@crew`) shares the reference slots among its characters. Claude
+  can check a take against their pictures and say what differs. A character exports as a zip (pictures, looks,
+  profile, voice and identities) that another studio can import.
 - **Models are data.** Each model is one YAML file in [`registry/`](registry/): its modes, parameters, prices and
   the providers that run it.
 
@@ -103,7 +106,7 @@ flowchart LR
 Mock mode needs no GPU and no keys. You need, on Windows, macOS or Linux:
 
 - [Docker](https://docs.docker.com/get-docker/) running, for Postgres
-- Node 22 or newer with pnpm 9 (`corepack enable` sets up the pinned pnpm)
+- Node 22 or newer with pnpm 10 (`corepack enable` sets up the pinned pnpm)
 - [uv](https://docs.astral.sh/uv/), which installs Python 3.12 for you
 - [ffmpeg](https://ffmpeg.org/download.html) on your PATH
 
@@ -193,7 +196,8 @@ The memory figures and run times are estimates, apart from Wan 2.2 5B and FLUX.2
 on RunPod's 96 GB card and haven't been measured on a consumer one. Weights larger than the card are streamed from
 system RAM, which is slower, so 64 GB of RAM helps. LTX-2.5 and Animate-2 use int8 files made for the comfy-kitchen
 kernels that ComfyUI 0.34's CUDA 13 build (the portable download) turns on. LTX-2.5's files are gated: accept the
-license at [huggingface.co/Lightricks/LTX-2.5](https://huggingface.co/Lightricks/LTX-2.5) and set `HF_TOKEN` first.
+license at [huggingface.co/Lightricks/LTX-2.5](https://huggingface.co/Lightricks/LTX-2.5) and set `HF_TOKEN` first,
+in the shell that starts `pnpm dev` or `setup_local.py` (a line in `.env` reaches only the compose containers).
 Every file, its folder and its source are listed in
 [`infra/runpod/wan-core/models.yaml`](infra/runpod/wan-core/models.yaml).
 
@@ -256,7 +260,7 @@ To try one paid route at a time, use `PROVIDER_MODE=mixed` with only that route 
 `LIVE_ROUTE_ALLOWLIST=kling-3.0@fal`. The price line under Takes names the provider a take will run on, and
 Settings shows where the money went, by feature and by model.
 
-When a model has more than one provider (Seedance 2.5 on Replicate, Pika or fal; Veo 3.1 on Google or fal; GPT Image
+When a model has more than one provider (Seedance 2.5 on Replicate, Pika or fal; Veo 3.1 on fal or Runway; GPT Image
 2.5 on Codex or fal), the Create form shows a **Provider** select. **Auto (cheapest)**, the default, runs each take on
 the cheapest provider that can and falls back to the next if it fails. A provider you pick runs every take, including
 "another take" from a take's card, and never falls back. Each option shows its price, and one that can't run the take
@@ -348,7 +352,7 @@ billed (generation Mixed or Live, or Claude Live), Claude shows the estimate and
   test-restores the newest dump.
 - **Prices go stale.** Each price in `registry/` carries the date it was verified, and the registry lint warns once
   that date is more than 30 days old. The weekly provider check (`uv run python scripts/fetch_provider_schemas.py`,
-  free) also compares the prices with fal's pricing API, Pika's and Reactor's price lists and RunPod's GPU catalog,
+  free) also compares the prices with fal's pricing API, Pika's price list and RunPod's GPU catalog,
   and lists the rest to check by hand; it reports and never edits the YAML. fal (with an admin key) and your RunPod
   endpoint report their bills, which correct the charges; Google, ElevenLabs and Replicate stay estimates.
 - **Hosted models need your own accounts** and cost money. The local routes are the ones that are free and open
@@ -376,7 +380,7 @@ Adding a model, a preset or a template is mostly YAML; [CLAUDE.md](CLAUDE.md) li
 - [`infra/server/`](infra/server/): an example Linux deployment (rootless Podman, systemd timers, nightly backups)
 - [`infra/runpod/wan-core/`](infra/runpod/wan-core/): your own RunPod endpoint for the larger open models
 - [`docs/local-model-storage.md`](docs/local-model-storage.md): choosing ComfyUI's model folder from Settings
-- [`docs/pika.md`](docs/pika.md), [`docs/reactor.md`](docs/reactor.md), and [`docs/topview.md`](docs/topview.md): optional providers
+- [`docs/pika.md`](docs/pika.md) and [`docs/topview.md`](docs/topview.md): optional providers
 
 ## License
 

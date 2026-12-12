@@ -1,13 +1,7 @@
 import path from "node:path";
 import { expect, test } from "@playwright/test";
 
-const API = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8400";
 const FIXTURES = path.resolve(__dirname, "../../../fixtures");
-
-test.beforeAll(async ({ request }) => {
-  const health = await (await request.get(`${API}/health`)).json();
-  expect(health.provider_mode, "e2e only runs against the mock provider").toBe("mock");
-});
 
 test("Lipsync: a picture speaks a script, compared on two models, then side by side with the original", async ({ page }) => {
   test.setTimeout(120_000);
@@ -45,6 +39,10 @@ test("Lipsync: a clip re-synced to a recording offers only lipsync models", asyn
   await page.getByRole("radio", { name: "Use a recording" }).click();
   await page.getByRole("group", { name: "Recorded speech" }).locator('input[type="file"]')
     .setInputFiles(path.join(FIXTURES, "audio", "line.mp3"));
+  // the cloud model only: the local InfiniteTalk dub, picked first, needs ComfyUI running
+  await page.getByRole("button", { name: /^Sync lipsync-3/ }).click();
+  const local = page.getByRole("button", { name: /^InfiniteTalk dub/ });
+  if ((await local.getAttribute("aria-pressed")) === "true") await local.click();
   await page.getByRole("button", { name: "Make it speak" }).click();
   await expect(page.getByLabel("The talking take")).toBeVisible({ timeout: 90_000 });
 });

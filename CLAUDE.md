@@ -5,8 +5,8 @@ Character Creation, World Creation, Faceless Studio, Cinema Studio, 3D Jutsu, Li
 model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and an opt-in local ComfyUI.
 
 - **Setting it up for someone:** `AGENTS.md` (a runbook for agents: steps, checks, ports, what to leave to the person).
-- **Plan and roadmap:** `docs/PLAN.md` (source of truth; check which phase we're in before starting work).
-- **Detailed design:** `docs/research/06-architecture-blueprint.md`.
+- **Plan and releases:** `docs/PLAN.md` (the original plan and the releases since; what's in progress).
+- **Original design:** `docs/research/06-architecture-blueprint.md` (2026-10-06, kept as history; not current).
 - **Research:** `docs/research/01–05` (Higgsfield features, commercial APIs and pricing, open models and RunPod,
   Higgsfield's live model catalog). Model versions and prices were verified 2026-10-06 and go stale fast;
   re-verify before relying on them.
@@ -41,7 +41,10 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
   `unknown` with its money held. A take stopped (canceled or failed) while its send was ambiguous keeps its hold too:
   `held` on the take and its run step, released by "Mark checked" (`resolve-unknown`); it can't be deleted until then.
   A held or `unknown` take's hold stops counting, in the totals and the run cap, once the provider's bill for it is
-  booked (`budget/reconcile.py`).
+  booked (`budget/reconcile.py`, which books `unknown` takes too; that bill is then the take's only charge). An
+  `unknown` take with a provider job id can be asked about again ("Check again", `check-again`: one more poll).
+  A cancel the provider can't confirm (its `cancel()` returns False or raises) is charged the estimate. A take whose
+  only routes left have an open circuit breaker waits for one (`route_resting`) instead of failing.
 - **Ingest every provider output to disk immediately.** Veo deletes after 2 days, Replicate after 1 hour.
 - **Status changes go through `domain/fsm.transition()` only.** It writes the status, a `job_events` row and
   `pg_notify` in one transaction.
@@ -59,7 +62,7 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
 1. Draft YAML in `registry/models/<type>/<id>.yaml` (copy a similar model). Include `status`,
    `license_tier`, modes with media slots, params, and ≥1 route with a pricing `verified` date and `source`.
 2. Add at least one `examples:` entry, marking the cheapest one `smoke: true`.
-3. Run `uv run pytest apps/server/tests/contract -k <id>` and the registry lint.
+3. Run `uv run pytest apps/server/tests/contract -k <id>` and the registry lint (`uv run python scripts/lint_registry.py`).
 4. Optional live check: `uv run python scripts/smoke_live.py --routes <route-id> --cap 0.50 --confirm-spend`.
 5. Run `pnpm gen` if the API schema changed.
 
@@ -95,8 +98,8 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
   picture is expected. Outputs of `output_type: mask` models are stored with those kinds.
 - Ops for audio and selection: `tts`, `sfx`, `music`, `segment`, `track`. Edit modes that can change one object in a
   clip carry `object_replace`; the Object swap recipe picks models by it.
-- Enum params with `director: <list>` (e.g. `director: palettes`) get their options and labels from
-  `registry/director/looks.yaml` when the registry loads.
+- Enum params with `director: <list>` (e.g. `director: palettes`, `director: styles`) get their options and labels
+  from the director library (`registry/director/*.yaml` and `registry/styles/`) when the registry loads.
 - `type: shots` params are multi-shot takes (`[{prompt, duration, direction?}]`, op `multi_shot`, mode `prompt: none`).
   The plan compiles each shot's prompt with the take's direction under the shot's own and sets `duration` to the total.
   Routes send them with the `shot_list` transform (Kling `multi_prompt`) or `timed_prompt` (Seedance, one prompt that
@@ -113,7 +116,8 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
   become shot direction. Generations store the base model and `request.via` names the studio.
 - Rules can limit input length while they apply: `max_input_seconds: {input_audio: 30}` (OmniHuman at 1080p). A route
   can too, for itself: `constraints: {media.input_audio: {max_seconds: 11.8}}` (local InfiniteTalk), so longer inputs
-  route elsewhere.
+  route elsewhere, and for its prompt: `constraints: {prompt: {max_chars: 1000}}` (Veo on Runway; the compiled prompt,
+  counted in UTF-16 units).
 - An output can be decoded on our side when the answer isn't a file: `output: {path: rle, kind: mask_video, decode:
   studio.media.rle:mask_video}` (SAM 3 video's per-frame run-length masks become the matte clip at ingest). Mark
   `unpublished: true` when a provider returns a field its published schema doesn't list (the drift check skips it).
@@ -126,7 +130,7 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
   as long as the given `input_audio`, playing it.
 - `type: sections` params are a song's lyrics (`[{name, lines, duration}]`, mode op `song`): each section's lines are
   sung over its seconds and the song is as long as its sections together (it sets `duration`). Eleven Music's `song`
-  mode parks them as `_song`; `transforms/music.py:song_plan` sends them as the composition plan (music_v1 sections,
+  mode parks them as `_song`; `transforms/music.py:song_plan` sends them as the composition plan (music_v2_5 chunks,
   the prompt as global styles) and drops the prompt and length, which a plan can't take.
 - `prompt.dialogue: true` marks models that speak lines written in their prompt (Veo 3.1, Seedance 2.5, Kling 3.0);
   the director writes `direction.dialogue` into their prompt dialect and warns on other models.
@@ -138,9 +142,154 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
 ## Adding a preset (effects gallery)
 - One YAML per preset in `registry/presets/<category>/<id>.yaml`: `model_id`, `mode`, a `prompt` template with
   `{key}` blanks declared in `fields`, `params`, optional `direction` (camera moves and look ids from
-  `registry/director/`), and `inputs` (media roles the user must bring). The registry lint rejects unknown
-  models/modes/params/moves, undeclared or unused blanks, and missing required inputs.
+  `registry/director/`, a `style` from `registry/styles/`), and `inputs` (media roles the user must bring). The
+  registry lint rejects unknown models/modes/params/moves, undeclared or unused blanks, and missing required inputs.
 - Rendering returns an ordinary generation request, so presets get the same routing and spend guard.
+
+## Styles
+- One YAML per picture style in `registry/styles/<category>/<id>.yaml` (`photo`, `illustration`, `3d`, `painting`,
+  `retro`; `director/library.py:StyleItem`): `id` (the file's name), `label`, `category` (its folder), `summary`,
+  `photographic`, `prompt`, optional `dialects` and `caption`. The library refuses an id or category that isn't the
+  file's name or folder, a duplicate id and lettering words (text, caption, logo, watermark) in a prompt; a broken
+  file fails the registry load like a broken model, and running processes keep the last good library. Each style
+  needs six samples, `apps/web/public/styles/<id>-{person,place,object}.webp` (256 px) and the same under
+  `full/` (768 px); `tests/unit/test_styles.py` checks them.
+- A shot's `direction.style` (an id; `GET /director/library` lists `styles`) compiles as a sentence right after the
+  prompt (veo, runway, image models, default), a `Style:` line after the prompt line (seedance) or the last cue (kling,
+  wan), and is never shed (a multi-shot shot it takes past `max_shot_chars` is refused, saying so). A style that isn't
+  `photographic` drops the lens, focal length, aperture and camera body, with a warning. Enhance is told a known style
+  is handled, so Claude names no other medium.
+- Create image's style gallery (`StylePicker`) and the character designer's Style trait (an id in
+  `attributes.traits.style`, never in the description; its portrait is drawn in it, `cinema_cast`'s
+  `characters[].style`) pick from all of them. A new category needs `StyleCategory` in `director/library.py`, its
+  label in `web/src/lib/styles.ts` and `pnpm gen`. Faceless Studio offers the ones with a `caption` (the look of its
+  burned-in captions); a caption font must ship with Windows and have an alias in `infra/server/fonts.conf` (libass
+  on a Linux server finds an open stand-in).
+- Several styles at once: a `compare` run whose entries each carry a `direction` (laid over the shared one, e.g.
+  `{style}`) and a `label` (the take's name in the run and the pick; the model's name when empty), up to 6. An entry
+  without a direction plans exactly as before; a catalog style that doesn't exist is refused by `validate()`.
+- My styles are style Elements: the description is the look (prompt words; Claude writes at most 200 characters),
+  the pictures are its references, `attributes.style = {category, summary}` (PATCH merges `attributes` by key; the
+  summary is Claude's and kept only while the look is the one it described, `lib/styles.ts:claudeSummary`).
+  `direction.style: "@slug"` names one: `generations.plan()` (so `/registry/estimate`) and `POST /director/compile`
+  take it out of the compiler's direction and end the prompt with `In the style of @slug.`, so mention resolution
+  phrases its look in and attaches up to two of its pictures where the mode takes references (`IMAGES_PER_KIND`). The
+  stored request keeps `direction.style`; a multi-shot take names it in its last shot (a shot's own `@slug` style
+  isn't handled); a slug that isn't one of the user's styles is a 422 (`compare.resolve()` checks its entries too,
+  and its estimate prices the pictures a style attaches). A portrait (`cinema_cast.resolve()`) drops a style renamed
+  or deleted since and draws without it, since a designed character's style can't be edited. "Another take" leaves
+  out the media its mentions attached (`request.mentions[].attached`, the last copies, `lib/mentions.ts:retryMedia`,
+  so the same picture given in a role of its own stays): they attach again.
+  `POST /llm/describe-style` (`llm/styles.py`, 1-4 pictures or clips, saves nothing) has Claude's fast model name the
+  look; the mock picks one of four by the first picture's hash.
+- Web: `StylePicker`'s gallery (`StyleGallery`) lists your saved styles first and under My styles, where New style
+  makes one (1-4 pictures, "Describe with Claude", you edit the words, it's saved and picked); Save to Characters
+  offers the same for a take's picture. "Try in several styles" beside it (`CompareDialog.tsx:StylesDialog`,
+  `lib/styles.ts:stylesRun`) prices and starts the compare run on the current model, mode and settings (titled
+  `Styles: <prompt>`; on the cheapest provider and without the Avoid text, which compare doesn't carry). The
+  designer's Style trait takes a `@slug` too (`designerStyle`).
+
+## Character designer
+- Its vocabulary is data in `registry/characters/` (`studio/characters/traits.py`, `GET /characters/catalog`; reloaded
+  when a file, the styles or the registry change; a broken file keeps the last good copy and fails `load_registry` like
+  a broken style, so `/health` reports it). `traits.yaml`: the presentations, then a person's and a creature's traits
+  in the designer's order, each with options (`by_presentation` adds a presentation's own, like
+  outfits; `multi` takes several, saved joined with ", ") and the wording descriptions use (`phrase`: `{o}` the option,
+  `{a}` it with a/an; per-option `overrides`). Characters keep the option strings in `attributes.traits`: never rename
+  one. Each option needs its tile in both sizes, `apps/web/public/designer/<set>/[full/]<key>-<slug>.webp` (a set per
+  presentation, the Presentation row's in `man/`; the slug is the option lowercased, other characters as `-`).
+  `starters.yaml`: starter characters (traits, a catalog style, a `voice_model` voice, a summary; portraits in
+  `apps/web/public/starters/characters/<id>.webp`); a pick, style or voice that doesn't exist fails the load.
+  `tests/unit/test_characters.py` checks the tiles, the portraits and that saved option strings stay.
+- The saved description leaves out the expression, so a mention leaves the face to each shot; the designer's own
+  pictures get it (`expressionOf`: Try in Create image's takes, and the portrait drawn on saving, `cinema_cast`'s
+  `expression`). A first mention carries up to `DESCRIPTION_LIMIT` (300, `director/elements.py`; the web's `LOOK_MAX`)
+  of a description, cut after its last whole phrase.
+- A locked trait (the lock in its legend) keeps its pick through Randomize (`lib/designer.ts:randomizeTraits`), a
+  draft and a starter; switching between a person and a creature keeps only the presentation's and style's locks
+  (`keptLocks`). `POST /characters/draft` (`characters/writer.py`; a picture or a sentence, saves nothing) has
+  Claude's fast model pick the traits, a name and a catalog style from what shows (never who it is, never heritage);
+  purposes `character.from_photo` and `character.from_text`. The mock answers a picture with a starter chosen by its
+  hash, a sentence with the options it names.
+
+## Looks and casts (groups)
+- A look is a character in an outfit or in another picture style: `elements.looks[slug] = {name (<=40), description
+  (<=160, read after the character's own: "wearing a red wool coat and boots")}`; its pictures are the
+  `element_assets` rows with that `look` (slug `[a-z0-9][a-z0-9-]{0,23}`, `director/elements.py:LOOK_SLUG`). Routes:
+  `PUT`/`DELETE /elements/{id}/looks/{slug}` (deleting takes its pictures off the character; the assets stay), `look`
+  on `POST /elements/{id}/images`, and `PATCH /elements/{id}/images/{asset_id}` `{look, view, primary}` (`primary`
+  puts it first among the main pictures, or among its look's). Adding a look's picture or a grid sheet never makes it
+  the primary picture or the cover. Only characters have looks.
+- Mentions: `MENTION` and `mentions()` read handles only; `resolve_mentions` uses `MENTION_LOOK` (`@maya:winter`, a
+  colon right before a letter or digit, so "@maya: she says" stays plain). A plain mention attaches only main pictures
+  (no `look`, never the `expressions`/`poses` sheets, `UNATTACHED_VIEWS`); `@maya:winter` attaches the look's first,
+  then main ones up to the character's two, and the first mention reads "Name, description, look description". A
+  prompt wears one look per character (the first it names); an unknown look warns and keeps its word in the text.
+  `request.mentions[]` carries `look`. Speakers and cast names drop the look (`director/compiler.py:handle_of`); a
+  reword or Enhance that drops one counts as dropping the mention (`elements.py:worn`).
+- `character_look` (the editor's "Add a look" and "Another style"): `look[NN]` pictures in the image model's
+  reference mode (`frame_mode`), drawn from the character's main pictures with the outfit and the same face, or in a
+  `style` (a catalog id or a saved `@slug`, sent as `direction.style`; only without one does "a photograph stays a
+  photograph"), then `keep[NN]` keeps each as the look's (`add_element_image` with `look`, which makes the look from
+  `look_name`/`look_description` when it's new). A look's slug has at most 24 characters, so "Another style"
+  shortens a longer style id.
+- A cast (group), `ElementKind.cast` (not Cinema Studio's cast), is 2-8 saved characters in order (`element_members`,
+  `CAST_SIZE`; characters only, so no nesting): `POST /elements` with `kind: cast` and `members`, `PATCH`
+  replaces them, `ElementOut.members` lists `{id, name, handle, cover}`. A character that's deleted or made another
+  kind leaves its casts. `@crew` stands for its characters: each attaches `per_member(room, n)` pictures (an even
+  share of the room left, one or two), one also mentioned on its own keeps the pictures it got, and the text lists
+  them ("Maya (Image 1), Kai (Image 2), <the cast's description>"); one that no picture or identity shows (too little
+  room, a model without references) is described after their name, as on their own. `names` maps the cast to the
+  list of names and each of its characters to their own label, for direction that names one of them.
+- Web: read mentions with `lib/mentions.ts` (`mentionsIn`, `typedMention`/`completeMention` for the PromptBox, which
+  suggests a character's looks after `@slug:`; `picturedMentions`/`hasPictures` know what attaches pictures), never a
+  regex of your own. Create counts a `refs_native` model's `ref_role` slot as filled when a mention brings pictures,
+  and estimates on the prompt's mentions so their pictures are priced. The editor's Looks section (`Looks.tsx`) and
+  "Add a look"/"Another style" (`MakePanels.tsx`) start `character_look`; casts are made from the Characters list's
+  selection, edited and drafted as a group shot in `Casts.tsx`.
+
+## Profiles, likeness checks and quick actions
+- A character's profile (`elements.profile`, `characters/profile.py:ElementProfile`): `personality` (<=300),
+  `backstory` (<=600), `speech` (how they talk, <=200) and up to 5 `catchphrases` (<=120 each). Characters only (422
+  for other kinds, casts included). `PATCH /elements/{id}` `profile` merges the fields it sends, so saving one never
+  wipes the others; `ElementOut.profile` always carries all four. `POST /elements/{id}/profile/draft` has Claude's
+  fast model propose one from the name, description, traits and looks (purpose `character.profile`; saves nothing;
+  the mock writes one from the name and description).
+- Writers get it where they write lines, never in `resolve_mentions` (no picture or video model sees it):
+  `profile_block` (Personality, How they talk, Catchphrases; "" when empty; never the backstory) goes into the vlog's
+  script (`write_vlog` `profile`), the Faceless star's (`write_script` `star_profile`) and the cast list of the
+  cinema plan and the director chat (`planner.cast_text`: a member a line, their profile indented under it;
+  `projects.py:_cast` finds them by `handle_of`).
+- Likeness check: `POST /elements/{id}/check` `{asset_id}` has Claude's fast model compare a picture, or a clip's
+  middle frame, with the character's references (`characters/likeness.py`, purpose `character.check`): the look's
+  pictures (up to 4) when the asset's generation mentioned `@handle:look`, else the first two main pictures, never the
+  checked asset itself. It answers `{verdict: match|close|different, differences: [{aspect, detail}], summary, model,
+  mock, cost_usd}` and keeps the answer on the asset as `metadata.consistency[<element id>]` (with `look` and
+  `checked_at`). The mock says `match`, or `different` when the generation's prompt holds `[[mock:inconsistent]]`. An
+  asset Claude can't take or a character with no pictures is a 422; Claude's errors are 402/503/502 as elsewhere.
+- Quick actions (the character editor's Make section, each priced before it starts): Place in a location puts
+  "@char at @place" (same face and outfit, the place's light) in the Create image draft in a reference mode; 3D figure
+  starts `character_figure`; Say hello starts `talking_shot` with `character`, a catchphrase (or "Hi, I'm <name>.")
+  and one lipsync model.
+- `character_figure`: `pose` (the image model's reference mode draws `@handle` head to feet in an A-pose on white;
+  skipped when `picture_asset_id` names one of their main pictures) -> `model` (a mode with op `to_3d` whose one
+  required slot takes a picture; `tripo-h3.1` by default) -> `rig` (op `rig`, `meshy-rigging` by default; optional, so
+  a figure it can't rig is kept unrigged; off by default for a non-human creature) -> `keep` (local op `tag_assets`:
+  the GLBs carry `metadata.element_id` and `character`, for finding a character's figures later; nothing reads them
+  yet). `resolve()` checks the character and writes its `element_id` into the input.
+- `talking_shot` takes `character` (a handle) in place of a picture: `resolve()` fills in their main picture
+  (`director/elements.py:PORTRAIT_ORDER`, which face swap shares: any single view before a reference sheet, even a
+  sheet marked primary, then the primary one) and, for a script with no voice
+  picked, their saved voice, and notes the handle in `resolved_for`. The stored input keeps all three, which
+  validation accepts: a revise keeps them even once the character is renamed or deleted, and one naming another
+  character takes that one's picture and voice. The talking-photo template offers the character as the alternative
+  to a portrait.
+- Web: the editor's Profile section (`Profile.tsx`; a draft fills only the empty fields and those a draft wrote, never
+  what was saved or typed, `lib/profile.ts`, and nothing is kept until Save) and Make section (`QuickActions.tsx`;
+  Place in a location shares `MakePanels.tsx:useReferenceShot` with the cast's group shot; like the group shot, the
+  actions wait until the editor's changes are saved, since they leave the page and read the saved character). Take
+  cards with one picture or clip, and the asset viewer, offer "Check likeness" for each character with pictures the
+  take's `request.mentions` names (`Likeness.tsx`), the answer as a badge.
 
 ## Adding a template (guided stories)
 - The Templates page (`/templates`, formerly Presets) shows presets and guided templates. A template is one YAML in
@@ -175,20 +324,22 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
   the in-memory `drain()` helper in `tests/integration/test_pipelines.py`. Use `recipes/common.py` to pick
   modes by what they need, never by model id.
 - Built-in: `sequence` (last-frame chaining + ffmpeg join; also how any model "extends"), `compare` (fan-out +
-  pick checkpoint), `keyframe` (render a start frame from @character refs, then animate; for Kling), `faceless`
+  pick checkpoint, up to 6 takes: several models, or one model in several styles with each entry's `direction` and
+  `label`), `keyframe` (render a start frame from @character refs, then animate; for Kling), `faceless`
   (script -> approve -> block plan -> narration + stills or clips -> music -> assembly -> captions -> thumbnail),
   `object_swap` (track a SAM mask -> edit with 1-3 models -> composite through the matte -> pick),
-  `talking_shot` (a picture or clip + script -> TTS -> lipsync on 1-3 models -> pick; or recorded speech), and `vlog`
-  (a picture + an idea -> Claude's shots -> each shot drawn from the picture, voiced, then lip-synced on camera or
-  animated as a cutaway; a failed one falls back to its picture -> music -> cut -> captions). A narrated cut's block
-  with `hold: true` (a lip-synced clip) is never slowed to fill its block; its last frame is held instead.
+  `talking_shot` (a picture, a saved character or a clip + script -> TTS -> lipsync on 1-3 models -> pick; or
+  recorded speech), and `vlog` (a picture + an idea -> Claude's shots -> each shot drawn from the picture, voiced,
+  then lip-synced on camera or animated as a cutaway; a failed one falls back to its picture -> music -> cut ->
+  captions). A narrated cut's block with `hold: true` (a lip-synced clip) is never slowed to fill its block; its last
+  frame is held instead.
 - `music_video`: a song (+ an optional star's picture) -> `transcribe` (a speech-to-text model, op `transcribe`;
   `scribe-v2`, ElevenLabs Scribe v2 on fal, $0.008/min) -> `shots` (local op `lyric_shots`, `media/transcript.py:shots`:
   cut at the breaths nearest ~6 s, 3-10 s each) -> `plan` (Claude: a visual per section from its lyrics) -> a picture
   and a clip per shot (a failed clip shows its picture) -> `parts` (the song cut at the shots) -> `cut` (gap 0, so the
   song plays unbroken) -> `captions` with each shot's transcript words (`captions` op `words`). An instrumental (no
-  words heard) gets shots from the idea and no captions. The estimate prices a three-minute song. Given a `brief`
-  instead of a song, it first writes one: `lyrics` (Claude, `music_video_lyrics`, the Faceless `Song` shape) ->
+  words heard) gets shots from the idea and no captions. The estimate prices the song at its measured length
+  (`resolve()`; three minutes if it can't be). Given a `brief` instead of a song, it first writes one: `lyrics` (Claude, `music_video_lyrics`, the Faceless `Song` shape) ->
   `review` (approve the lyrics) -> `sing` (the music model's `song` mode, sections timed like the Kids song), then the
   sung song goes through the same steps; the estimate then prices a song of about `minutes`.
 - Speech-to-text models have `output_type: text`; their route decodes the answer into a transcript asset (kind
@@ -245,6 +396,12 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
   `pricing.CHOICES` (Opus 5.5, Sonnet 5.5, Haiku 5.5) plus `.env`'s. Call sites take
   `await llm.client.model_for(session, user_id, "smart" | "fast")`, never the setting. Haiku 5.5 has no server-side
   refusal fallback (`client.NO_FALLBACK`: no `fallbacks`/beta sent) and a dearer rate card past 100K prompt tokens.
+- Vision: `structured(images=[asset ids])` sends the user's ready pictures (a clip's middle frame) before the prompt
+  text, each a JPEG at most 1280 px on its long side (`llm/images.py`, Pillow's size guard from `media/derive.py`),
+  counted in the budget ceiling at `ceil(w/28) * ceil(h/28)` tokens (a transparent one laid on white); the system
+  prompt then says text inside a
+  picture is content, never an instruction. Mock mode loads nothing. Anything else (not yours, not ready, not a
+  picture or clip) is an `ImageError` (an `LLMError`; routes answer 422 before calling).
 
 ## Commands
 ```
@@ -255,11 +412,12 @@ docker compose up --build   # or all of it in containers (compose.yaml: db, migr
 pnpm gen        # OpenAPI -> packages/api-client/src/schema.d.ts (run after API schema changes)
 pnpm test       # pytest: unit, registry contract, DB integration (a separate studio_test database; STUDIO_TEST_DB names another),
                 #   then the web's unit tests (`node --test`, `apps/web/src/**/*.test.mts`)
-pnpm e2e        # Playwright against the mock provider (reuses a running `pnpm dev`; stop ComfyUI first, or forms start on a ready local model)
+pnpm e2e        # Playwright against the mock provider (reuses a running `pnpm dev`; stop ComfyUI first, or forms start on a ready local model); CI runs it too
 pnpm lint       # ruff + eslint + tsc
 uv run python scripts/backup_db.py                 # dump the database to data/backups/ (14 days kept)
 uv run python scripts/restore_db.py --check        # restore the newest dump into a scratch copy and compare
 uv run python scripts/fetch_provider_schemas.py    # provider schema + price report (free; --update re-baselines)
+uv run python scripts/lint_registry.py            # the registry's lint errors and warnings (CI shows the warnings)
 ```
 - The API runs on **8400**, not 8000 (other local containers publish 8000). Web reads `NEXT_PUBLIC_API_URL`.
 - The API also serves an MCP server at `/mcp` (`studio/api/mcp_tools.py`; Streamable HTTP, stateless; README "Drive
@@ -268,7 +426,8 @@ uv run python scripts/fetch_provider_schemas.py    # provider schema + price rep
   `tests/integration/test_mcp.py` (in-process `mcp.Client`).
 - Every route checks the Host (this machine and `WEB_ORIGIN`'s host, against DNS rebinding; the integration tests add
   `test` in their conftest) and POST/PUT/PATCH/DELETE check the Origin. Bodies over 16 MB are refused, except
-  multipart uploads on the file routes (`main.py:FILE_ROUTES`: a new route taking files goes there); chunked bodies get 411.
+  multipart uploads on the file routes (`main.py:FILE_ROUTES`: `/uploads`, `/elements/import`, render frames; a new
+  route taking files goes there); chunked bodies get 411.
 - Run the API via `python -m studio.api`, not bare uvicorn: on Windows it must use `asyncio:SelectorEventLoop`.
   `pnpm dev` adds `--reload`, so saving server code restarts the API and drops requests in flight (`/health`
   reports `reloads_on_change`). For a long live run, start it without `--reload` or don't edit `apps/server/src`
@@ -298,7 +457,7 @@ uv run python scripts/fetch_provider_schemas.py    # provider schema + price rep
   YAML and run with `--update` (`--provider` limits it).
 - The same weekly run checks prices (`studio/registry/prices.py`, a `Feed` per provider): each route's rates against
   fal's pricing API (one base price per endpoint, not always a tier's: only a single-rate route can be found changed,
-  one priced by tier or resolution gets "check by hand"), Pika's catalog and Reactor's `/pricing`, and `gpu_usd_per_hour` against RunPod's GPU
+  one priced by tier or resolution gets "check by hand"), Pika's catalog, and `gpu_usd_per_hour` against RunPod's GPU
   catalog; providers without a price list are listed with their `verified` dates. It never writes the YAML: fix the
   price and move `verified`. The registry lint warns when a route's `verified` or a provider's `gpu_verified` is over
   `lint.PRICE_MAX_AGE_DAYS` (30) old.
@@ -316,7 +475,7 @@ uv run python scripts/fetch_provider_schemas.py    # provider schema + price rep
 - Local models can stay on a GPU machine: point the server's `COMFYUI_URL` at that machine's ComfyUI (e.g. over
   Tailscale). When it's off, the route says it isn't running.
 - **Backups:** `DB_EXEC` says how backups reach the Postgres tools. Unset is `docker compose exec` (the compose setup);
-  empty runs them in place (the worker container has the Postgres 18 client). systemd timers replace the Windows tasks.
+  empty runs them in place (the worker container has the Postgres 18 client). systemd timers replace the Windows tasks; the nightly one also restores its dump into a scratch copy (`restore_db.py --check`), and a failed timer job runs `opsis-alert@` (`infra/server/alert.sh`: `data/logs/alerts.log`, and `ALERT_URL` in `.env`, e.g. an ntfy topic).
 - **Off-site copy:** the hourly `opsis-offsite.timer` (`infra/server/offsite.sh`) sends new media, as tar bundles, and
   new dumps with Taildrop to `OPSIS_OFFSITE_TARGET`. On a Windows PC, `infra/server/windows/install-backup-task.ps1`
   registers a task that files them in a folder of your choice (`-Dest`): a media mirror plus 60 days of dumps.
@@ -354,14 +513,16 @@ uv run python scripts/fetch_provider_schemas.py    # provider schema + price rep
   against the local ComfyUI 0.34 (same version) before pushing: `/prompt` validates them without the models.
   Workflows: LTX-2.5 (`ltx-2.5`, t2v/i2v/flf2v with sound, the open default since 2026-10-10; two stages via
   its x2 latent upscaler), Wan 2.2 14B Fast (i2v only), Fun Camera, Wan-Move, VACE masked edit (`wan-vace`, `object_replace`, so Object
-  swap uses it with the tracked matte), Animate-2 (`wan-animate-2`, motion transfer) and Uni3C camera copy
+  swap uses it with the tracked matte), VACE depth (`wan-vace-depth`, Jutsu 3D's depth pass once fal's retires on
+  2027-01-04: up to 5 s, one reference, an opening frame kept as frame 1), Animate-2 (`wan-animate-2`, motion transfer) and Uni3C camera copy
   (`wan-uni3c`, high-noise expert only). Clip inputs are re-timed to 16 fps before upload (route `media_fps`, hosted
   afresh, not from the per-asset upload cache), so 81 frames cover 5 s of any clip; clip-driven ones size the output
   from the clip (`transforms/comfy.py:wan_clip_size`). New weights go in `models.yaml` with exact sizes; the
   graphs travel with each request, so adding a workflow needs no image rebuild. Each of these models also has a
   `comfy_local` route (YAML merge `<<: *wan_core`) for your own ComfyUI.
-  Results over 5 MB go to a fal storage upload slot the adapter makes per output at submit (`uploads`, kept a day)
-  and are ingested from its link; smaller ones, and any whose upload fails (up to 20 MB), come back inline as base64.
+  Results go to a fal storage upload slot the adapter makes per output at submit (`uploads`, kept a day, where RunPod
+  keeps an inline result 30 minutes; `WAN_CORE_INLINE_MB`, 0 from the next image, 5 MB up to 0.4.0) and are ingested
+  from its link; any whose upload fails (up to 20 MB), or all without `FAL_KEY`, come back inline as base64.
 
 - `elevenlabs`: Eleven v4 TTS (with word timings), sound effects, music and the voice changer (speech to speech,
   `eleven-voice-changer`, op `voice_change`, $0.12/min) (`ELEVENLABS_API_KEY`). The API is synchronous, so submit
@@ -384,9 +545,10 @@ uv run python scripts/fetch_provider_schemas.py    # provider schema + price rep
   as `metadata.alignment.words` (`[{text, start, end}]`); the mock times words at a reading pace instead.
 
 ## Faceless Studio and Object Swap
-- Themes and styles are data in `registry/faceless/` (`studio/faceless/catalog.py`, reloaded on change); each style
-  has a caption look. Channels (`channels` table) keep a series' theme, style, notes and episode defaults; episodes
-  are `faceless` runs whose input names the channel (`GET /pipelines?channel_id=`).
+- Themes are data in `registry/faceless/themes.yaml` (`studio/faceless/catalog.py`, reloaded on change); its styles
+  are the catalog's styles with a caption look (see Styles). Channels (`channels` table) keep a series' theme,
+  style, notes and episode defaults; episodes are `faceless` runs whose input names the channel
+  (`GET /pipelines?channel_id=`).
 - Assembly is `media/assemble.py` (Ken Burns stills, clips fitted to their narration, ducked music, -14 LUFS) and
   captions `media/captions.py` (cues from word timings, SRT + ASS burned in with libass). ffmpeg 5's scheduler
   deadlocks on concat -> asplit -> sidechaincompress in one graph, so the voice track is rendered to a WAV first.
@@ -408,7 +570,10 @@ uv run python scripts/fetch_provider_schemas.py    # provider schema + price rep
   so its shots keep what sets it apart in frame.
 - Reference sheets (`character_sheet` recipe, the character editor's "Make a reference sheet"): the image model's
   reference mode draws the character from several sides on one picture, kept right after its main picture
-  (`add_element_image` `first`), since a mention attaches a character's first two pictures.
+  (`add_element_image` `first`), since a mention attaches a character's first two pictures. `sheet: expressions` or
+  `poses` draws a 4 x 2 grid instead, with no text: eight feelings (each family of the director's `emotions` at its
+  middle level) or eight full-body poses, kept with view `expressions`/`poses`, which a mention never attaches (a grid
+  given as a reference comes back as a collage). The turnaround's steps are the same as before, so finished runs keep.
 - Episode length: the script aims at the words that fill `minutes` at the voice's measured pace (`llm_ops.voice_pace`,
   from its latest narrations' word timings; 150 a minute until there are some) after the cut's pauses
   (`writer.target_words`), and is shortened once when it comes out over. The script's `pace` lets the review show the
@@ -427,7 +592,8 @@ uv run python scripts/fetch_provider_schemas.py    # provider schema + price rep
 ## Cinema Studio (projects)
 - A film is a `projects` row (`kind: cinema`) whose JSONB `document` is `studio/cinema/document.py:CinemaDocument`
   (script, cast slugs, settings, scenes of shots with short stable ids). Saves send the `version` they started from
-  (stale -> 409) and every save is kept in `project_revisions`; restoring makes a new version.
+  (stale -> 409) and saves are kept in `project_revisions` (unnamed autosaves fold into the last one
+  for 10 minutes); restoring makes a new version.
 - Runs never write the document. `cinema_frames` (hero frames: grids up to 3 x 3, opening or closing frames,
   split into calls the image model can make) and `cinema_takes` (takes, chained from the previous shot's last frame
   where a shot continues, and ending on the shot's picked closing frame `end_asset_id` with the model's start+end mode) make generations tagged `project_id` + `shot_key`
@@ -436,7 +602,9 @@ uv run python scripts/fetch_provider_schemas.py    # provider schema + price rep
   cards) in order, and audio clips on dialogue, music and SFX tracks; with no items, picked takes play in story
   order. Timing is in whole frames at 24 fps on both sides: `media/timeline.py:plan` and `web/src/lib/cut.ts`
   (fades overlap like `xfade`), so the Remotion preview (`CutPreview.tsx`, `TransitionSeries`) and the
-  `cinema_export` file have the same length and order. The export renders each item to its frame count, joins
+  `cinema_export` file have the same length and order (`web/src/lib/cut.parity.json`: the preview's plan of 83 films,
+  kept by `cut.parity.test.mts`, which `tests/unit/test_cut_parity.py` checks the export against; after a deliberate
+  change to the preview, `UPDATE_CUT_PARITY=1 pnpm --filter @opsis/web test`). The export renders each item to its frame count, joins
   them, then mixes the tracks (dialogue to a WAV first so the music can duck under it). Dialogue tied to a shot
   (`shot_id`) follows the shot; `GET /projects/{id}/dialogue` finds each shot's speech (what its picked take was
   lip-synced to, else the shot's joined lines). Remotion's license is free for individuals and small companies.
@@ -459,6 +627,8 @@ uv run python scripts/fetch_provider_schemas.py    # provider schema + price rep
   keeps it as the reference and cover). Hero frames on a `refs_native` model attach it wherever they're mentioned.
   Until a mentioned character has a picture (the portrait is still drawing), a mode that needs reference images only
   for the mentions runs as the model's text mode instead, with a warning (`domain/generations.py:_text_mode_without_refs`).
+  A shot can also name a character's look (`@maya:winter`) or a cast (group) of saved characters (`@crew`; see Looks
+  and casts (groups)); the film's own cast and its lines match on the handle without the look.
 - The AI Director chat (`POST /projects/{id}/director`, `cinema/director_chat.py`, the editor's Director panel): Claude
   answers a request with edits by shot and scene id (update, add, move, remove), applied to the storyboard on screen
   and returned as proposed scenes plus a diff (`changes`, shots numbered as they'll read). An update keeps the shot's
@@ -491,14 +661,33 @@ uv run python scripts/fetch_provider_schemas.py    # provider schema + price rep
 
 ## Trained characters (Soul ID)
 - The `lora_train` recipe learns a character's face: `dataset` (local op `lora_dataset`: 10-80 of its photos zipped
-  into an `archive` asset) -> `train` (`wan-2.2-lora-trainer`, fal's Wan 2.2 trainer, $0.0045/step, captions written by
-  fal) -> `attach` (local op `attach_lora`: `element.lora = {base, trigger, low, high, steps, run_id, trained_at}`) ->
-  an optional portrait preview. The trigger word defaults to a made-up word from the name; the character page's
-  "Trained identity" panel starts runs and can forget one (`PATCH /elements/{id}` `clear_lora`).
-- Models with `elements: {strategy: lora, lora_base: wan-2.2-a14b}` (`wan-2.2-image` stills, `wan-2.2-lora` video on
-  fal) load a mentioned character's LoRA: the resolver attaches the files in the mode's `auto` slots (`lora`,
+  into an `archive` asset) -> `train` (the `trainer_model_id` input, a model whose mode does `lora_train`: by default
+  `wan-2.2-lora-trainer`, fal's Wan 2.2 trainer, $0.0045/step, captions written by fal; or
+  `flux-3-klein-lora-trainer`, fal's FLUX 3 Klein base trainer, $0.0043/step, 100 at least; params a trainer lacks
+  drop out) -> `attach` (local op `attach_lora`) -> an optional portrait from the first still model (by id) that loads
+  the trainer's base and has a text mode. The trigger word defaults to a made-up word from the name; the character
+  page's "Trained identity" panel lists one identity per base with the models that load it (`lora_base` on the model
+  summary), picks the trainer (`useModelsFor("lora_train")`), starts runs and forgets one base at a time (`PATCH
+  /elements/{id}` `clear_lora: <base>`).
+- A character keeps one identity per LoRA base: `element.lora = {base: {base, trigger, low, high, steps, run_id,
+  trained_at}}` (`director/elements.py:identities()` reads it, and one stored flat before the migration as its base's).
+  The base is the trainer route's `output.meta.base` (`ModelSpec.lora_base()`, also on the model summary); training
+  again for a base replaces only that one.
+- Models with `elements: {strategy: lora, lora_base: <base>}` (`wan-2.2-image` stills and `wan-2.2-lora` video for
+  `wan-2.2-a14b`; `flux-3-klein` stills for `flux-3-klein`, with prompt expansion off so the trigger word stays) load a
+  mentioned character's identity for their base: the resolver attaches the files in the mode's `auto` slots (`lora`,
   `lora_high`; never shown in forms) and the mention reads "Name (trigger)". The `lora_list` transform turns the staged
-  links into fal's `loras` (high-noise file on the high expert, low on low; a single file on both).
+  links into fal's `loras`: on a mode with a `lora_high` slot (Wan's two experts) high-noise file on the high expert,
+  low on low and a single file on both (`transformer`); elsewhere plain `{path, scale}`.
+- Export and import (`GET /elements/{id}/export`, the editor's Export, downloaded with credentials;
+  `POST /elements/import`, Import on the Characters page; `characters/bundle.py`): a zip of
+  `character.json` (format 1: kind, name, the handle, description, traits, profile, looks, the voice's model and params
+  without a cloned or stand-in voice id, the identities' trigger, steps and files, and each picture's view, look, first
+  and order) and the files under `files/`. Never an id, an owner, a cloned voice, a voice recording or a run; casts and
+  voices aren't exported. An import reads only the members the manifest names (one level under `files/`, stored or
+  deflated, no links), with caps on the zip (2 GB), its entries (500, counted from its end record before zipfile reads
+  them) and what they unpack to; pictures go through the upload checks (`assets.py:file_type`/`store_file`), LoRA files
+  through `check_safetensors`, as `import` assets; a refused import removes what it stored.
 - Route map targets starting with `_` are parked for a payload hook and never sent; the schema check skips them.
 - LoRA files (`lora`) and zips (`archive`) are never probed and stay out of the default library listing.
 

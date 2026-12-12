@@ -47,7 +47,7 @@ async def test_a_song_and_a_star_become_a_captioned_music_video(client, in_memor
     song, star = await a_song(client, tmp_path), await upload(client, PICTURE, "image/png")
     inp = {"song": song["id"], "character_image": star["id"], "idea": "a night drive", "resolution": "720p"}
     est = (await client.post("/pipelines/estimate", json={"recipe": "music_video", "input": inp})).json()
-    assert est["generations"] == 1 + 24 + 24  # transcript, then a three-minute song's pictures and clips
+    assert est["generations"] == 1 + 4 + 4  # transcript, then the 20 s song's pictures and clips (it's measured)
 
     run = await start(client, "music_video", **inp)
     await drain(in_memory_queue)

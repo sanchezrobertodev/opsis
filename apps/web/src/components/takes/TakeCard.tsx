@@ -6,8 +6,10 @@ import { toast } from "sonner";
 import { ApiError, type Asset, type Generation, isActive, mediaUrl, viaOf } from "@/lib/api";
 import { cn, seconds, timecode, usd } from "@/lib/cn";
 import { useDraft } from "@/lib/draft";
+import { retryMedia } from "@/lib/mentions";
 import {
   useCancelGeneration,
+  useCheckAgain,
   useContinueFromLastFrame,
   useCreateGeneration,
   useDeleteGeneration,
@@ -16,6 +18,7 @@ import {
   useResolveUnknown,
   useRevealAsset,
 } from "@/lib/queries";
+import { LikenessChecks } from "@/components/characters/Likeness";
 import { SaveAsElement } from "@/components/characters/SaveAsElement";
 import { Button, Dialog } from "@/components/ui/controls";
 import { SelectMark } from "@/components/ui/Selection";
@@ -147,6 +150,7 @@ function Slate({
 }) {
   const cancel = useCancelGeneration();
   const resolve = useResolveUnknown();
+  const checkAgain = useCheckAgain();
   const pct = Math.round((gen.progress ?? 0) * 100);
   const routing = gen.routing as { chosen?: string; candidates?: { route_id: string; eta_seconds?: number | null; provider_kind?: string | null }[] };
   const chosen = routing.candidates?.find((c) => c.route_id === routing.chosen);
@@ -169,6 +173,8 @@ function Slate({
         : `${STATUS_TEXT.in_progress}${pct > 0 ? ` ${pct}%` : ""}`
       : gen.status_reason === "provider_concurrency"
         ? "Waiting for a free provider slot"
+        : gen.status_reason === "route_resting"
+          ? "Waiting for the provider to recover"
         : waiting && gen.status === "in_progress"
           ? local
             ? "Waiting for this computer"
@@ -207,14 +213,30 @@ function Slate({
           <p className="readout text-3xl leading-none tracking-tight text-chalk">{timecode(gen.created_at, now)}</p>
         </div>
         {gen.status === "unknown" ? (
-          <button
-            type="button"
-            onClick={() => resolve.mutate(gen.id)}
-            className="shrink-0 rounded-[var(--radius-control)] bg-raised px-3 py-1.5 text-xs hover:bg-line"
-            title="The provider may still be working on this. Check its dashboard first; marking it failed releases the reserved budget."
-          >
-            Mark failed
-          </button>
+          <div className="flex shrink-0 gap-2">
+            <button
+              type="button"
+              disabled={checkAgain.isPending}
+              onClick={() =>
+                checkAgain.mutate(gen.id, {
+                  onError: (e) => toast.error(e instanceof Error ? e.message : "Couldn't ask the provider"),
+                })
+              }
+              className="rounded-[var(--radius-control)] bg-raised px-3 py-1.5 text-xs hover:bg-line"
+              title="Ask the provider about this take again: a finished result is saved."
+            >
+              Check again
+            </button>
+            <button
+              type="button"
+              disabled={resolve.isPending}
+              onClick={() => resolve.mutate(gen.id, { onError: (e) => toast.error(e instanceof Error ? e.message : "Couldn't mark it failed") })}
+              className="rounded-[var(--radius-control)] bg-raised px-3 py-1.5 text-xs hover:bg-line"
+              title="The provider may still be working on this. Check its dashboard first; marking it failed releases the reserved budget."
+            >
+              Mark failed
+            </button>
+          </div>
         ) : (
           gen.status !== "ingesting" && (
             <button
@@ -285,7 +307,7 @@ function Frame({ asset, aspect, onOpen }: { asset: Asset; aspect: string; onOpen
         poster={mediaUrl(asset.poster_url)}
         controls
         playsInline
-        preload="metadata"
+        preload={asset.poster_url ? "none" : "metadata"} // the poster shows it; fetch the clip on play
         className="w-full rounded-[var(--radius-frame)] bg-black"
         style={{ aspectRatio: aspect }}
       />
@@ -299,7 +321,16 @@ function Frame({ asset, aspect, onOpen }: { asset: Asset; aspect: string; onOpen
       style={{ aspectRatio: aspect }}
     >
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={src} alt={asset.title ?? "Generated image"} className="size-full object-cover" />
+      <img
+        src={src}
+        // a card is about 300-450 px wide: the 480 px thumbnail, unless the screen's density needs the full picture
+        srcSet={asset.thumb_url && asset.width ? `${mediaUrl(asset.thumb_url)} 480w, ${src} ${asset.width}w` : undefined}
+        sizes="(max-width: 640px) 100vw, 450px"
+        loading="lazy"
+        decoding="async"
+        alt={asset.title ?? "Generated image"}
+        className="size-full object-cover"
+      />
     </button>
   );
 }
@@ -344,13 +375,24 @@ function TakeFooter({
       params: Record<string, unknown>;
       media: { role: string; asset_id: string }[];
       route_policy?: string;
+      direction?: Record<string, unknown> | null;
+      compiled_prompt?: string;
+      mentions?: { attached?: string[] }[];
     };
     // a fresh seed per take, so "another take" actually varies
     const params = Object.fromEntries(Object.entries(r.params ?? {}).filter(([k]) => k !== "seed"));
+    // a multi-shot take (its mode takes no prompt, so compiled_prompt is empty) stored its shots already compiled
+    // with the direction: sending it again would add it twice; other modes without a prompt ignore it
+    const compiled = r.compiled_prompt === "";
+    const direction = compiled ? null : (r.direction ?? null);
+    // what @mentions (and a saved style) attached comes back when the prompt is resolved again: sent as well, it
+    // would go twice. A multi-shot take's shots were stored resolved, so it keeps them.
+    const media = compiled ? (r.media ?? []) : retryMedia(r.media ?? [], r.mentions ?? []);
     create.mutate(
       { model_id: r.model_id, mode: r.mode, prompt: r.prompt, negative_prompt: r.negative_prompt, params,
-        media: (r.media ?? []).map((m) => ({ role: m.role, asset_id: m.asset_id })), confirm_cost_usd: confirmCost,
-        route_policy: r.route_policy }, // a pinned provider stays pinned
+        media: media.map((m) => ({ role: m.role, asset_id: m.asset_id })),
+        confirm_cost_usd: confirmCost,
+        direction, route_policy: r.route_policy }, // a pinned provider stays pinned
       { onError: (e) => {
         if (e instanceof ApiError && e.status === 409) {
           const now = (e.body as { estimate_usd: number }).estimate_usd;
@@ -430,13 +472,17 @@ function TakeFooter({
           </>
         )}
         {!isActive(gen.status) && (
-          <IconButton label="Generate another take with the same settings" onClick={() => retry()}>
+          <IconButton label="Generate another take with the same settings" onClick={() => retry()} disabled={create.isPending}>
             <RotateCcw className="size-4" aria-hidden />
           </IconButton>
         )}
         <IconButton
           label="Reuse this prompt"
-          onClick={() => setDraft(studio, { prompt, modelId: viaOf(gen)?.model_id ?? gen.model_id, mode: viaOf(gen)?.mode ?? gen.mode })}
+          onClick={() => setDraft(studio, { prompt, modelId: viaOf(gen)?.model_id ?? gen.model_id, mode: viaOf(gen)?.mode ?? gen.mode,
+                                            // only what this studio's form shows and can clear: no lines (a Cinema
+                                            // take's), and a style only where Create image's picker is
+                                            direction: Object.fromEntries(Object.entries((gen.request.direction ?? {}) as Record<string, unknown>)
+                                              .filter(([k]) => k !== "dialogue" && (studio === "image" || k !== "style"))) })}
         >
           <span className="text-2xs">Aa</span>
         </IconButton>
@@ -481,6 +527,8 @@ function TakeFooter({
           </div>
         )}
       </dl>
+      {/* one picture or clip: a badge under several would read as covering them all; each is checked in the viewer */}
+      {gen.status === "succeeded" && assets.length === 1 && <LikenessChecks asset={first} mentions={gen.request.mentions} />}
       {first?.kind === "image" && (
         <SaveAsElement asset={first} prompt={prompt} open={saving} onClose={() => setSaving(false)} />
       )}
@@ -507,14 +555,17 @@ function TakeFooter({
   );
 }
 
-function IconButton({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
+function IconButton({ label, onClick, disabled, children }: {
+  label: string; onClick: () => void; disabled?: boolean; children: React.ReactNode;
+}) {
   return (
     <button
       type="button"
       onClick={onClick}
+      disabled={disabled}
       aria-label={label}
       title={label}
-      className="grid size-8 place-items-center rounded-full text-muted hover:bg-raised hover:text-chalk"
+      className="grid size-8 place-items-center rounded-full text-muted hover:bg-raised hover:text-chalk disabled:opacity-40"
     >
       {children}
     </button>

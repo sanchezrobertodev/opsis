@@ -70,7 +70,7 @@ async def summary(session: AsyncSession, user_id: uuid.UUID, *, lock: bool = Fal
                               WHERE x.generation_attempt_id = r.generation_attempt_id
                                 AND x.entry_type IN ('release', 'charge', 'adjustment'))
           ), 0) AS reserved
-        FROM spend_ledger WHERE user_id = :u
+        FROM spend_ledger WHERE user_id = :u AND created_at >= :month  -- both sums start no earlier
     """), {"u": user_id, "day": day, "month": month})).one()
     return SpendSummary(
         today_usd=Decimal(row.today), month_usd=Decimal(row.month), reserved_usd=Decimal(row.reserved),
@@ -129,7 +129,8 @@ async def settle(
             user_id=user_id, entry_type=LedgerEntry.release, amount_usd=-reserved, provider=attempt.provider,
             route_id=attempt.route_id, generation_attempt_id=attempt.id,
         ))
-    if charge is not None and charge > ZERO and LedgerEntry.charge not in existing:
+    # an adjustment already there is the provider's bill, booked while the take's outcome was unknown: that's its charge
+    if charge is not None and charge > ZERO and not existing & {LedgerEntry.charge, LedgerEntry.adjustment}:
         session.add(SpendLedger(
             user_id=user_id, entry_type=LedgerEntry.charge, amount_usd=charge, provider=attempt.provider,
             route_id=attempt.route_id, generation_attempt_id=attempt.id, estimated=estimated, basis=basis or {},

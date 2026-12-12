@@ -1,14 +1,15 @@
 """Projects (Cinema Studio films): a versioned document with revisions, a Claude shot plan, and each shot's takes.
 
 Saves name the version they started from; a stale save gets 409 with the current version, so two tabs never
-overwrite each other silently. Every save is kept as a revision that can be restored. Takes are ordinary
-generations tagged with the project and shot (`project_id`, `shot_key`); the editor picks them into the document.
+overwrite each other silently. Saves are kept as revisions that can be restored; unnamed autosaves keep one copy per
+10 minutes. Takes are ordinary generations tagged with the project and shot (`project_id`, `shot_key`); the editor
+picks them into the document.
 """
 
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -20,6 +21,7 @@ from studio.api.deps import current_user, get_session
 from studio.api.schemas import AssetOut
 from studio.api.serializers import asset_out
 from studio.budget.guard import BudgetBlocked
+from studio.characters.profile import profile_block
 from studio.cinema.director_chat import DirectorTooLong, Turn, diff, revise
 from studio.cinema.document import MAX_CAST, CinemaDocument, Scene
 from studio.cinema.planner import MAX_SHOTS, ProposedCharacter, plan_shots
@@ -35,6 +37,7 @@ from studio.db.models import (
     SpendLedger,
     User,
 )
+from studio.director.compiler import handle_of
 from studio.director.elements import MENTION, unique_slug
 from studio.domain.enums import SPENT, AssetKind
 from studio.domain.fsm import preview_url
@@ -263,6 +266,9 @@ def _shots(doc: dict[str, Any]) -> list[dict[str, Any]]:
     return [shot for scene in doc.get("scenes", []) for shot in scene.get("shots", [])]
 
 
+AUTOSAVE_STEP = timedelta(minutes=10)  # unnamed saves this close together are one step in the history
+
+
 def _revision(p: Project, note: str) -> ProjectRevision:
     return ProjectRevision(project_id=p.id, user_id=p.user_id, version=p.version, title=p.title,
                            document=p.document, note=note)
@@ -329,7 +335,13 @@ async def save_project(project_id: uuid.UUID, body: ProjectSave, session: AsyncS
     if body.title:
         p.title = body.title.strip()
     p.updated_at = datetime.now(UTC)
-    session.add(_revision(p, body.note))
+    latest = (await session.execute(select(ProjectRevision).where(ProjectRevision.project_id == p.id)
+                                    .order_by(ProjectRevision.version.desc()).limit(1))).scalar_one_or_none()
+    if not body.note and latest is not None and not latest.note and latest.created_at > p.updated_at - AUTOSAVE_STEP:
+        # an autosave a moment after the last: replace that copy of the film instead of keeping one per pause
+        latest.version, latest.title, latest.document = p.version, p.title, p.document
+    else:
+        session.add(_revision(p, body.note))
     await session.commit()
     return _out(p)
 
@@ -385,6 +397,18 @@ async def restore_revision(project_id: uuid.UUID, version: int, session: AsyncSe
 # ---------------------------------------------------------------- shot plan and takes
 
 
+async def _cast(session: AsyncSession, user: User, slugs: list[str]) -> list[tuple[str, str]]:
+    """The film's cast as Claude reads it where it writes their lines: each one's handle (a mention wearing a look
+    matches on the handle alone), name and description, and a character's profile under them."""
+    handles = list(dict.fromkeys(h for s in slugs if (h := handle_of("@" + s.strip().lstrip("@")))))
+    if not handles:
+        return []
+    rows = (await session.execute(select(Element).where(
+        Element.user_id == user.id, Element.slug.in_(handles), Element.deleted_at.is_(None)))).scalars().all()
+    return [(e.slug, "\n".join(x for x in (f"{e.name}. {e.description}".strip(), profile_block(
+        e.profile if e.kind == ElementKind.character else None)) if x)) for e in rows]
+
+
 @router.post("/{project_id}/plan", response_model=PlanOut,
              responses={402: {"description": "Spending limit"}, 502: {"description": "Claude failed"},
                         503: {"description": "No Anthropic key"}})
@@ -397,10 +421,7 @@ async def plan(project_id: uuid.UUID, body: PlanIn, session: AsyncSession = Depe
     slugs = doc.cast if body.cast is None else body.cast
     if not (script.strip() or logline.strip()):
         raise HTTPException(422, "write a script or a logline first")
-    cast_rows = (await session.execute(select(Element).where(
-        Element.user_id == user.id, Element.slug.in_(slugs), Element.deleted_at.is_(None)))).scalars().all() \
-        if slugs else []
-    cast = [(e.slug, f"{e.name}. {e.description}".strip()) for e in cast_rows]
+    cast = await _cast(session, user, slugs)
     try:
         result, scenes, characters, warnings = await plan_shots(session, user.id, script=script, logline=logline,
                                                                 cast=cast,
@@ -497,10 +518,7 @@ async def director(project_id: uuid.UUID, body: DirectorIn, session: AsyncSessio
         doc = CinemaDocument.model_validate(stored)
     except ValidationError as exc:
         raise HTTPException(422, f"the storyboard sent isn't valid: {exc.errors()[0]['msg']}") from exc
-    cast_rows = (await session.execute(select(Element).where(
-        Element.user_id == user.id, Element.slug.in_(doc.cast), Element.deleted_at.is_(None)))).scalars().all() \
-        if doc.cast else []
-    cast = [(e.slug, f"{e.name}. {e.description}".strip()) for e in cast_rows]
+    cast = await _cast(session, user, doc.cast)
     try:
         result, scenes, warnings = await revise(session, user.id, doc=doc, message=body.message,
                                                 history=body.history, cast=cast)

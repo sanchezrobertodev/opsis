@@ -2,7 +2,7 @@
 the provider's price list, and its estimates against the bills.
 
 Reads only schema documents (fal per-endpoint OpenAPI, Runway's and ElevenLabs' OpenAPI, World Labs' docs pages;
-Replicate when its key is set), price lists (fal's pricing API, Pika's catalog, Reactor's /pricing, RunPod's GPU
+Replicate when its key is set), price lists (fal's pricing API, Pika's catalog, RunPod's GPU
 catalog; `studio/registry/prices.py`) and the spend ledger. Never submits a job, so it costs nothing, and never
 writes a route's price: a person reviews the report and fixes the YAML.
 
@@ -12,7 +12,7 @@ writes a route's price: a person reviews the report and fixes the YAML.
 
 The report goes to data/reports/schema-drift-<date>.md. Baselines live in registry/provider-schemas/ and are what
 the contract tests check routes against offline; after reviewing a change, fix the route's YAML and run --update.
-The owner's keys saved in Settings > Keys are used when the database is up; else .env's.
+The owner's keys saved in Settings > Providers are used when the database is up; else .env's.
 Exit code 1 means something needs a look (a schema or a price); 0 means nothing changed that affects a route.
 """
 

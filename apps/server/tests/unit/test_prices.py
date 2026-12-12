@@ -55,6 +55,18 @@ def test_lint_warns_when_a_price_was_checked_long_ago():
                      "provider undated: gpu_usd_per_hour has no `gpu_verified` date"]
 
 
+def test_lint_says_when_a_provider_retires_a_route():
+    priced = {"basis": "per_request", "rates": [{"usd": 0.1}]}
+    soon, gone = date.today() + timedelta(days=12), date.today() - timedelta(days=3)
+    spec = model("toy", [route("toy@soon", "fal", "toy/t2v", priced, sunset=soon.isoformat()),
+                         route("toy@gone", "fal", "toy/t2v", priced, sunset=gone.isoformat()),
+                         route("toy@later", "fal", "toy/t2v", priced, sunset=(date.today() + timedelta(days=90)).isoformat())])
+    _, warnings = lint(Registry(models={"toy": spec}, hash="t", providers={"fal": provider("fal")}))
+    assert [w for w in warnings if "retire" in w] == [
+        f"model toy route toy@soon: provider retires it on {soon} (12 days)",
+        f"model toy route toy@gone: provider retired it on {gone}"]
+
+
 def test_the_real_gpu_prices_are_dated():
     reg = load_registry(get_settings().resolve_registry_dir())
     assert reg.providers["runpod_wan_core"].gpu_verified is not None
@@ -81,13 +93,11 @@ SPECS = [
     model("seed", [route("seed@pika", "pika", "vendor/seed/t2v", {
         "basis": "formula", "formula": "ceil(21600 * duration) * (6.72 if input_video_seconds > 0 else 11.235) / 1000000"})],
         RESOLUTION),
-    model("live", [route("live@reactor", "reactor", "reactor/fast-h3-omni",
-                         {"basis": "per_gpu_second", "quantity": "duration", "rates": [{"usd": 0.0125}]})]),
     model("veo", [route("veo@google", "google", "veo-3", {"basis": "per_output_second", "rates": [{"usd": 0.4}],
                                                          "verified": OLD.isoformat()})]),
 ]
 PROVIDERS = {p.id: p for p in [
-    provider("fal"), provider("pika"), provider("reactor"), provider("google"),
+    provider("fal"), provider("pika"), provider("google"),
     provider("wan_core", "runpod_comfy", gpu_usd_per_hour={"RTX PRO 6000": 3.49, "H100": 4.79}, gpu_verified=OLD)]}
 
 FAL = {"toy/solo": (0.12, "second"), "toy/standard/t2v": (0.126, "second"), "toy/pro/t2v": (0.2, "second"),
@@ -98,8 +108,6 @@ PIKA = {"apis": [{"api_id": "vendor/seed/t2v", "display_pricing": {"components":
                     {"spec": {"resolution": "720p", "variant": "with-video-input"}, "sell_usd": "6.72"},
                     {"spec": {"resolution": "1080p", "mode": "standard"}, "sell_usd": "12.285"}]}]}},
     {"api_id": "vendor/other", "display_pricing": {"components": []}}]}
-REACTOR = {"models": [{"name": "fast-h3-omni", "rate": {"amount_per_sec_usd": "0.0125", "currency_code": "USD",
-                                                       "denomination": "second"}}]}
 GPUS = {"gpus": [{"id": "NVIDIA RTX PRO 6000 Blackwell Server Edition", "name": "RTX PRO 6000",
                   "price": {"secure": 1.89, "community": 1.69, "serverless": 3.79}},
                  {"id": "NVIDIA H100 80GB HBM3", "name": "H100 SXM", "price": {"secure": 2.69, "serverless": 4.79}},
@@ -115,7 +123,7 @@ def feeds(calls: list[tuple[str, dict[str, str]]]):
             ids = parse_qs(parts.query)["endpoint_id"][0].split(",")
             return 200, {"prices": [{"endpoint_id": e, "unit_price": FAL[e][0], "unit": FAL[e][1], "currency": "USD"}
                                     for e in ids if e in FAL], "next_cursor": None, "has_more": False}
-        return 200, {prices.PikaFeed.URL: PIKA, prices.ReactorFeed.URL: REACTOR, prices.RUNPOD_GPUS: GPUS}[url]
+        return 200, {prices.PikaFeed.URL: PIKA, prices.RUNPOD_GPUS: GPUS}[url]
     return fetch
 
 
@@ -139,8 +147,8 @@ async def test_the_price_check_compares_each_route_with_its_providers_list():
         "pixels@fal (toy/pixels)": "fal lists $0.012 per megapixel; the route is priced per image",
         "gone@fal (toy/gone)": "not in fal's price list",
     }
-    # standard tier, both Pika tiers (1080p skipped), Reactor and the H100 (one of RunPod's H100s)
-    assert report.matched == 5 and report.needs_a_look
+    # standard tier, both Pika tiers (1080p skipped) and the H100 (one of RunPod's H100s)
+    assert report.matched == 4 and report.needs_a_look
     assert report.by_hand == [f"google: `veo@google` {OLD}"]
     fal_calls = [h for u, h in calls if u.startswith(prices.FalFeed.URL)]
     assert len(fal_calls) == 1 and fal_calls[0] == {"Authorization": "Key fal-secret"}
@@ -179,14 +187,14 @@ async def test_the_real_registry_runs_through_the_check():
         catalog = {"apis": [{"api_id": e, "display_pricing": PIKA["apis"][0]["display_pricing"]} for e in
                             ("bytedance/seedance-2.5/text-to-video", "bytedance/seedance-2.5/image-to-video",
                              "bytedance/seedance-2.5/reference-to-video")]}
-        return 200, {prices.PikaFeed.URL: catalog, prices.ReactorFeed.URL: REACTOR, prices.RUNPOD_GPUS: GPUS}[url]
+        return 200, {prices.PikaFeed.URL: catalog, prices.RUNPOD_GPUS: GPUS}[url]
 
     report = await prices.run(reg, fetch, SimpleNamespace(fal_key="k", runpod_api_key="k"))
-    assert not [x for x in report.changed + report.check if "@pika" in x.what or "@reactor" in x.what]
+    assert not [x for x in report.changed + report.check if "@pika" in x.what]
     assert all("not in fal's price list" in x.problem for x in report.check if "@fal" in x.what)
     hand = {line.split(":")[0] for line in report.by_hand}
     assert {"google", "elevenlabs", "runway", "worldlabs", "topview"} <= hand
-    assert not hand & {"fal", "pika", "reactor", "mock", "comfy_local", "local_tools", "runpod_wan_core", "codex"}
+    assert not hand & {"fal", "pika", "mock", "comfy_local", "local_tools", "runpod_wan_core", "codex"}
 
 
 def test_the_bills_section_puts_the_furthest_off_first():

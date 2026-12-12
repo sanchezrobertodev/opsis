@@ -1,0 +1,22 @@
+name: Audit
+
+# Known vulnerabilities in the locked Python packages. GitHub's alerts don't read uv.lock, so this does; the weekly run
+# catches advisories published after a change was merged (a failed scheduled run emails the repo's owner).
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths: [uv.lock, pyproject.toml, apps/server/pyproject.toml, .github/workflows/audit.yml]
+  schedule:
+    - cron: "0 8 * * 1"
+  workflow_dispatch:
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: uv export --locked --all-packages --format requirements-txt --no-emit-workspace -o requirements.txt
+      - run: uvx pip-audit --disable-pip -r requirements.txt --progress-spinner off

@@ -7,8 +7,8 @@ duration, 1080p, seeds or negative prompts are exposed in this first integration
 API and price checked **2026-11-01**:
 
 - [Official request/response contract](https://platform.topview.ai/docs/models/topview/topview-t1)
-- [720p text-to-video pricing](https://platform.topview.ai/models/topview/topview-t1/text-to-video): **$0.1649/output second**,
-  with or without audio ($0.6596 for 4 seconds, $0.8245 for 5 seconds).
+- [720p text-to-video pricing](https://platform.topview.ai/models/topview/topview-t1/text-to-video): **$0.1733/output second**,
+  with or without audio ($0.6932 for 4 seconds, $0.8665 for 5 seconds).
 - [Platform setup](https://platform.topview.ai/docs/quickstart)
 
 The person adds a **Topview API Platform** key in **Settings > Providers** (or `TOPVIEW_API_KEY` in their environment).
