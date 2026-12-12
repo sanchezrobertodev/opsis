@@ -82,6 +82,14 @@
   "image_urls": {
    "type": "array<string>"
   },
+  "output_format": {
+   "type": "string",
+   "enum": [
+    "mp4",
+    "mov"
+   ],
+   "default": "mp4"
+  },
   "prompt": {
    "type": "null|string"
   },
@@ -90,9 +98,13 @@
    "enum": [
     "480p",
     "720p",
-    "1080p"
+    "1080p",
+    "4k"
    ],
    "default": "720p"
+  },
+  "return_last_frame": {
+   "type": "boolean"
   },
   "seed": {
    "type": "integer|null"
@@ -114,6 +126,7 @@
  "required": [],
  "output": [
   "draft_id",
+  "last_frame",
   "seed",
   "video"
  ],

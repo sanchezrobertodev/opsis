@@ -1,0 +1,40 @@
+{
+ "endpoint": "google/gemini-omni-flash/v1.2/text-to-video",
+ "variant": null,
+ "input": {
+  "aspect_ratio": {
+   "type": "string",
+   "enum": [
+    "16:9",
+    "9:16"
+   ],
+   "default": "16:9"
+  },
+  "duration": {
+   "type": "integer",
+   "default": 8,
+   "minimum": 3,
+   "maximum": 15
+  },
+  "prompt": {
+   "type": "string"
+  },
+  "resolution": {
+   "type": "string",
+   "enum": [
+    "360p",
+    "720p",
+    "1080p",
+    "4k"
+   ],
+   "default": "720p"
+  }
+ },
+ "required": [
+  "prompt"
+ ],
+ "output": [
+  "video"
+ ],
+ "deprecated": false
+}
