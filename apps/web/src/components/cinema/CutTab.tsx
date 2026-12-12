@@ -8,8 +8,8 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, type Asset, mediaUrl, unwrap } from "@/lib/api";
 import { type CinemaDoc, type Shot, type Take, useDialogue } from "@/lib/cinema";
-import { type AudioClip, audioSeconds, type Cut, cutOf, DEFAULT_CARD, exportInput, FPS, itemsOf, newCutId,
-         placeSounds, sequence, timecode, toFrames, type Track } from "@/lib/cut";
+import { type AudioClip, type Cut, cutOf, DEFAULT_CARD, exportInput, FPS, itemsOf, newCutId,
+         placeSounds, sequence, soundFrames, timecode, toFrames, type Track } from "@/lib/cut";
 import { keys } from "@/lib/queries";
 import type { Run } from "@/lib/runs";
 import { Button, Switch } from "@/components/ui/controls";
@@ -113,11 +113,10 @@ export function CutTab({ projectId, title, doc, update, takes, launch, runs }: {
     })),
     sounds: sounds.flatMap((s): PreviewSound[] => {
       const asset = soundAssets.get(s.asset_id);
-      const seconds = audioSeconds(s, asset);
-      return asset && seconds > 0 ? [{ key: s.id, track: s.track, src: mediaUrl(asset.url) ?? asset.url,
-        from: toFrames(s.start), frames: Math.min(toFrames(seconds), Math.max(0, frames - toFrames(s.start))),
-        trimBefore: toFrames(s.trim_in), volume: s.volume, fadeIn: toFrames(s.fade_in), fadeOut: toFrames(s.fade_out) }] : [];
-    }).filter((s) => s.frames > 0),
+      const at = soundFrames(s, asset, frames);
+      return asset && at.frames > 0 ? [{ key: s.id, track: s.track, src: mediaUrl(asset.url) ?? asset.url, volume: s.volume,
+                                         ...at }] : [];
+    }),
   }), [entries, sounds, soundAssets, frames]);
 
   if (!entries.length) {

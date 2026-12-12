@@ -55,6 +55,18 @@ def test_lint_warns_when_a_price_was_checked_long_ago():
                      "provider undated: gpu_usd_per_hour has no `gpu_verified` date"]
 
 
+def test_lint_says_when_a_provider_retires_a_route():
+    priced = {"basis": "per_request", "rates": [{"usd": 0.1}]}
+    soon, gone = date.today() + timedelta(days=12), date.today() - timedelta(days=3)
+    spec = model("toy", [route("toy@soon", "fal", "toy/t2v", priced, sunset=soon.isoformat()),
+                         route("toy@gone", "fal", "toy/t2v", priced, sunset=gone.isoformat()),
+                         route("toy@later", "fal", "toy/t2v", priced, sunset=(date.today() + timedelta(days=90)).isoformat())])
+    _, warnings = lint(Registry(models={"toy": spec}, hash="t", providers={"fal": provider("fal")}))
+    assert [w for w in warnings if "retire" in w] == [
+        f"model toy route toy@soon: provider retires it on {soon} (12 days)",
+        f"model toy route toy@gone: provider retired it on {gone}"]
+
+
 def test_the_real_gpu_prices_are_dated():
     reg = load_registry(get_settings().resolve_registry_dir())
     assert reg.providers["runpod_wan_core"].gpu_verified is not None

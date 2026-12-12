@@ -1,7 +1,7 @@
 "use client";
 
 import type { Asset } from "./api";
-import { allShots, type CinemaDoc, type Shot } from "./cinema";
+import type { CinemaDoc, Scene, Shot } from "./cinema";
 
 /** Mirrors studio/cinema/document.py (Cut) and the frame plan in studio/media/timeline.py. */
 export const FPS = 24;
@@ -53,6 +53,11 @@ export type Entry = {
   trimFrom: number; // seconds into the take where it starts (0 for a card)
   frames: number; overlap: number; start: number; // where it sits, in frames
 };
+
+export function allShots(doc: CinemaDoc): { scene: Scene; shot: Shot; index: number }[] {
+  let index = 0;
+  return doc.scenes.flatMap((scene) => scene.shots.map((shot) => ({ scene, shot, index: ++index })));
+}
 
 /**
  * The picture track: the cut's items whose shots have a picked take (cards always), then picked shots the cut
@@ -106,8 +111,18 @@ export function itemsOf(entries: Entry[]): CutItem[] {
 
 /** Seconds of an audio clip the film uses (to its end when no length is set). */
 export function audioSeconds(clip: AudioClip, asset: Asset | undefined) {
-  const available = Math.max(0, (asset?.duration_ms ?? 0) / 1000 - clip.trim_in);
-  return clip.length ? Math.min(clip.length, available || clip.length) : available;
+  if (!asset?.duration_ms) return clip.length ?? 0; // its length isn't known yet: take the clip's word for it
+  const available = Math.max(0, asset.duration_ms / 1000 - clip.trim_in); // 0 when trimmed past its end, as the export
+  return clip.length ? Math.min(clip.length, available) : available;
+}
+
+/** Where a sound plays in the preview, in frames. Fades are held to half of what plays, as the export does. */
+export function soundFrames(clip: AudioClip, asset: Asset | undefined, total: number) {
+  const from = toFrames(clip.start);
+  const frames = asset ? Math.min(toFrames(audioSeconds(clip, asset)), Math.max(0, total - from)) : 0;
+  const half = Math.floor(frames / 2);
+  return { from, frames, trimBefore: toFrames(clip.trim_in), fadeIn: Math.min(toFrames(clip.fade_in), half),
+           fadeOut: Math.min(toFrames(clip.fade_out), half) };
 }
 
 /**

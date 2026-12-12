@@ -33,6 +33,8 @@ jobs:
       # --locked: a pyproject change without its uv.lock fails here, not in the server's --frozen build
       - run: uv sync --locked
       - run: uv run ruff check apps/server
+      # The registry's warnings (prices not checked in a while, routes a provider retires soon) as annotations
+      - run: uv run python scripts/lint_registry.py --github
       # Mock providers only: no paid route is ever called.
       - run: uv run --directory apps/server pytest -q
 
@@ -51,3 +53,38 @@ jobs:
       - run: pnpm --filter @opsis/web typecheck
       - run: pnpm --filter @opsis/web test
       - run: pnpm --filter @opsis/web build
+
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: studio
+          POSTGRES_PASSWORD: studio
+          POSTGRES_DB: studio
+        ports: ["5433:5432"]  # where the studio looks by default
+        options: --health-cmd "pg_isready -U studio -d studio" --health-interval 2s --health-retries 30
+    steps:
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: uv sync --locked
+      - run: pnpm i --frozen-lockfile
+      - run: pnpm db:migrate
+      - run: pnpm --filter @opsis/web exec playwright install --with-deps chromium
+      # Mock providers and mock Claude, the defaults (e2e/global-setup.ts refuses anything else): nothing is spent.
+      # Playwright starts `pnpm dev` (API, worker, web) itself.
+      - run: pnpm e2e
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-traces
+          path: apps/web/test-results/
+          retention-days: 7

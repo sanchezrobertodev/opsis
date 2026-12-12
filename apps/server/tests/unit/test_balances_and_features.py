@@ -104,6 +104,7 @@ async def test_balances_from_the_providers_that_report_them(keys):
     ("Not logged in", "unavailable", "not signed in"),
     (None, "error", "check the path"),
 ])
+@respx.mock(assert_all_mocked=False)  # the other balances are read too: answered here, never by the real hosts
 async def test_codex_says_whether_it_runs_and_is_signed_in(keys, monkeypatch, said, status, detail):
     monkeypatch.setattr(get_settings(), "codex_bin", "codex")
 
@@ -119,6 +120,7 @@ async def test_codex_says_whether_it_runs_and_is_signed_in(keys, monkeypatch, sa
     assert "sk-" not in got.detail
 
 
+@respx.mock(assert_all_mocked=False)  # the other balances are read too: answered here, never by the real hosts
 async def test_codex_in_its_own_container_is_asked_through_the_runners_heartbeat(keys, monkeypatch, tmp_path):
     import os
     import time
