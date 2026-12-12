@@ -1,14 +1,15 @@
 """Projects (Cinema Studio films): a versioned document with revisions, a Claude shot plan, and each shot's takes.
 
 Saves name the version they started from; a stale save gets 409 with the current version, so two tabs never
-overwrite each other silently. Every save is kept as a revision that can be restored. Takes are ordinary
-generations tagged with the project and shot (`project_id`, `shot_key`); the editor picks them into the document.
+overwrite each other silently. Saves are kept as revisions that can be restored; unnamed autosaves keep one copy per
+10 minutes. Takes are ordinary generations tagged with the project and shot (`project_id`, `shot_key`); the editor
+picks them into the document.
 """
 
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -265,6 +266,9 @@ def _shots(doc: dict[str, Any]) -> list[dict[str, Any]]:
     return [shot for scene in doc.get("scenes", []) for shot in scene.get("shots", [])]
 
 
+AUTOSAVE_STEP = timedelta(minutes=10)  # unnamed saves this close together are one step in the history
+
+
 def _revision(p: Project, note: str) -> ProjectRevision:
     return ProjectRevision(project_id=p.id, user_id=p.user_id, version=p.version, title=p.title,
                            document=p.document, note=note)
@@ -331,7 +335,13 @@ async def save_project(project_id: uuid.UUID, body: ProjectSave, session: AsyncS
     if body.title:
         p.title = body.title.strip()
     p.updated_at = datetime.now(UTC)
-    session.add(_revision(p, body.note))
+    latest = (await session.execute(select(ProjectRevision).where(ProjectRevision.project_id == p.id)
+                                    .order_by(ProjectRevision.version.desc()).limit(1))).scalar_one_or_none()
+    if not body.note and latest is not None and not latest.note and latest.created_at > p.updated_at - AUTOSAVE_STEP:
+        # an autosave a moment after the last: replace that copy of the film instead of keeping one per pause
+        latest.version, latest.title, latest.document = p.version, p.title, p.document
+    else:
+        session.add(_revision(p, body.note))
     await session.commit()
     return _out(p)
 

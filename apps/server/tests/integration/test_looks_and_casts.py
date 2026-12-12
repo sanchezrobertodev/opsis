@@ -151,6 +151,8 @@ async def test_a_cast_stands_for_its_characters(client):
         crew["members"][0]["handle"] == a["handle"] and crew["members"][0]["cover"]["id"] == a["cover"]["id"]
     )
     assert crew["id"] in [e["id"] for e in (await client.get("/elements", params={"kind": "cast"})).json()]
+    listed = {e["id"]: e for e in (await client.get("/elements")).json()}  # pictures loaded for all at once
+    assert listed[crew["id"]] == crew and listed[a["id"]]["images"] == a["images"]
 
     # each character attaches a share of the room, two at most, and the mention names them all
     at, ia, ib, ic, ip = crew["handle"], ids(a), ids(b), ids(c), ids(place)

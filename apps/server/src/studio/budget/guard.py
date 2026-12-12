@@ -70,7 +70,7 @@ async def summary(session: AsyncSession, user_id: uuid.UUID, *, lock: bool = Fal
                               WHERE x.generation_attempt_id = r.generation_attempt_id
                                 AND x.entry_type IN ('release', 'charge', 'adjustment'))
           ), 0) AS reserved
-        FROM spend_ledger WHERE user_id = :u
+        FROM spend_ledger WHERE user_id = :u AND created_at >= :month  -- both sums start no earlier
     """), {"u": user_id, "day": day, "month": month})).one()
     return SpendSummary(
         today_usd=Decimal(row.today), month_usd=Decimal(row.month), reserved_usd=Decimal(row.reserved),

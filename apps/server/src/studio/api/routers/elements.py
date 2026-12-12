@@ -212,22 +212,34 @@ def _aside(look: str | None, view: str) -> bool:
 
 
 async def _out(session: AsyncSession, e: Element) -> ElementOut:
-    links = (await session.execute(
+    return (await _outs(session, [e]))[0]
+
+
+async def _outs(session: AsyncSession, elements: list[Element]) -> list[ElementOut]:
+    """Elements with their pictures and their casts' members, in two queries however many there are."""
+    crews = await cast_members(session, [e.id for e in elements if e.kind == ElementKind.cast])
+    pictured = {e.id for e in elements} | {m.id for crew in crews.values() for m in crew}
+    images: dict[uuid.UUID, list[ElementImageOut]] = {i: [] for i in pictured}
+    for link, a in (await session.execute(
         select(ElementAsset, Asset).join(Asset, Asset.id == ElementAsset.asset_id)
-        .where(ElementAsset.element_id == e.id, Asset.deleted_at.is_(None))
+        .where(ElementAsset.element_id.in_(pictured), Asset.deleted_at.is_(None))
         .order_by(ElementAsset.is_primary.desc(), ElementAsset.sort)
-    )).all()
-    images = [ElementImageOut(asset=asset_out(a), view=link.view, is_primary=link.is_primary, look=link.look)
-              for link, a in links]
-    cover = next((i.asset for i in images if str(i.asset.id) == str(e.cover_asset_id)),
-                 next((i.asset for i in images if not _aside(i.look, i.view)), None))
-    crew = (await cast_members(session, [e.id])).get(e.id, []) if e.kind == ElementKind.cast else []
-    members = [ElementMemberOut(id=m.id, name=m.name, handle=f"@{m.slug}", cover=(await _out(session, m)).cover)
-               for m in crew]
-    return ElementOut(id=e.id, kind=e.kind.value, name=e.name, slug=e.slug, handle=f"@{e.slug}",
-                      description=e.description, attributes=e.attributes or {}, voice=e.voice or None, lora=identities(e.lora) or None,
-                      cover=cover, images=images, looks=e.looks or {}, members=members,
-                      profile=ElementProfile.model_validate(e.profile or {}), created_at=e.created_at)
+    )).all():
+        images[link.element_id].append(
+            ElementImageOut(asset=asset_out(a), view=link.view, is_primary=link.is_primary, look=link.look))
+
+    def cover(e: Element) -> AssetOut | None:
+        mine = images[e.id]
+        return next((i.asset for i in mine if str(i.asset.id) == str(e.cover_asset_id)),
+                    next((i.asset for i in mine if not _aside(i.look, i.view)), None))
+
+    return [ElementOut(id=e.id, kind=e.kind.value, name=e.name, slug=e.slug, handle=f"@{e.slug}",
+                       description=e.description, attributes=e.attributes or {}, voice=e.voice or None,
+                       lora=identities(e.lora) or None, cover=cover(e), images=images[e.id], looks=e.looks or {},
+                       members=[ElementMemberOut(id=m.id, name=m.name, handle=f"@{m.slug}", cover=cover(m))
+                                for m in crews.get(e.id, [])],
+                       profile=ElementProfile.model_validate(e.profile or {}), created_at=e.created_at)
+            for e in elements]
 
 
 async def _get(session: AsyncSession, user: User, element_id: uuid.UUID, lock: bool = False) -> Element:
@@ -271,7 +283,7 @@ async def list_elements(kind: Kind | None = None, q: str | None = Query(None, ma
         like = f"%{q.lower()}%"
         stmt = stmt.where(func.lower(Element.name).like(like) | Element.slug.like(like))
     rows = (await session.execute(stmt.order_by(Element.updated_at.desc()).limit(200))).scalars().all()
-    return [await _out(session, e) for e in rows]
+    return await _outs(session, list(rows))
 
 
 @router.post("", response_model=ElementOut, status_code=201)
