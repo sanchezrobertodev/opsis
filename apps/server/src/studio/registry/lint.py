@@ -149,7 +149,8 @@ def lint(reg: Registry) -> tuple[list[str], list[str]]:
             if route.sunset and route.enabled:
                 days = (route.sunset - date.today()).days
                 if days <= 30:
-                    warnings.append(f"{rwhere}: provider retires it on {route.sunset} ({max(days, 0)} days)")
+                    when = f"retires it on {route.sunset} ({days} days)" if days > 0 else f"retired it on {route.sunset}"
+                    warnings.append(f"{rwhere}: provider {when}")
             for mode_id, rm in route.modes.items():
                 for name in re.findall(r"\{(\w+)\}", rm.endpoint):
                     if name not in param_names:

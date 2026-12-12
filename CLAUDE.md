@@ -62,7 +62,7 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
 1. Draft YAML in `registry/models/<type>/<id>.yaml` (copy a similar model). Include `status`,
    `license_tier`, modes with media slots, params, and ≥1 route with a pricing `verified` date and `source`.
 2. Add at least one `examples:` entry, marking the cheapest one `smoke: true`.
-3. Run `uv run pytest apps/server/tests/contract -k <id>` and the registry lint.
+3. Run `uv run pytest apps/server/tests/contract -k <id>` and the registry lint (`uv run python scripts/lint_registry.py`).
 4. Optional live check: `uv run python scripts/smoke_live.py --routes <route-id> --cap 0.50 --confirm-spend`.
 5. Run `pnpm gen` if the API schema changed.
 
@@ -412,11 +412,12 @@ docker compose up --build   # or all of it in containers (compose.yaml: db, migr
 pnpm gen        # OpenAPI -> packages/api-client/src/schema.d.ts (run after API schema changes)
 pnpm test       # pytest: unit, registry contract, DB integration (a separate studio_test database; STUDIO_TEST_DB names another),
                 #   then the web's unit tests (`node --test`, `apps/web/src/**/*.test.mts`)
-pnpm e2e        # Playwright against the mock provider (reuses a running `pnpm dev`; stop ComfyUI first, or forms start on a ready local model)
+pnpm e2e        # Playwright against the mock provider (reuses a running `pnpm dev`; stop ComfyUI first, or forms start on a ready local model); CI runs it too
 pnpm lint       # ruff + eslint + tsc
 uv run python scripts/backup_db.py                 # dump the database to data/backups/ (14 days kept)
 uv run python scripts/restore_db.py --check        # restore the newest dump into a scratch copy and compare
 uv run python scripts/fetch_provider_schemas.py    # provider schema + price report (free; --update re-baselines)
+uv run python scripts/lint_registry.py            # the registry's lint errors and warnings (CI shows the warnings)
 ```
 - The API runs on **8400**, not 8000 (other local containers publish 8000). Web reads `NEXT_PUBLIC_API_URL`.
 - The API also serves an MCP server at `/mcp` (`studio/api/mcp_tools.py`; Streamable HTTP, stateless; README "Drive
@@ -601,7 +602,9 @@ uv run python scripts/fetch_provider_schemas.py    # provider schema + price rep
   cards) in order, and audio clips on dialogue, music and SFX tracks; with no items, picked takes play in story
   order. Timing is in whole frames at 24 fps on both sides: `media/timeline.py:plan` and `web/src/lib/cut.ts`
   (fades overlap like `xfade`), so the Remotion preview (`CutPreview.tsx`, `TransitionSeries`) and the
-  `cinema_export` file have the same length and order. The export renders each item to its frame count, joins
+  `cinema_export` file have the same length and order (`web/src/lib/cut.parity.json`: the preview's plan of 83 films,
+  kept by `cut.parity.test.mts`, which `tests/unit/test_cut_parity.py` checks the export against; after a deliberate
+  change to the preview, `UPDATE_CUT_PARITY=1 pnpm --filter @opsis/web test`). The export renders each item to its frame count, joins
   them, then mixes the tracks (dialogue to a WAV first so the music can duck under it). Dialogue tied to a shot
   (`shot_id`) follows the shot; `GET /projects/{id}/dialogue` finds each shot's speech (what its picked take was
   lip-synced to, else the shot's joined lines). Remotion's license is free for individuals and small companies.
