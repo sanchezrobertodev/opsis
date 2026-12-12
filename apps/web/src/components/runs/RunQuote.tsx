@@ -1,7 +1,7 @@
 "use client";
 
 import type { Schemas } from "@opsis/api-client";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { api, ApiError, type ModelSummary, unwrap } from "@/lib/api";
@@ -102,6 +102,7 @@ export function ModelSelect({ id, label = "Model", models, recommended, value, o
 /** Starts a run whose price the button showed, so pressing it confirms that spend, then opens the run. */
 export function useStartQuoted(started: string) {
   const router = useRouter();
+  const qc = useQueryClient();
   const start = useStartRun();
   async function go(body: RunCreate, quote: Quote) {
     try {
@@ -112,6 +113,9 @@ export function useStartQuoted(started: string) {
       if (err instanceof ApiError && err.status === 409) {
         const now = (err.body as { estimate_usd: number }).estimate_usd;
         toast.error(`The price changed to about ${usd(now)}. Check it and press again.`);
+        // ask again, so the button shows (and the next press confirms) the new price instead of the old one
+        void qc.invalidateQueries({ queryKey: ["run-estimate"] });
+        void qc.invalidateQueries({ queryKey: ["estimate"] });
         return;
       }
       toast.error(err instanceof Error ? err.message : "Couldn't start it");
