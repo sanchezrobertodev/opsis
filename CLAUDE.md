@@ -5,8 +5,8 @@ Character Creation, World Creation, Faceless Studio, Cinema Studio, 3D Jutsu, Li
 model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and an opt-in local ComfyUI.
 
 - **Setting it up for someone:** `AGENTS.md` (a runbook for agents: steps, checks, ports, what to leave to the person).
-- **Plan and roadmap:** `docs/PLAN.md` (source of truth; check which phase we're in before starting work).
-- **Detailed design:** `docs/research/06-architecture-blueprint.md`.
+- **Plan and releases:** `docs/PLAN.md` (the original plan and the releases since; what's in progress).
+- **Original design:** `docs/research/06-architecture-blueprint.md` (2026-10-06, kept as history; not current).
 - **Research:** `docs/research/01–05` (Higgsfield features, commercial APIs and pricing, open models and RunPod,
   Higgsfield's live model catalog). Model versions and prices were verified 2026-10-06 and go stale fast;
   re-verify before relying on them.

@@ -62,7 +62,7 @@ three short films in it.
   </tr>
   <tr>
     <td width="50%"><img src="docs/screenshots/designer.webp" alt="Design a character: a creature picked from picture tiles, four-legged, like an owl, horse-sized"><br><sub><b>Design a character</b>: a person or a creature from picture tiles</sub></td>
-    <td width="50%"><img src="docs/screenshots/keys.webp" alt="Settings, Keys: each provider's key, from .env or pasted here (the last four characters are blanked in this picture)"><br><sub><b>Settings &gt; Keys</b>: paste provider keys in the app, stored encrypted</sub></td>
+    <td width="50%"><img src="docs/screenshots/keys.webp" alt="Settings, Providers: each provider's key, from .env or pasted here (the last four characters are blanked in this picture)"><br><sub><b>Settings &gt; Providers</b>: paste provider keys in the app, stored encrypted</sub></td>
   </tr>
 </table>
 
@@ -196,7 +196,8 @@ The memory figures and run times are estimates, apart from Wan 2.2 5B and FLUX.2
 on RunPod's 96 GB card and haven't been measured on a consumer one. Weights larger than the card are streamed from
 system RAM, which is slower, so 64 GB of RAM helps. LTX-2.5 and Animate-2 use int8 files made for the comfy-kitchen
 kernels that ComfyUI 0.34's CUDA 13 build (the portable download) turns on. LTX-2.5's files are gated: accept the
-license at [huggingface.co/Lightricks/LTX-2.5](https://huggingface.co/Lightricks/LTX-2.5) and set `HF_TOKEN` first.
+license at [huggingface.co/Lightricks/LTX-2.5](https://huggingface.co/Lightricks/LTX-2.5) and set `HF_TOKEN` first,
+in the shell that starts `pnpm dev` or `setup_local.py` (a line in `.env` reaches only the compose containers).
 Every file, its folder and its source are listed in
 [`infra/runpod/wan-core/models.yaml`](infra/runpod/wan-core/models.yaml).
 
@@ -259,7 +260,7 @@ To try one paid route at a time, use `PROVIDER_MODE=mixed` with only that route 
 `LIVE_ROUTE_ALLOWLIST=kling-3.0@fal`. The price line under Takes names the provider a take will run on, and
 Settings shows where the money went, by feature and by model.
 
-When a model has more than one provider (Seedance 2.5 on Replicate, Pika or fal; Veo 3.1 on Google or fal; GPT Image
+When a model has more than one provider (Seedance 2.5 on Replicate, Pika or fal; Veo 3.1 on fal or Runway; GPT Image
 2.5 on Codex or fal), the Create form shows a **Provider** select. **Auto (cheapest)**, the default, runs each take on
 the cheapest provider that can and falls back to the next if it fails. A provider you pick runs every take, including
 "another take" from a take's card, and never falls back. Each option shows its price, and one that can't run the take

@@ -12,7 +12,7 @@ writes a route's price: a person reviews the report and fixes the YAML.
 
 The report goes to data/reports/schema-drift-<date>.md. Baselines live in registry/provider-schemas/ and are what
 the contract tests check routes against offline; after reviewing a change, fix the route's YAML and run --update.
-The owner's keys saved in Settings > Keys are used when the database is up; else .env's.
+The owner's keys saved in Settings > Providers are used when the database is up; else .env's.
 Exit code 1 means something needs a look (a schema or a price); 0 means nothing changed that affects a route.
 """
 
