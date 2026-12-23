@@ -14,9 +14,7 @@ import { Button, Segmented } from "@/components/ui/controls";
 
 // ---------------------------------------------------------------- trained identities (Soul ID), one per LoRA base
 
-// fal retires the Wan 2.2 endpoints on 2027-01-04, and Wan LoRAs stop loading with them (lora_train's own default
-// stays Wan, so runs stored before there was a choice train as they did)
-const TRAINER = "flux-3-klein-lora-trainer";
+const TRAINER = "flux-3-klein-lora-trainer"; // lora_train's own default
 const TRAINING_ASIDE = ["sheet", ...GRID_VIEWS];
 const MIN_PHOTOS = 10;
 const MAX_PHOTOS = 80;
@@ -26,8 +24,8 @@ const OR = new Intl.ListFormat("en", { type: "disjunction" });
 
 type Identity = { trigger?: string; steps?: number; trained_at?: string };
 
-/** The models that load a base's identity for a mentioned character, by name ("Wan 2.2 stills or Wan 2.2 with
- * characters"); "" when no model here does (one imported from another studio's). */
+/** The models that load a base's identity for a mentioned character, by name ("FLUX 3 Klein stills"); "" when no
+ * model here does (one trained for a model since retired, or imported from another studio's). */
 function loaders(models: ModelSummary[], base: string): string {
   return OR.format(models.filter((m) => m.lora_base === base && m.output_type !== "lora")
     .map((m) => m.name));

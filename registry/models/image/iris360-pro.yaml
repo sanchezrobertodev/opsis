@@ -1,0 +1,67 @@
+# yaml-language-server: $schema=../../schema/model.schema.json
+# Contract verified 2026-12-23 from fal's per-endpoint OpenAPI (speridlabs/iris360-pro) and its model page.
+id: iris360-pro
+name: Iris360 Pro
+family: iris
+vendor: speridlabs
+description: >-
+  A 360 panorama of a place from a description, up to ten photos of it, or both. Look around in it, grab views as
+  start frames and save it as a location.
+output_type: image
+status: active
+license_tier: commercial_api
+tags: [panorama, world, location]
+prompt: {max_chars: 2000, dialect: default}
+
+parameters:
+  - {name: size, label: Width, type: enum, options: [2048, 3200, 4096, 8192], default: 4096, ui: segmented,
+     help: "In pixels, twice the height. A grabbed view shows about a fifth of it; 8192 is the 4096 one upscaled."}
+  - {name: enhance_prompt, label: Enrich the description, type: bool, default: true, group: advanced}
+  - {name: seed, type: seed, group: advanced}
+
+modes:
+  - id: text_to_panorama
+    label: Description
+    ops: [world, panorama]
+    prompt: required
+  - id: photos_to_panorama
+    label: Photos
+    ops: [world, panorama]
+    prompt: optional  # what the photos don't show
+    medias:
+      - {role: image_references, kinds: [image], label: "Photos of one place (the first faces ahead)", required: true,
+         min: 1, max: 10}
+
+routes:
+  - id: iris360-pro@fal
+    provider: fal
+    modes:
+      text_to_panorama: {endpoint: speridlabs/iris360-pro}
+      photos_to_panorama: {endpoint: speridlabs/iris360-pro}
+    map:
+      params: {size: width, enhance_prompt: enhance_prompt, seed: seed}
+      media: {image_references: "image_urls[]"}
+    pricing:
+      basis: per_request
+      rates:
+        - {when: {size: 2048}, usd: 0.06}
+        - {when: {size: 3200}, usd: 0.186}
+        - {when: {size: 4096}, usd: 0.324}
+        - {when: {size: 8192}, usd: 0.348}
+      # fal lists one photo at 4096 as +$0.078 and ten at 8192 as +$0.0792 each, no rule for the rest
+      extra: [{quantity: input_images, usd: 0.08}]
+      verified: 2026-12-23
+      source: https://fal.ai/models/speridlabs/iris360-pro/llms.txt
+    output: {path: image.url, kind: image, meta: {projection: equirectangular}}
+
+examples:
+  - name: panorama_smoke
+    mode: text_to_panorama
+    prompt: A quiet stone courtyard at dusk, lanterns on the walls, an old fig tree in the middle.
+    params: {size: 2048}
+    smoke: true
+    expect: {cost_usd_range: [0.06, 0.06]}
+  - name: from_photos
+    mode: photos_to_panorama
+    media: {image_references: ["fixture:images/keyframe.png"]}
+    expect: {cost_usd_range: [0.324, 0.41]}  # the contract test prices it without counting the photo

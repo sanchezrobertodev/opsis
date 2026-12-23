@@ -516,8 +516,8 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
   against the local ComfyUI 0.34 (same version) before pushing: `/prompt` validates them without the models.
   Workflows: LTX-2.5 (`ltx-2.5`, t2v/i2v/flf2v with sound, the open default since 2026-10-10; two stages via
   its x2 latent upscaler), Wan 2.2 14B Fast (i2v only), Fun Camera, Wan-Move, VACE masked edit (`wan-vace`, `object_replace`, so Object
-  swap uses it with the tracked matte), VACE depth (`wan-vace-depth`, Jutsu 3D's depth pass once fal's retires on
-  2027-01-04: up to 5 s, one reference, an opening frame kept as frame 1), Animate-2 (`wan-animate-2`, motion transfer) and Uni3C camera copy
+  swap uses it with the tracked matte), VACE depth (`wan-vace-depth`, 3D blocking's
+  depth pass: up to 5 s, one reference, an opening frame kept as frame 1), Animate-2 (`wan-animate-2`, motion transfer) and Uni3C camera copy
   (`wan-uni3c`, high-noise expert only). Clip inputs are re-timed to 16 fps before upload (route `media_fps`, hosted
   afresh, not from the per-asset upload cache), so 81 frames cover 5 s of any clip; clip-driven ones size the output
   from the clip (`transforms/comfy.py:wan_clip_size`). New weights go in `models.yaml` with exact sizes; the
@@ -586,8 +586,8 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
   composites the edit over the original through the thresholded, grown and feathered matte.
 - Face swap (`face_swap` recipe; "Face swap a picture" and "Face swap a video" templates; consent required): a picture
   goes to a reference-editing image model (`multi_ref`, Nano Banana Pro by default: the picture then the face; it swaps the head,
-  face and hair, since a face-only edit barely shows), a clip to a `person_swap` mode (PixVerse Swap, cheap; H3 Max Recast, best, clips of 5-30 s; Wan 2.2
-  Animate replace, the whole person), its clip and photo slots found by kind. A saved `character` stands in with their
+  face and hair, since a face-only edit barely shows), a clip to a `person_swap` mode (PixVerse Swap, cheap; H3 Max Recast, best, clips of 5-30 s),
+  its clip and photo slots found by kind. A saved `character` stands in with their
   main picture, filled in by `resolve()`, which now runs before `validate()`. Slots can set `min_duration_s`.
 - The registry holder notices edited YAML in every process (stamps checked at most once a second), so the worker
   never misses a model the API accepts; a broken file keeps the last good registry.
@@ -665,23 +665,22 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
 ## Trained characters (Soul ID)
 - The `lora_train` recipe learns a character's face: `dataset` (local op `lora_dataset`: 10-80 of its photos zipped
   into an `archive` asset) -> `train` (the `trainer_model_id` input, a model whose mode does `lora_train`: by default
-  `wan-2.2-lora-trainer`, fal's Wan 2.2 trainer, $0.0045/step, captions written by fal; or
   `flux-3-klein-lora-trainer`, fal's FLUX 3 Klein base trainer, $0.0043/step, 100 at least; params a trainer lacks
   drop out) -> `attach` (local op `attach_lora`) -> an optional portrait from the first still model (by id) that loads
   the trainer's base and has a text mode. The trigger word defaults to a made-up word from the name; the character
   page's "Trained identity" panel lists one identity per base with the models that load it (`lora_base` on the model
   summary), picks the trainer (`useModelsFor("lora_train")`), starts runs and forgets one base at a time (`PATCH
   /elements/{id}` `clear_lora: <base>`).
-- A character keeps one identity per LoRA base: `element.lora = {base: {base, trigger, low, high, steps, run_id,
-  trained_at}}` (`director/elements.py:identities()` reads it, and one stored flat before the migration as its base's).
+- A character keeps one identity per LoRA base: `element.lora = {base: {base, trigger, low, steps, run_id, trained_at}}`
+  (`director/elements.py:identities()` reads it, and one stored flat before the migration as its base's; `low` is the
+  LoRA file, named for Wan 2.2's two experts, and identities trained for Wan also carry a `high`).
   The base is the trainer route's `output.meta.base` (`ModelSpec.lora_base()`, also on the model summary); training
   again for a base replaces only that one.
-- Models with `elements: {strategy: lora, lora_base: <base>}` (`wan-2.2-image` stills and `wan-2.2-lora` video for
-  `wan-2.2-a14b`; `flux-3-klein` stills for `flux-3-klein`, with prompt expansion off so the trigger word stays) load a
-  mentioned character's identity for their base: the resolver attaches the files in the mode's `auto` slots (`lora`,
-  `lora_high`; never shown in forms) and the mention reads "Name (trigger)". The `lora_list` transform turns the staged
-  links into fal's `loras`: on a mode with a `lora_high` slot (Wan's two experts) high-noise file on the high expert,
-  low on low and a single file on both (`transformer`); elsewhere plain `{path, scale}`.
+- Models with `elements: {strategy: lora, lora_base: <base>}` (`flux-3-klein` stills for `flux-3-klein`, with prompt
+  expansion off so the trigger word stays) load a mentioned character's identity for their base: the resolver attaches
+  the file in the mode's `auto` slot (`lora`; never shown in forms) and the mention reads "Name (trigger)". The
+  `lora_list` transform turns the staged links into fal's `loras` (`{path, scale}`). No model here loads a Wan 2.2
+  identity any more (fal ended Wan 2.2 on 2027-01-04); it's kept, and exported, but the panel says nothing uses it.
 - Export and import (`GET /elements/{id}/export`, the editor's Export, downloaded with credentials;
   `POST /elements/import`, Import on the Characters page; `characters/bundle.py`): a zip of
   `character.json` (format 1: kind, name, the handle, description, traits, profile, looks, the voice's model and params
@@ -700,9 +699,10 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
 - A scene is a `projects` row (`kind: jutsu3d`) whose document is `studio/jutsu3d/document.py` (objects, keyframe
   tracks, settings; a `world` object holds a splat and its collision mesh). Render passes are drawn on the editor's
   canvas (`RenderPanel.tsx:renderScene`), uploaded frame by frame (`api/routers/renders.py`) and joined by ffmpeg into
-  a video per pass, or stills at the camera's keys. The `jutsu3d` recipe makes those renders real: angles,
-  depth (the depth pass drives Wan VACE depth) or real (the picture pass re-rendered as live action by LTX-2.3 render to
-  real, op `render_to_real`; `lib/jutsu3d.ts:realParams` sizes it to the render, 720p up to about 6 s, else 480p).
+  a video per pass, or stills at the camera's keys. The `jutsu3d` recipe makes those renders real: angles, depth (the
+  depth pass drives Wan VACE depth) or real (the picture pass re-rendered as live action by LTX-2.3 render to real, op
+  `render_to_real`; `lib/jutsu3d.ts:realParams` sizes it to the render, 720p up to about 6 s, else 480p). A timeline
+  longer than the model takes is rendered only that far.
 - Rigged models play clips on the timeline: a model object's `animation` (`{clip, source_asset_id, start, offset,
   speed, loop}`) names a clip in its own GLB or in another on the same skeleton (bones match by name), e.g. a rigging
   job's walking or running GLB. `SceneObjects.tsx:Animated` clones the rig (SkeletonUtils), poses it with a paused
@@ -717,6 +717,9 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
   thumbnail gets a new file name each time, since `/media` is cached as immutable per key.
 - Splats render with Spark (`components/three/Splat.tsx`): one `SparkLayer` per canvas, worlds flipped from OpenCV
   axes, `spark.update()` before each captured frame; data passes hide splats and draw the collision mesh instead.
+- Worlds makes places with any `world` mode: 360 panoramas (`iris360-pro`, fal, from words or up to 10 photos;
+  stored with `projection: equirectangular`) and splat worlds (`marble`, until World Labs ends its API on 2027-01-08;
+  after that worlds are uploaded, and "Make a world from it" goes with the last model that makes one).
 - `worldlabs` (Marble, `WORLDLABS_API_KEY`): submit returns an operation, polled until `done`; it can't be canceled.
   Besides text and a picture, Marble takes several pictures (`multi_image_to_world`, `image_references`: up to 4, each
   facing a direction when `views_facing: around`, or up to 8 overlapping photos with Auto layout, `reconstruct_images`;

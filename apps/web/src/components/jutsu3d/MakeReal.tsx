@@ -8,7 +8,7 @@ import { ApiError, type Asset, mediaUrl } from "@/lib/api";
 import { cn, usd } from "@/lib/cn";
 import { useDebounced } from "@/lib/hooks";
 import { realParams, type SceneDoc, useSceneProject } from "@/lib/jutsu3d";
-import { useRegistry } from "@/lib/queries";
+import { useModel, useRegistry } from "@/lib/queries";
 import { type RunCreate, useEstimateRun, useProjectRuns, useStartRun } from "@/lib/runs";
 import { Button, Field, Segmented, Select } from "@/components/ui/controls";
 import { defaultModel } from "@/components/create/ModelPicker";
@@ -57,6 +57,11 @@ export function MakeReal({ doc, handleRef, projectId }: {
   const models = (registry?.models ?? []).filter((m) => m.output_type === "video" && m.kind !== "virtual"
     && m.modes.some((x) => x.ops.includes(op)));
   const modelId = models.some((m) => m.id === chosen) ? chosen! : defaultModel(models, PREFERRED[op]);
+  const { data: model } = useModel(modelId);
+  // a long timeline is rendered only as far as the model will go
+  const longest = path === "real" ? real.seconds
+    : model?.modes.find((m) => m.ops.includes(op))?.medias.find((s) => s.role === "control_video")?.max_duration_s ?? Infinity;
+  const cut = path === "real" ? real.cut : path === "depth" && doc.timeline.duration > longest;
 
   const body: RunCreate | null = ready && modelId && prompt.trim() ? {
     recipe: "jutsu3d",
@@ -82,8 +87,7 @@ export function MakeReal({ doc, handleRef, projectId }: {
         const made = await renderScene(handleRef.current, doc, projectId, v, ["beauty"], "stills", setRendering);
         setInputs({ path, stills: made.map((m) => m.asset), film: null, version: v });
       } else {
-        // a long timeline is rendered only as far as render-to-real will go (its clip slot takes 20 s)
-        const filmDoc = path === "real" && real.cut ? { ...doc, timeline: { ...doc.timeline, duration: real.seconds } } : doc;
+        const filmDoc = cut ? { ...doc, timeline: { ...doc.timeline, duration: longest } } : doc;
         const film = await renderScene(handleRef.current, filmDoc, projectId, v, [path === "real" ? "beauty" : "depth"], "film",
                                        (f) => setRendering(opening ? f * 0.9 : f));
         const first = opening ? await renderScene(handleRef.current, doc, projectId, v, ["beauty"], "stills", undefined, [0]) : [];
@@ -126,9 +130,9 @@ export function MakeReal({ doc, handleRef, projectId }: {
       <p className="text-2xs leading-relaxed text-faint">
         {path === "angles"
           ? `${keys.length} still${keys.length > 1 ? "s" : ""} at the shot camera's keys, each redrawn as a finished frame, then animated ${keys.length > 1 ? "from one to the next" : "from it"}. Key the camera at more moments for more angles.`
-          : path === "depth" ? "The depth pass of the whole timeline steers the model, so motion and shapes follow your blocking exactly."
-          : `The picture pass of the whole timeline is re-rendered as live action, keeping its framing and motion${
-              real.cut ? `; the model makes the first ${real.seconds.toFixed(0)} s` : ""}.`}
+          : (path === "depth" ? "The depth pass of the whole timeline steers the model, so motion and shapes follow your blocking exactly"
+            : "The picture pass of the whole timeline is re-rendered as live action, keeping its framing and motion")
+            + (cut ? `; the model makes the first ${longest.toFixed(0)} s.` : ".")}
       </p>
       {path !== "angles" && (
         <label className="flex items-center gap-2 text-xs text-muted">

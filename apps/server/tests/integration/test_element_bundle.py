@@ -168,7 +168,7 @@ async def test_an_export_leaves_out_a_lost_picture_and_an_import_a_voice_no_mode
 
     # from a studio whose voice is on a model this one has but that doesn't speak
     members["character.json"] = json.dumps(
-        {**doc, "voice": {"model_id": "wan-2.2-image", "params": {}}}
+        {**doc, "voice": {"model_id": "flux-3-klein", "params": {}}}
     ).encode()
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as z:

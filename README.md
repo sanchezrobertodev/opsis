@@ -74,7 +74,7 @@ Across every studio:
 - **Mock first.** By default every hosted and RunPod model answers with a labelled test clip, so the app works
   without a GPU or keys. Local models run for real once ComfyUI is up and has their files.
 - **Characters stay themselves.** A saved character's pictures attach to any prompt that mentions them; models that
-  take a LoRA load the identity trained for them instead (Wan 2.2's or FLUX 3 Klein's). A look (`@maya:winter`)
+  take a LoRA load the identity trained for them instead (FLUX 3 Klein's). A look (`@maya:winter`)
   attaches that outfit's pictures first, and a cast (`@crew`) shares the reference slots among its characters. Claude
   can check a take against their pictures and say what differs. A character exports as a zip (pictures, looks,
   profile, voice and identities) that another studio can import.

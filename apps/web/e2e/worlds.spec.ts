@@ -1,15 +1,26 @@
 import { expect, test } from "@playwright/test";
 
-test("Worlds: a draft world is made, explored, saved as a location and filmed in 3D blocking", async ({ page }) => {
-  test.setTimeout(150_000);
+const API = "http://127.0.0.1:8400";
+const PROPS = ["x", "y", "z", "f_dc_0", "f_dc_1", "f_dc_2", "opacity", "scale_0", "scale_1", "scale_2", "rot_0", "rot_1", "rot_2", "rot_3"];
+
+/** A tiny Gaussian-splat world: a row of dots in front of the viewer, in the common 3DGS PLY layout. */
+function splat() {
+  const dots = Array.from({ length: 200 }, (_, i) => [(i - 100) / 25, 0, 4, 1, 0, 0, 3, -2, -2, -2, 1, 0, 0, 0]);
+  const header = `ply\nformat binary_little_endian 1.0\nelement vertex ${dots.length}\n`
+    + PROPS.map((p) => `property float ${p}\n`).join("") + "end_header\n";
+  return Buffer.concat([Buffer.from(header), Buffer.from(new Float32Array(dots.flat()).buffer)]);
+}
+
+test("Worlds: a panorama is made, looked around in and saved as a location", async ({ page }) => {
+  test.setTimeout(120_000);
   const place = `e2e harbour ${Date.now()}`;
   await page.goto("/worlds");
+  await page.getByRole("combobox", { name: "Model" }).selectOption("iris360-pro");
   await page.getByLabel("Describe it").fill(`${place}, fishing boats at the quay, a lighthouse`);
-  await page.getByRole("radio", { name: "Draft" }).click();
-  await expect(page.getByText(/^Free mock run; live it would cost about \$0\.184/)).toBeVisible();
-  await page.getByRole("button", { name: "Make the world" }).click();
+  await page.getByRole("radio", { name: "2048" }).click();
+  await expect(page.getByText(/^Free mock run; live it would cost about \$0\.060?$/)).toBeVisible();
+  await page.getByRole("button", { name: "Make the place" }).click();
 
-  // when it's made it opens; its 360 panorama comes with it
   await expect(page.getByRole("heading", { level: 1, name: new RegExp(place) })).toBeVisible({ timeout: 90_000 });
   await expect(page.getByRole("region", { name: "Panoramas" }).getByRole("button", { name: new RegExp(place) }))
     .toBeVisible();
@@ -22,7 +33,16 @@ test("Worlds: a draft world is made, explored, saved as a location and filmed in
   await expect(dialog.getByLabel("Name")).toHaveValue(place);
   await dialog.getByRole("button", { name: "Save location" }).click();
   await expect(page.getByText(/Mention it as @/)).toBeVisible();
+});
 
+test("Worlds: an uploaded splat world opens and is filmed in 3D blocking", async ({ page, request }) => {
+  const place = `e2e yard ${Date.now()}`;
+  const up = await request.post(`${API}/uploads`, { headers: { origin: "http://localhost:3000" },
+    multipart: { file: { name: `${place}.ply`, mimeType: "application/octet-stream", buffer: splat() } } });
+  expect(up.ok(), await up.text()).toBeTruthy();
+
+  await page.goto("/worlds");
+  await page.getByRole("region", { name: "Worlds" }).getByRole("button", { name: new RegExp(place) }).click();
   await page.getByRole("button", { name: "Film it in 3D blocking" }).click();
   await expect(page).toHaveURL(/\/jutsu3d\/[0-9a-f-]{36}$/, { timeout: 15_000 });
   await expect(page.getByRole("region", { name: "Outliner" }).getByRole("button", { name: new RegExp(`^${place}`) }))

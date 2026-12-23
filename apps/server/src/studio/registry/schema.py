@@ -29,8 +29,7 @@ MediaRole = Literal[
     "driving_video",  # motion transfer: whose movement is copied
     "input_image",  # an image a tool works on (segmentation)
     "training_data",  # a zip of pictures a trainer learns from (LoRA training)
-    "lora",  # LoRA weights; on two-expert models (Wan 2.2) the low-noise expert's
-    "lora_high",  # the high-noise expert's LoRA weights (Wan 2.2)
+    "lora",  # LoRA weights
     "input_model",  # a 3D model (GLB) a tool works on (rigging)
 ]
 # mask / mask_video: black-and-white mattes (white = the selected object), kept apart from ordinary media

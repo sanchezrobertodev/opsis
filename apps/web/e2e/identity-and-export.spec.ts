@@ -8,11 +8,11 @@ const summary = (id: string, name: string, output_type: string, ops: string[], l
   id, name, kind: "model", family: "test", vendor: "test", description: "", output_type, status: "active",
   license_tier: "commercial", tags: [], runnable: true, modes: [{ id: "m", label: "M", ops }], lora_base });
 const MODELS = [
-  summary("wan-2.2-lora-trainer", "Wan 2.2 character LoRA trainer", "lora", ["lora_train"], "wan-2.2-a14b"),
   summary("flux-3-klein-lora-trainer", "FLUX 3 Klein character LoRA trainer", "lora", ["lora_train"], "flux-3-klein"),
-  summary("wan-2.2-image", "Wan 2.2 stills", "image", ["t2i"], "wan-2.2-a14b"),
-  summary("wan-2.2-lora", "Wan 2.2 with characters", "video", ["t2v"], "wan-2.2-a14b"),
+  summary("other-trainer", "Other LoRA trainer", "lora", ["lora_train"], "other-base"),
   summary("flux-3-klein", "FLUX 3 Klein stills", "image", ["t2i"], "flux-3-klein"),
+  summary("other-image", "Other stills", "image", ["t2i"], "other-base"),
+  summary("other-video", "Other clips", "video", ["t2v"], "other-base"),
 ];
 const asset = (id: string, title: string) => ({
   id, kind: "image", status: "ready", source: "upload", mime: "image/webp", url: `/media/${id}.webp`, thumb_url: null,
@@ -26,7 +26,8 @@ const identity = (base: string, trigger: string, steps: number) =>
 const maya = (id: string, slug: string) => ({
   id, kind: "character", name: "Maya", slug, handle: `@${slug}`, description: "a tall woman with short silver hair",
   attributes: {}, voice: null, cover: PHOTOS[0], looks: {}, members: [], created_at: "2026-11-17T10:00:00Z",
-  lora: { "wan-2.2-a14b": identity("wan-2.2-a14b", "mayazqwan", 1000), "flux-3-klein": identity("flux-3-klein", "mayazqflux", 600) },
+  lora: { "wan-2.2-a14b": identity("wan-2.2-a14b", "mayazqwan", 800), "other-base": identity("other-base", "mayazqother", 1000),
+    "flux-3-klein": identity("flux-3-klein", "mayazqflux", 600) },
   images: [...PHOTOS.map((a, n) => ({ asset: a, view: "front", is_primary: n === 0, look: null })),
     { asset: asset("maya-sheet", "Maya sheet"), view: "sheet", is_primary: false, look: null }], // never trained on
   profile: { personality: "", backstory: "", catchphrases: [], speech: "" },
@@ -72,15 +73,16 @@ test("trained identities: one per base, named by the models that load it, forgot
   await page.goto("/characters");
   await page.getByRole("button", { name: "Maya, Character" }).click();
   const panel = page.getByRole("dialog", { name: "Maya" }).getByRole("region", { name: "Trained identity" });
-  await expect(panel).toContainText("with 1,000 steps. Write @maya on Wan 2.2 stills or Wan 2.2 with characters and this "
-    + "face comes along; the trigger word mayazqwan goes into the prompt for you.");
+  await expect(panel).toContainText("with 1,000 steps. Write @maya on Other stills or Other clips and this face comes "
+    + "along; the trigger word mayazqother goes into the prompt for you.");
   await expect(panel).toContainText("with 600 steps. Write @maya on FLUX 3 Klein stills and this face comes along; the "
     + "trigger word mayazqflux");
+  await expect(panel).toContainText("with 800 steps. No model here loads it (it was trained for wan-2.2-a14b)."); // retired
 
   await panel.getByRole("button", { name: "Forget the identity for FLUX 3 Klein stills" }).click();
   await expect.poll(() => sent.patch).toEqual([{ clear_voice: false, clear_lora: "flux-3-klein" }]);
   await expect(page.getByText("Forgot Maya's identity for FLUX 3 Klein stills")).toBeVisible();
-  await expect(panel.getByRole("button", { name: /^Forget/ })).toHaveCount(1); // Wan 2.2's stays
+  await expect(panel.getByRole("button", { name: /^Forget/ })).toHaveCount(2); // the others stay
   // focus isn't lost with the button that had it: Forget's goes to Train, Train's into the form, Cancel's back
   const again = panel.getByRole("button", { name: "Train an identity" });
   await expect(again).toBeFocused();
@@ -90,11 +92,11 @@ test("trained identities: one per base, named by the models that load it, forgot
   await expect(again).toBeFocused();
 
   await again.click();
-  await expect(panel.getByLabel("Trainer")).toHaveValue("flux-3-klein-lora-trainer"); // Wan's retire on 2027-01-04
+  await expect(panel.getByLabel("Trainer")).toHaveValue("flux-3-klein-lora-trainer");
   await expect(panel).toContainText("Afterwards, FLUX 3 Klein stills keeps it wherever a prompt mentions @maya.");
-  await panel.getByLabel("Trainer").selectOption("wan-2.2-lora-trainer");
-  await expect(panel).toContainText("Afterwards, Wan 2.2 stills or Wan 2.2 with characters keeps it wherever a prompt "
-    + "mentions @maya, replacing the one trained before.");
+  await panel.getByLabel("Trainer").selectOption("other-trainer");
+  await expect(panel).toContainText("Afterwards, Other stills or Other clips keeps it wherever a prompt mentions @maya, "
+    + "replacing the one trained before.");
   await panel.getByLabel("Trainer").selectOption("flux-3-klein-lora-trainer");
   await expect.poll(() => sent.estimate?.at(-1)?.input).toMatchObject({ trainer_model_id: "flux-3-klein-lora-trainer" });
   const train = panel.getByRole("button", { name: /^Train identity/ });

@@ -10,6 +10,7 @@ description: >-
   FLUX 3 Klein identity and its LoRA loads, so the face holds from picture to picture.
 output_type: image
 status: active
+replaces: [wan-2.2-image]
 license_tier: commercial_api
 tags: [keyframes, characters, lora]
 prompt: {max_chars: 3000, dialect: flux, supports_negative: true}
