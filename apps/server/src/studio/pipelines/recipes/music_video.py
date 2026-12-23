@@ -212,7 +212,7 @@ class MusicVideoRecipe(Recipe):
         ]
         if inp.song is None:
             checks.append((inp.music_model, lambda s: mode_with_op(s, "song"), "sing a song from its lyrics"))
-            if inp.video_model in reg.models and inp.minutes * 60 > (cover := inp.max_shots * self._max_s(inp, reg)):
+            if reg.model(inp.video_model) and inp.minutes * 60 > (cover := inp.max_shots * self._max_s(inp, reg)):
                 errors.append(f"{inp.max_shots} shots cover at most {cover:.0f} s; raise the shot limit or ask for a "
                               f"shorter song than {inp.minutes:g} minutes")
         for model_id, find, what in checks:

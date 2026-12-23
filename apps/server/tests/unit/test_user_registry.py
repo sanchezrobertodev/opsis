@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 
+from studio.api.routers import presets
 from studio.config import get_settings
 from studio.providers.comfy_workflows import registry_workflow_dirs
 from studio.registry import loader
@@ -49,7 +50,7 @@ def test_your_specs_load_alongside_the_built_ins(tmp_path):
     assert load_registry(BUILTIN, tmp_path / "missing").hash == load_registry(BUILTIN).hash
 
 
-def test_your_files_that_name_a_removed_model_still_load(tmp_path):
+async def test_your_files_that_name_a_removed_model_still_load(tmp_path, monkeypatch):
     """One preset saved for a removed model, with settings its successor doesn't take or a field that chooses from it,
     must not cost you all your own files."""
     _copy("models/image/flux-2-klein-4b.yaml", tmp_path / "models" / "my-flux.yaml", ("flux-2-klein-4b", "my-flux"),
@@ -61,6 +62,9 @@ def test_your_files_that_name_a_removed_model_still_load(tmp_path):
         "fields: [{key: shape, label: Shape, choices: old-flux.aspect_ratio}]}", encoding="utf-8")
     reg = load_registry(BUILTIN, tmp_path)
     assert reg.presets["mine"].fields[0].options == reg.models["my-flux"].param("aspect_ratio").options
+    monkeypatch.setattr(presets, "get_registry", lambda: reg)
+    mine = next(p for p in await presets.list_presets() if p.id == "mine")  # and the gallery still shows it
+    assert mine.model_id == "my-flux" and mine.aspect_ratio == reg.models["my-flux"].param("aspect_ratio").default
 
 
 def test_errors_name_your_file(tmp_path):

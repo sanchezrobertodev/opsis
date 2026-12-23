@@ -7,7 +7,7 @@ from studio.director.compiler import ShotDirection
 from studio.director.library import FIELD_SECTIONS, get_library
 from studio.domain.generations import GenerationRequestError
 from studio.registry.loader import Registry, get_registry
-from studio.registry.presets import PresetError, render
+from studio.registry.presets import PresetError, fitted_params, render
 from studio.registry.pricing import estimate
 from studio.registry.routing import local_only
 from studio.registry.schema import ModelSpec, PresetSpec
@@ -16,7 +16,7 @@ router = APIRouter(prefix="/presets", tags=["presets"])
 
 
 def _live_price(reg: Registry, spec: ModelSpec, preset: PresetSpec) -> float | None:
-    params = {p.name: p.default for p in spec.params_for(preset.mode) if p.default is not None} | preset.params
+    params = {p.name: p.default for p in spec.params_for(preset.mode) if p.default is not None} | fitted_params(reg, preset)
     prices = []
     for route in spec.routes:
         provider = reg.providers.get(route.provider)
@@ -39,7 +39,7 @@ def _out(reg: Registry, preset: PresetSpec) -> PresetOut:
     look = [item.label for name, section in FIELD_SECTIONS.items()
             if (item := library.look(section, getattr(direction, name)))]
     ar_param = spec.param("aspect_ratio")
-    aspect = str(preset.params.get("aspect_ratio") or (ar_param.default if ar_param else None) or "16:9")
+    aspect = str(fitted_params(reg, preset).get("aspect_ratio") or (ar_param.default if ar_param else None) or "16:9")
     local = local_only(reg, spec)  # a model that also runs on RunPod or a hosted API shows its live price
     return PresetOut(
         id=preset.id, name=preset.name, category=preset.category, summary=preset.summary, tags=preset.tags,
@@ -58,7 +58,7 @@ async def list_presets() -> list[PresetOut]:
     """The effects and presets gallery."""
     reg = get_registry()
     order = ["camera", "effects", "look", "character", "product", "social", "edit"]
-    presets = [p for p in reg.presets.values() if p.status == "active" and p.model_id in reg.models]
+    presets = [p for p in reg.presets.values() if p.status == "active" and reg.model(p.model_id)]
     presets.sort(key=lambda p: (order.index(p.category), p.name))
     return [_out(reg, p) for p in presets]
 

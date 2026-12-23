@@ -83,6 +83,13 @@ def _sample(fields: list[PresetField]) -> dict[str, str]:
     return {f.key: f.options[0] if f.options else f.placeholder or f.label for f in fields}
 
 
+def fitted_params(reg: Registry, preset: PresetSpec) -> dict[str, Any]:
+    """The preset's settings; a removed model's are fitted to the one that took over, as they are when it runs."""
+    if preset.model_id in reg.models:
+        return preset.params
+    return resolve(reg, reg.models[preset.model_id], preset.mode, preset.params, None, preset.model_id).params
+
+
 def lint_presets(reg: Registry, library: DirectorLibrary | None = None) -> list[str]:
     """`library`: the vocabulary the registry loaded with (the studio's own by default)."""
     from studio.director.compiler import ShotDirection, unknown_ids
@@ -120,10 +127,8 @@ def lint_presets(reg: Registry, library: DirectorLibrary | None = None) -> list[
         refs = [MediaRef(role=i.role, asset_id=f"lint-{i.role}", kind=mode.slot(i.role).kinds[0])  # type: ignore[union-attr]
                 for i in p.inputs if mode.slot(i.role)]
         sample = render_prompt(p, _sample(p.fields))
-        # a removed model's settings are fitted to the one that took over, as they are when the preset runs
-        params = p.params if p.model_id in reg.models else resolve(reg, spec, p.mode, p.params, None, p.model_id).params
         try:
-            norm = normalize(spec, p.mode, sample, params, refs)
+            norm = normalize(spec, p.mode, sample, fitted_params(reg, p), refs)
             errors += [f"{where}: {w}" for w in norm.warnings if "unknown parameter" in w]
         except RequestError as exc:
             errors += [f"{where}: {e}" for e in exc.errors]
