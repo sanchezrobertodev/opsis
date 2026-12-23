@@ -113,7 +113,7 @@ for image in opsis-server opsis-web; do
     podman tag "localhost/$image:latest" "localhost/$image:previous" 2>/dev/null || true
     podman tag "localhost/$image:next" "localhost/$image:latest"
   fi
-  podman untag "localhost/$image:next"
+  podman untag "localhost/$image:next" "localhost/$image:next"  # with one name, untag strips every tag, :latest too
 done
 
 echo "==> restarting the API, worker and web app"
