@@ -25,7 +25,7 @@ async def comfy_stats(url: str) -> dict[str, Any] | None:
     stats: dict[str, Any] | None
     try:
         async with httpx.AsyncClient(timeout=1.5) as client:
-            r = await client.get(f"{url.rstrip('/')}/system_stats")
+            r = await client.get(f"{url.rstrip('/')}/api/system_stats")
             stats = r.json() if r.status_code == 200 else None
     except httpx.ReadTimeout:
         stats = {**((hit and hit[1]) or {}), "busy": True}

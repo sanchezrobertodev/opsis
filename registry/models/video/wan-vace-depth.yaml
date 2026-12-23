@@ -5,10 +5,11 @@ family: wan
 vendor: alibaba
 description: >-
   A video that follows a depth video's shapes and motion (a 3D blocking render, white near the camera), styled by
-  the prompt and a reference picture. Wan 2.1 VACE 14B on your own RunPod endpoint or ComfyUI, up to 5 s.
+  the prompt and a reference picture. Wan 2.1 VACE 14B on your own RunPod endpoint or ComfyUI, up to 5 s. Its
+  speed-up file (CausVid) is licensed for non-commercial use only.
 output_type: video
 status: active
-license_tier: open_permissive   # Apache 2.0 (Wan 2.1 VACE)
+license_tier: open_restricted   # Wan 2.1 VACE is Apache 2.0, its CausVid LoRA CC BY-NC 4.0 (non-commercial)
 tags: [depth, control, vace, 3d-blocking]
 prompt: {max_chars: 2000, dialect: wan}
 

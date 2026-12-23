@@ -71,7 +71,7 @@ def gpu_name() -> str:
 
 
 def comfy(method: str, path: str, **kwargs: Any) -> requests.Response:
-    return requests.request(method, f"http://{COMFY}{path}", timeout=kwargs.pop("timeout", 30), **kwargs)
+    return requests.request(method, f"http://{COMFY}/api{path}", timeout=kwargs.pop("timeout", 30), **kwargs)
 
 
 def comfy_alive() -> bool:

@@ -3,10 +3,12 @@ id: flux-2-klein-4b
 name: FLUX.2 klein 4B (local)
 family: flux
 vendor: black-forest-labs
-description: Open-weights FLUX.2 klein on your own GPU, upscaled 1.5x. Free keyframes and stills.
+description: >-
+  Open-weights FLUX.2 klein on your own GPU, upscaled 1.5x. Free keyframes and stills. The upscaler (NMKD Siax) is
+  licensed for non-commercial use only.
 output_type: image
 status: active
-license_tier: open_permissive   # the 4B checkpoint is Apache 2.0 (the 9B is not)
+license_tier: open_restricted   # the 4B checkpoint is Apache 2.0 (the 9B is not), its NMKD Siax upscaler non-commercial
 tags: [local, free, open-weights, keyframes]
 prompt: {max_chars: 2000, dialect: flux, supports_negative: true}
 aspect_ratios: ["1:1", "16:9", "9:16", "4:3", "3:4"]

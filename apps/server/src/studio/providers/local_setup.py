@@ -134,7 +134,7 @@ def comfy_at(url: str) -> Comfy | None:
     """The running ComfyUI at `url`, or None when it doesn't answer."""
     try:
         with httpx.Client(base_url=url, timeout=10) as client:
-            stats = client.get("/system_stats").raise_for_status().json()
+            stats = client.get("/api/system_stats").raise_for_status().json()
             paths = client.get("/internal/folder_paths").raise_for_status().json()
     except (httpx.HTTPError, ValueError):
         return None

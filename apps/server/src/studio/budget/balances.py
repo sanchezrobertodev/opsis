@@ -65,13 +65,12 @@ async def _fal(c: httpx.AsyncClient, key: str) -> dict[str, Any]:
 
 
 async def _runpod(c: httpx.AsyncClient, key: str) -> dict[str, Any]:
-    r = await c.post("https://api.runpod.io/graphql", headers={"Authorization": f"Bearer {key}"},
-                     json={"query": "query { myself { clientBalance currentSpendPerHr } }"})
+    r = await c.get("https://api.runpod.io/v2/billing/balance", headers={"Authorization": f"Bearer {key}"})
+    if r.status_code in (401, 403):
+        return {"status": "unavailable", "detail": "this key can't read the balance (RunPod needs one that can read billing)"}
     r.raise_for_status()
-    me = (r.json().get("data") or {}).get("myself") or {}
-    per_hour = me.get("currentSpendPerHr") or 0
-    detail = f"spending ${per_hour:.3f} an hour now (storage and running workers)" if per_hour else None
-    return {"amount": me.get("clientBalance"), "unit": "usd", "usd": me.get("clientBalance"), "detail": detail}
+    amount = r.json().get("balanceAmount")
+    return {"amount": amount, "unit": "usd", "usd": amount}
 
 
 async def _runway(c: httpx.AsyncClient, key: str) -> dict[str, Any]:
