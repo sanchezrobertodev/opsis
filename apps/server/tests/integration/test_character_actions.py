@@ -50,7 +50,7 @@ def ids(element: dict) -> list[str]:
 async def take(client, queue, prompt: str) -> str:
     """A picture made on the mock from a prompt (mentions attach their pictures, as in any take)."""
     r = await client.post(
-        "/generations", json={"model_id": "nano-banana-2", "mode": "edit", "prompt": prompt}
+        "/generations", json={"model_id": "nano-banana-3", "mode": "edit", "prompt": prompt}
     )
     assert r.status_code == 201, r.text
     await drain(queue)

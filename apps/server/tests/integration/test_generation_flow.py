@@ -104,7 +104,7 @@ async def test_text_to_video_end_to_end(client, in_memory_queue):
 
 
 async def test_idempotency_key_returns_same_generation(client, in_memory_queue):
-    body = {"model_id": "nano-banana-2", "mode": "t2i", "prompt": "idem"}
+    body = {"model_id": "nano-banana-3", "mode": "t2i", "prompt": "idem"}
     a = await client.post("/generations", json=body, headers={"Idempotency-Key": "k-1"})
     b = await client.post("/generations", json=body, headers={"Idempotency-Key": "k-1"})
     assert a.json()["id"] == b.json()["id"]
@@ -174,7 +174,7 @@ async def test_upload_then_image_to_video_records_lineage(client):
 
 
 async def test_multi_image_output_and_library_listing(client):
-    out = await create(client, model_id="nano-banana-2", mode="t2i", prompt="two", params={"num_images": 2})
+    out = await create(client, model_id="nano-banana-3", mode="t2i", prompt="two", params={"num_images": 2})
     gen = await drive(uuid.UUID(out["id"]))
     assert gen.status == GenStatus.succeeded
     page = (await client.get("/assets", params={"kind": "image", "source": "generation"})).json()
@@ -256,7 +256,7 @@ async def test_the_reaper_ends_takes_a_cap_left_paused(db, in_memory_queue):
 
 
 async def test_files_land_under_media_root(client):
-    out = await create(client, model_id="nano-banana-2", mode="t2i", prompt="disk")
+    out = await create(client, model_id="nano-banana-3", mode="t2i", prompt="disk")
     await drive(uuid.UUID(out["id"]))
     async with session_scope() as s:
         asset = (await s.execute(select(Asset).where(Asset.generation_id == uuid.UUID(out["id"])))).scalar_one()
@@ -296,7 +296,7 @@ def test_a_reported_cost_is_read_the_same_way_everywhere():
 
 
 async def test_deleting_a_take_removes_its_files_and_keeps_what_others_use(client):
-    out = await create(client, model_id="nano-banana-2", mode="t2i", prompt="tidy up", params={"num_images": 2})
+    out = await create(client, model_id="nano-banana-3", mode="t2i", prompt="tidy up", params={"num_images": 2})
     gen_id = uuid.UUID(out["id"])
     assert (await client.delete(f"/generations/{out['id']}")).status_code == 409  # still queued
     await drive(gen_id)
@@ -334,7 +334,7 @@ async def test_deleting_a_take_removes_its_files_and_keeps_what_others_use(clien
 
 
 async def test_a_take_whose_last_file_is_deleted_leaves_history(client):
-    out = await create(client, model_id="nano-banana-2", mode="t2i", prompt="two of them", params={"num_images": 2})
+    out = await create(client, model_id="nano-banana-3", mode="t2i", prompt="two of them", params={"num_images": 2})
     await drive(uuid.UUID(out["id"]))
     async with session_scope() as s:
         first, second = (await s.execute(select(Asset.id).where(Asset.generation_id == uuid.UUID(out["id"]))
@@ -352,7 +352,7 @@ async def test_a_take_whose_last_file_is_deleted_leaves_history(client):
 async def test_what_a_running_runs_take_made_is_kept_until_the_run_ends(client):
     from studio.db.models import PipelineRun, RunStatus
 
-    out = await create(client, model_id="nano-banana-2", mode="t2i", prompt="for the run")
+    out = await create(client, model_id="nano-banana-3", mode="t2i", prompt="for the run")
     gen = await drive(uuid.UUID(out["id"]))
     async with session_scope() as s:  # the take finished; its step hasn't taken the output in yet
         run = PipelineRun(user_id=gen.user_id, recipe="sequence", title="still going", status=RunStatus.running)

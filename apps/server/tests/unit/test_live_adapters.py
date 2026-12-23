@@ -238,6 +238,13 @@ async def test_fal_lifecycle(keys):
     assert await a.cancel(rt, res.job_id) and fake.calls[-1][0] == "cancel"
 
 
+async def test_fal_reports_a_cost_the_result_gives(keys):
+    done = await FalAdapter(client=FakeFal([fal_client.Completed(logs=[], metrics={})], result={
+        "images": [{"url": "https://v3.fal.media/files/a.png"}], "usage": {"cost": 0.0412, "input_tokens": 9}})).poll(
+        route(kind="image", path="images"), "google/nano-banana-3::r1")
+    assert done.status == "succeeded" and done.usage == {"cost_usd": 0.0412}
+
+
 @respx.mock
 async def test_fal_errors(keys):
     submit = respx.post(f"{FQ}/fal-ai/x")
@@ -367,7 +374,7 @@ async def test_nano_banana_is_synchronous_and_multi_image(tmp_path, monkeypatch)
     fake = FakeGenAI()
     a, rt = GoogleGenAIAdapter(client=fake), route(kind="image", path="images")
     a.store.root = tmp_path / "results"
-    res = await a.submit(rt, "gemini-3.1-flash-image", {"prompt": "ramen", "num_images": 2, "resolution": "2k",
+    res = await a.submit(rt, "gemini-nano-banana-3", {"prompt": "ramen", "num_images": 2, "resolution": "2k",
                                                         "aspect_ratio": "16:9"}, client_ref="c")
     assert len(fake.generated) == 2 and fake.generated[0]["config"].image_config.image_size == "2K"
     assert fake.generated[0]["config"].seed is None  # no seed asked for: none sent
@@ -399,7 +406,7 @@ async def test_a_google_gateway_error_on_submit_is_never_resent(tmp_path):
     with pytest.raises(AmbiguousSubmitError):  # Veo may already be rendering (and billing) it
         await a.submit(route(), "veo-3.1", {"prompt": "x"}, client_ref="c")
     with pytest.raises(AmbiguousSubmitError):
-        await a.submit(route(kind="image", path="images"), "gemini-3.1-flash-image", {"prompt": "x"}, client_ref="c")
+        await a.submit(route(kind="image", path="images"), "gemini-nano-banana-3", {"prompt": "x"}, client_ref="c")
     answers = iter([503, 504])
 
     async def mixed(*args, **kwargs):  # an overloaded first call must not hide a later one that may have drawn
@@ -407,7 +414,7 @@ async def test_a_google_gateway_error_on_submit_is_never_resent(tmp_path):
 
     fake.aio.models.generate_content = mixed
     with pytest.raises(AmbiguousSubmitError):
-        await a.submit(route(kind="image", path="images"), "gemini-3.1-flash-image", {"prompt": "x", "num_images": 2},
+        await a.submit(route(kind="image", path="images"), "gemini-nano-banana-3", {"prompt": "x", "num_images": 2},
                        client_ref="c")
     fake.aio.operations.get = gateway
     with pytest.raises(ProviderError) as polled:  # a status read that hit a gateway is only asked again
@@ -418,7 +425,7 @@ async def test_a_google_gateway_error_on_submit_is_never_resent(tmp_path):
 async def test_nano_banana_block_is_moderation(tmp_path):
     a, rt = GoogleGenAIAdapter(client=FakeGenAI(block="IMAGE_SAFETY")), route(kind="image", path="images")
     a.store.root = tmp_path / "results"
-    res = await a.submit(rt, "gemini-3.1-flash-image", {"prompt": "x"}, client_ref="c")
+    res = await a.submit(rt, "gemini-nano-banana-3", {"prompt": "x"}, client_ref="c")
     failed = await a.poll(rt, res.job_id)
     assert failed.status == "failed" and failed.error_class == ErrorClass.moderation
 

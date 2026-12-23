@@ -107,7 +107,7 @@ async def test_a_reference_mode_falls_back_to_text_while_the_mentioned_have_no_p
     # a character whose portrait is still being drawn (Cinema adds the cast, then draws them)
     await make_element(client, "Lark", description="a boy in a yellow raincoat", images=0)
     out = await client.post("/generations", json={
-        "model_id": "nano-banana-2", "mode": "edit", "prompt": "@lark flies a kite on the beach"})
+        "model_id": "nano-banana-3", "mode": "edit", "prompt": "@lark flies a kite on the beach"})
     assert out.status_code == 201, out.text
     gen = out.json()
     assert gen["mode"] == "t2i" and not gen["request"]["media"]
@@ -116,14 +116,14 @@ async def test_a_reference_mode_falls_back_to_text_while_the_mentioned_have_no_p
 
     # once there's a picture the mode stands; and a mode given its own references never switches
     await make_element(client, "Tern", images=1)
-    e = await estimate(client, model_id="nano-banana-2", mode="edit", prompt="@tern on the beach")
+    e = await estimate(client, model_id="nano-banana-3", mode="edit", prompt="@tern on the beach")
     assert e["mode"] == "edit"
     own = await upload(client)
-    e = await estimate(client, model_id="nano-banana-2", mode="edit", prompt="@lark on the beach",
+    e = await estimate(client, model_id="nano-banana-3", mode="edit", prompt="@lark on the beach",
                        media=[{"role": "image_references", "asset_id": own}])
     assert e["mode"] == "edit"
     # without a mention there's nothing to fall back for: the missing input is still an error
-    r = await client.post("/generations", json={"model_id": "nano-banana-2", "mode": "edit", "prompt": "a beach"})
+    r = await client.post("/generations", json={"model_id": "nano-banana-3", "mode": "edit", "prompt": "a beach"})
     assert r.status_code == 422
     # nor on a model whose reference slot is the user's own input, not the mentions' (Marble's views)
     await make_element(client, "Dune Camp", kind="location", images=0)

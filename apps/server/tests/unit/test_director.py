@@ -56,7 +56,7 @@ def test_seedance_uses_labelled_lines():
 
 
 def test_images_drop_camera_moves_with_a_warning():
-    c = compile_prompt(REG.model("nano-banana-2"), PROMPT, SHOT)
+    c = compile_prompt(REG.model("nano-banana-3"), PROMPT, SHOT)
     assert "crane" not in c.prompt and "Anamorphic" in c.prompt
     assert any("still images" in w for w in c.warnings)
 

@@ -225,10 +225,10 @@ async def test_fal_treats_a_text_answer_as_gone():
 
 def test_a_field_that_takes_named_sizes_or_objects_accepts_objects():
     reg = load_registry(get_settings().resolve_registry_dir())
-    spec = reg.model("seedream-5")
-    route = spec.route("seedream-5@fal")
+    spec = reg.model("seedream-5.5")
+    route = spec.route("seedream-5.5@fal")
     summary = drift.Summary.from_json({"input": {
         "prompt": {"type": "string"}, "num_images": {"type": "integer"}, "image_urls": {"type": "array<string>"},
         "image_size": {"type": "object<ImageSize>|string", "enum": ["square_hd", "auto_2K"]}}, "required": ["prompt"]})
-    target = drift.Target("fal", "bytedance/seedream/v5/pro/text-to-image", None)
+    target = drift.Target("fal", "bytedance/seedream/v5.5/text-to-image", None)
     assert drift.check_route(spec, route, spec.mode("t2i"), summary, target, False) == []

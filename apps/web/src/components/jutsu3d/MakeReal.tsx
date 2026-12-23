@@ -25,7 +25,7 @@ const PREFERRED: Record<string, string> = {
   i2v: "kling-3.0", flf2v: "kling-3.0", depth_to_video: "wan-vace-depth", render_to_real: "ltx-2.3-render-to-real",
 };
 const PATH_LABEL: Record<Path, string> = { angles: "Angles", depth: "Depth", real: "Real" };
-const FRAME_MODEL = "nano-banana-2"; // the jutsu3d recipe's own default
+const FRAME_MODEL = "nano-banana-3"; // the jutsu3d recipe's own default
 
 /**
  * Make the blocked scene real. Angles: stills at the camera's keys are redrawn as finished frames and animated
@@ -177,7 +177,7 @@ export function MakeReal({ doc, handleRef, projectId }: {
       {frames > 0 && (
         <ModelSelect id={ids.image} label="Frames redrawn with" models={imageModels} recommended={FRAME_MODEL}
                      value={imageModel} onChange={(id) => { setImageModel(id); setConfirm(null); }}
-                     tradeoff="Nano Banana 2 keeps the angle and poses at a low price; others differ in look and cost." />
+                     tradeoff="Nano Banana 3 keeps the angle and poses at a low price; others differ in look and cost." />
       )}
       <p className="text-2xs text-muted" aria-live="polite">
         {!ready ? "Render the inputs to see the cost." : !prompt.trim() ? "Describe what it should look like."

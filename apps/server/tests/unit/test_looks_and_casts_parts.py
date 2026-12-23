@@ -237,19 +237,19 @@ def test_another_style_names_the_style_and_lets_the_medium_go():
 
 def test_a_take_is_priced_with_the_pictures_its_mentions_attach():
     """A character's two main pictures and a saved style's two, within the mode's reference slot: a model that
-    charges per input picture (GPT Image 2.5) isn't quoted for one."""
+    charges per input picture (GPT Image 2.6) isn't quoted for one."""
     from studio.pipelines.recipes.common import mention_refs
     from studio.pipelines.recipes.compare import CompareInput
 
     reg = get_registry()
-    gpt, ref = reg.models["gpt-image-2.5"], "image_references"
+    gpt, ref = reg.models["gpt-image-2.6"], "image_references"
     look = CharacterLookInput(
         character="maya",
         element_id=uuid.uuid4(),
         look="winter",
         name="Winter",
         outfit="a coat",
-        model_id="gpt-image-2.5",
+        model_id="gpt-image-2.6",
         count=2,
     )
     recipe = get_recipe("character_look")
@@ -258,7 +258,7 @@ def test_a_take_is_priced_with_the_pictures_its_mentions_attach():
     catalog = get_library().styles[0].id  # a catalog style is words only
     assert recipe.jobs(look.model_copy(update={"style": catalog}), reg)[0].roles == (ref,) * 2
 
-    sheet = CharacterSheetInput(element_id=uuid.uuid4(), slug="maya", image_model_id="gpt-image-2.5")
+    sheet = CharacterSheetInput(element_id=uuid.uuid4(), slug="maya", image_model_id="gpt-image-2.6")
     assert get_recipe("character_sheet").jobs(sheet, reg)[0].roles == (ref,) * 2
     photos = get_recipe("character_photos")
     assert (
@@ -273,8 +273,8 @@ def test_a_take_is_priced_with_the_pictures_its_mentions_attach():
         prompt="a lighthouse",
         media=[{"role": ref, "asset_id": str(uuid.uuid4())}],
         entries=[
-            {"model_id": "gpt-image-2.5", "mode": "edit", "direction": {"style": "@inky"}},
-            {"model_id": "gpt-image-2.5", "mode": "edit"},
+            {"model_id": "gpt-image-2.6", "mode": "edit", "direction": {"style": "@inky"}},
+            {"model_id": "gpt-image-2.6", "mode": "edit"},
         ],
     )
     assert [j.roles for j in get_recipe("compare").jobs(both, reg)] == [(ref,) * 3, (ref,)]

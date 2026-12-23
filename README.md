@@ -271,7 +271,7 @@ says why (no key, mock mode, ComfyUI isn't running).
 <details>
 <summary><b>GPT Image through your ChatGPT plan</b> (optional)</summary>
 
-GPT Image 2.5 can draw from a ChatGPT plan's allowance through the
+GPT Image 2.6 can draw from a ChatGPT plan's allowance through the
 [Codex CLI](https://developers.openai.com/codex/cli) instead of being billed per picture on fal. These steps are
 for a desktop setup; on the Linux server see
 [infra/server/README.md](infra/server/README.md#gpt-image-through-your-chatgpt-plan) instead.
@@ -281,7 +281,7 @@ for a desktop setup; on the Linux server see
 2. In **Settings > Providers**, press **Sign in with ChatGPT** on the Codex row: open the link it shows and enter the
    code, with the ChatGPT account whose plan should pay. (`codex login` in a terminal works too.) An API-key sign-in
    bills per picture, which defeats the purpose.
-3. The Codex row then shows **Ready**, and the model picker lists GPT Image 2.5 as Free.
+3. The Codex row then shows **Ready**, and the model picker lists GPT Image 2.6 as Free.
 
 It follows the Mock / Mixed / Live switch like any provider. It is slow (about 90 s a picture), and Codex picks the
 size, so pictures are cropped to the shape you asked for. A picture Codex can't draw (the plan's usage limit, a

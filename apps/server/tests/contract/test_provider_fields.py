@@ -113,8 +113,21 @@ def test_seedance_replicate_frames_need_adaptive_aspect():
     assert p["duration"] == 4  # Replicate takes an integer
 
 
+def test_seedream_sizes_stay_inside_their_price_tier():
+    most = {"1.5k": 2_601_123, "2k": 4_624_220, "4k": 8_294_400}
+    for resolution, pixels in most.items():
+        for aspect in ("1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3"):
+            _, p, _ = payload("seedream-5.5", "seedream-5.5@fal", "t2i", {"resolution": resolution, "aspect_ratio": aspect})
+            w, h = p["image_size"]["width"], p["image_size"]["height"]
+            aw, ah = (int(x) for x in aspect.split(":"))
+            assert w % 16 == h % 16 == 0 and 0.85 * pixels < w * h <= pixels and abs(w / h - aw / ah) < 0.02
+            assert not [k for k in p if k.startswith("_")]
+    assert price("seedream-5.5", "seedream-5.5@fal", "edit", {"resolution": "2k", "num_images": 2},
+                 [MediaRef("image_references", "a", "image")] * 2) == pytest.approx(2 * 0.0525 + 4 * 0.012)
+
+
 def test_nano_banana_fal_resolution_is_uppercase():
-    _, p, _ = payload("nano-banana-2", "nano-banana-2@fal", "t2i", {"resolution": "2k"})
+    _, p, _ = payload("nano-banana-3", "nano-banana-3@fal", "t2i", {"resolution": "2k"})
     assert p["resolution"] == "2K"
 
 

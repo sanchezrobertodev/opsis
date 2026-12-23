@@ -20,7 +20,7 @@ class KeyframeInput(BaseModel):
     prompt: str = Field(min_length=1, max_length=4000, description="The shot, with @mentions of saved characters")
     params: dict[str, Any] = {}
     direction: dict[str, Any] | None = None
-    image_model_id: str = Field("nano-banana-2", description="Renders the opening frame from the references")
+    image_model_id: str = Field("nano-banana-3", description="Renders the opening frame from the references")
 
 
 def ref_image(spec: ModelSpec) -> tuple[Mode, str]:

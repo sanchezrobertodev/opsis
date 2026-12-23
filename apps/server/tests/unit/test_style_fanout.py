@@ -32,7 +32,7 @@ from studio.registry.loader import get_registry
 REPO = Path(__file__).resolve().parents[4]
 REG = get_registry()
 RECIPE = CompareRecipe()
-IMAGE = {"model_id": "nano-banana-2", "mode": "t2i"}
+IMAGE = {"model_id": "nano-banana-3", "mode": "t2i"}
 
 
 def plan_before_styles(inp: CompareInput) -> list[StepSpec]:
@@ -92,8 +92,8 @@ def test_each_style_is_a_take_with_its_own_direction_and_name():
         ],
     )
     steps = RECIPE.plan(inp, {}, REG)
-    assert [s.key for s in steps] == [take_key(i, "nano-banana-2") for i in (1, 2, 3)]
-    assert [s.label for s in steps] == ["Oil painting", "Night ink", "Nano Banana 2"]
+    assert [s.key for s in steps] == [take_key(i, "nano-banana-3") for i in (1, 2, 3)]
+    assert [s.label for s in steps] == ["Oil painting", "Night ink", "Nano Banana 3"]
     assert [s.input["direction"] for s in steps] == [
         {"lighting": "golden_hour", "style": "oil-painting"},
         {"lighting": "golden_hour", "style": "@night-ink"},
@@ -102,7 +102,7 @@ def test_each_style_is_a_take_with_its_own_direction_and_name():
     assert RECIPE.validate(inp, REG) == []
     settled = {s.key: {"asset_id": f"a{i}"} for i, s in enumerate(steps)}
     pick = RECIPE.plan(inp, settled, REG)[-1]
-    assert [o["label"] for o in pick.input["options"]] == ["Oil painting", "Night ink", "Nano Banana 2"]
+    assert [o["label"] for o in pick.input["options"]] == ["Oil painting", "Night ink", "Nano Banana 3"]
 
 
 def test_a_style_typo_or_a_broken_direction_is_refused_before_anything_runs():
@@ -132,7 +132,7 @@ def test_up_to_six_takes_and_a_style_take_is_priced_like_a_plain_one_in_a_text_m
 
 
 def test_a_saved_styles_pictures_are_priced_where_the_mode_takes_references():
-    edit = {"model_id": "nano-banana-2", "mode": "edit"}
+    edit = {"model_id": "nano-banana-3", "mode": "edit"}
 
     def roles(style: str, pictures: int = 1) -> tuple[str, ...]:
         media = [{"role": "image_references", "asset_id": str(uuid.uuid4())} for _ in range(pictures)]
@@ -141,7 +141,7 @@ def test_a_saved_styles_pictures_are_priced_where_the_mode_takes_references():
 
     assert roles("@night-ink") == ("image_references",) * 3  # yours, then two of the style's
     assert roles("watercolor") == ("image_references",)  # a catalog style is words only
-    assert len(roles("@night-ink", pictures=9)) == 10  # as many as the slot has room for
+    assert len(roles("@night-ink", pictures=13)) == 14  # as many as the slot has room for
 
 
 async def test_a_portrait_in_a_saved_style_thats_gone_is_drawn_without_it(monkeypatch):
@@ -207,7 +207,7 @@ async def test_a_description_ending_in_a_full_stop_reads_cleanly():
     )
 
     async def resolve(prompt: str) -> str:
-        spec = REG.model("nano-banana-2")
+        spec = REG.model("nano-banana-3")
         return (await resolve_mentions(Answers([juno], []), uuid.uuid4(), spec, "t2i", prompt, [])).prompt
 
     assert await resolve("@juno runs") == "Juno, a fox, runs"
@@ -223,7 +223,7 @@ def test_a_saved_style_is_named_at_the_end_of_the_prompt():
 
 
 def test_enhance_leaves_a_saved_style_to_the_direction():
-    text = build_request(REG.model("nano-banana-2"), "t2i", "a fox", ShotDirection(style="@night-ink"))
+    text = build_request(REG.model("nano-banana-3"), "t2i", "a fox", ShotDirection(style="@night-ink"))
     assert "picture style (one of the user's saved styles)" in text
 
 

@@ -1,5 +1,5 @@
 {
- "endpoint": "openai/gpt-image-2.5/flare/edit",
+ "endpoint": "openai/gpt-image-2.6/flare/text-to-image",
  "variant": null,
  "input": {
   "background": {
@@ -15,6 +15,18 @@
    "type": "boolean",
    "default": true
   },
+  "frame_count": {
+   "type": "integer",
+   "default": 9,
+   "minimum": 2,
+   "maximum": 16
+  },
+  "frame_duration_ms": {
+   "type": "integer",
+   "default": 200,
+   "minimum": 20,
+   "maximum": 2000
+  },
   "image_size": {
    "type": "object<ImageSize>|string",
    "enum": [
@@ -26,14 +38,7 @@
     "landscape_16_9",
     "auto"
    ],
-   "default": "auto"
-  },
-  "image_urls": {
-   "type": "array<string>",
-   "maxItems": 16
-  },
-  "mask_url": {
-   "type": "null|string"
+   "default": "landscape_4_3"
   },
   "num_images": {
    "type": "integer",
@@ -51,7 +56,9 @@
    "enum": [
     "jpeg",
     "png",
-    "webp"
+    "webp",
+    "gif",
+    "svg"
    ],
    "default": "png"
   },
@@ -70,12 +77,32 @@
    ],
    "default": "high"
   },
+  "reasoning_effort": {
+   "type": "string",
+   "enum": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "default": "high"
+  },
+  "svg_model": {
+   "type": "string",
+   "enum": [
+    "gpt-6-astra",
+    "gpt-5.5",
+    "gpt-5.4",
+    "gpt-5.6-terra",
+    "gpt-6-luna",
+    "gpt-6-sol"
+   ],
+   "default": "gpt-6-astra"
+  },
   "sync_mode": {
    "type": "boolean"
   }
  },
  "required": [
-  "image_urls",
   "prompt"
  ],
  "output": [

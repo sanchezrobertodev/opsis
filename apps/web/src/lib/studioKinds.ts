@@ -29,7 +29,7 @@ export const EDIT_OPS: EditOp[] = [
 
 export const KINDS: Record<StudioKind, { output: "video" | "image"; ops: string[]; preferred: string }> = {
   video: { output: "video", ops: ["t2v", "i2v", "flf2v", "multi_ref", "multi_shot"], preferred: "veo-3.1" },
-  image: { output: "image", ops: ["t2i", "i2i", "multi_ref"], preferred: "nano-banana-2" },
+  image: { output: "image", ops: ["t2i", "i2i", "multi_ref"], preferred: "nano-banana-3" },
   edit: { output: "video", ops: EDIT_OPS.map((o) => o.op), preferred: "video-tools" },
   motion: { output: "video", ops: ["motion_transfer"], preferred: "kling-3.0-motion-control" },
 };

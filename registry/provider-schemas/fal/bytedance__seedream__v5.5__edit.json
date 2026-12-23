@@ -1,18 +1,19 @@
 {
- "endpoint": "bytedance/seedream/v5/pro/text-to-image",
+ "endpoint": "bytedance/seedream/v5.5/edit",
  "variant": null,
  "input": {
+  "background": {
+   "type": "string",
+   "enum": [
+    "auto",
+    "opaque",
+    "transparent"
+   ],
+   "default": "auto"
+  },
   "enable_safety_checker": {
    "type": "boolean",
    "default": true
-  },
-  "enhance_prompt_mode": {
-   "type": "string",
-   "enum": [
-    "standard",
-    "fast"
-   ],
-   "default": "standard"
   },
   "image_size": {
    "type": "object<ImageSize>|string",
@@ -29,6 +30,9 @@
    ],
    "default": "auto_2K"
   },
+  "image_urls": {
+   "type": "array<string>"
+  },
   "num_images": {
    "type": "integer",
    "default": 1,
@@ -41,7 +45,7 @@
     "jpeg",
     "png"
    ],
-   "default": "jpeg"
+   "default": "png"
   },
   "prompt": {
    "type": "string"
@@ -54,6 +58,7 @@
   }
  },
  "required": [
+  "image_urls",
   "prompt"
  ],
  "output": [

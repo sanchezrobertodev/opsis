@@ -82,7 +82,7 @@ class Settings(_Doc):
     model_id: str = Field("cinema-studio", description="The video model shots are filmed on")
     model_params: dict[str, Any] = Field(default_factory=dict,
                                          description="More params for that model, such as Cinema Studio's engine")
-    image_model_id: str = Field("nano-banana-2", description="Renders hero frames")
+    image_model_id: str = Field("nano-banana-3", description="Renders hero frames")
     lipsync_model_id: str = Field("sync-lipsync-3", description="Lip-syncs dialogue on models that don't voice it")
     voice_model: str = Field("eleven-v4", description="Voices each line of dialogue a take doesn't speak itself")
     dialogue_voices: Literal["characters", "model"] = Field(

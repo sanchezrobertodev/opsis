@@ -157,10 +157,10 @@ async def test_cancel_stops_the_run_and_its_takes(client, in_memory_queue):
 
 async def test_bad_input_is_rejected_before_anything_runs(client):
     r = await client.post("/pipelines", json={"recipe": "sequence", "input": {
-        "model_id": "nano-banana-2", "shots": [{"prompt": "x"}]}})
+        "model_id": "nano-banana-3", "shots": [{"prompt": "x"}]}})
     assert r.status_code == 422 and "needs a video model" in r.json()["errors"][0]
     r = await client.post("/pipelines", json={"recipe": "compare", "input": {
-        "prompt": "x", "entries": [{"model_id": "veo-3.1"}, {"model_id": "nano-banana-2"}]}})
+        "prompt": "x", "entries": [{"model_id": "veo-3.1"}, {"model_id": "nano-banana-3"}]}})
     assert r.status_code == 422 and "same kind of output" in r.json()["errors"][0]
     r = await client.post("/pipelines", json={"recipe": "sequence", "input": {"model_id": "veo-3.1", "shots": []}})
     assert r.status_code == 422
@@ -216,7 +216,7 @@ async def test_character_shot_renders_a_keyframe_from_references_then_animates_i
     async with session_scope() as s:
         frame_gen = await s.get(Generation, uuid.UUID(steps["keyframe"]["generation_id"]))
         shot_gen = await s.get(Generation, uuid.UUID(steps["shot"]["generation_id"]))
-    assert frame_gen.model_id == "nano-banana-2" and frame_gen.mode == "edit"
+    assert frame_gen.model_id == "nano-banana-3" and frame_gen.mode == "edit"
     assert [m["asset_id"] for m in frame_gen.request["media"]] == [up["id"]]  # the character's picture
     assert frame_gen.request["params"]["aspect_ratio"] == "16:9"
     assert shot_gen.mode == "i2v" and shot_gen.request["media"][0]["asset_id"] == done["output"]["keyframe_asset_id"]

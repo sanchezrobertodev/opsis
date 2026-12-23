@@ -54,7 +54,7 @@ class Jutsu3dInput(BaseModel):
     stills: list[Still] = Field(default_factory=list, max_length=MAX_STILLS)
     depth_asset_id: uuid.UUID | None = None
     render_asset_id: uuid.UUID | None = Field(None, description="Real: the rendered picture pass (a video)")
-    image_model_id: str = Field("nano-banana-2", description="Redraws the blocking stills as finished frames")
+    image_model_id: str = Field("nano-banana-3", description="Redraws the blocking stills as finished frames")
     reference_asset_ids: list[uuid.UUID] = Field(default_factory=list, max_length=4)
 
     @model_validator(mode="after")

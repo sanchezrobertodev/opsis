@@ -34,14 +34,14 @@ FULL = ShotDirection(
     cast_emotions=[{"who": "@nova", "emotion": "terror"}, {"who": "the keeper", "emotion": "determination"}],
 )
 # one model per dialect; wan-2.2-fun-camera also turns the first camera move into its native control
-CASES = ["veo-3.1", "kling-3.0", "wan-2.2-5b", "seedance-2.5", "runway-gen-4.5", "luma-ray-3.2", "nano-banana-2",
+CASES = ["veo-3.1", "kling-3.0", "wan-2.2-5b", "seedance-2.5", "runway-gen-4.5", "luma-ray-3.2", "nano-banana-3",
          "flux-2-klein-4b", "wan-2.2-fun-camera"]
 # a picture style (not photographic, so the lens and camera go), one model per way of writing it: a sentence after
 # the prompt, a `Style:` line, the last cue
 STYLED = ShotDirection(subject="Nova", style="watercolor-chronicle", camera_moves=[{"id": "crane_up"}],
                        shot_size="medium_wide", angle="low", focal_length="normal_35", camera_body="film_35",
                        lighting="volumetric", palette="cold_steel", genre="thriller")
-STYLED_CASES = ["nano-banana-2", "seedance-2.5", "kling-3.0"]
+STYLED_CASES = ["nano-banana-3", "seedance-2.5", "kling-3.0"]
 
 
 def render(model_id: str, direction: ShotDirection) -> str:
