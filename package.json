@@ -16,6 +16,6 @@
     "lint": "uv run ruff check apps/server && pnpm --filter @opsis/web lint && pnpm --filter @opsis/web typecheck"
   },
   "devDependencies": {
-    "concurrently": "^9.2.0"
+    "concurrently": "^10.1.0"
   }
 }
