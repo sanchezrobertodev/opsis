@@ -78,6 +78,8 @@ def _from_price(reg: Registry, spec: ModelSpec, env: RoutingEnv | None = None) -
             provider = reg.providers.get(route.provider)
             if provider and provider.kind == "local" and not only_local and not here:
                 continue  # a free local route for a model that also runs elsewhere counts once it can run here
+            if env is not None and not only_local and env.blocked(route, mode.id):
+                continue  # your endpoint's volume doesn't have its files, so another provider makes it
             try:
                 usd = float(estimate(route.pricing, params, STAND_IN_PROMPT, media=media, mode=mode.id).usd)
             except ValueError:

@@ -9,7 +9,7 @@ from studio.config import get_settings
 from studio.pipelines.recipes.common import start_frame_mode
 from studio.providers.local_status import local_blockers
 from studio.registry.loader import load_registry
-from studio.registry.routing import NormalizedRequest, RoutingEnv, candidates
+from studio.registry.routing import NormalizedRequest, RoutingEnv, candidates, cheapest_live_estimate
 
 REG = load_registry(get_settings().resolve_registry_dir())
 
@@ -75,10 +75,13 @@ async def test_models_your_endpoints_volume_doesnt_hold_are_hidden(monkeypatch):
     assert hidden(some) == only_there - {"wan-vace", "wan-vace-depth"}
     assert not hidden(await env("wan-vace", local=True))  # your own ComfyUI runs them all
 
-    # LTX-2.5 is on fal too: it stays, and its takes go there
+    # LTX-2.5 is on fal too: it stays, at fal's price, and its takes go there
     ltx = REG.models["ltx-2.5"]
+    assert _from_price(REG, ltx, everything) < _from_price(REG, ltx, some) == 0.54  # 6 s, fal's shortest
     req = NormalizedRequest("ltx-2.5", "t2v", "a boat", None, {"resolution": "720p", "duration": 6}, [])
     assert next(c for c in candidates(REG, ltx, req, everything)).route.id == "ltx-2.5@wan_core"
     ranked = candidates(REG, ltx, req, some)
     assert ranked[0].route.id == "ltx-2.5@fal" and ranked[0].eligible
     assert "RUNPOD_WAN_CORE_MODELS" in next(c.reason for c in ranked if c.route.id == "ltx-2.5@wan_core")
+    some.provider_mode = "mock"  # what a mock take says it would cost live
+    assert cheapest_live_estimate(candidates(REG, ltx, req, some)).route.id == "ltx-2.5@fal"
