@@ -92,7 +92,7 @@ def build_request(spec: ModelSpec, mode_id: str, prompt: str, direction: ShotDir
     lines = [
         f"Target model: {spec.name} ({spec.output_type}), mode: {mode.label if mode else mode_id}.",
         f"Dialect notes: {DIALECT_STYLE.get(spec.prompt.dialect, DEFAULT_STYLE)}",
-        f"Character limit: {min(spec.prompt.max_chars, 1500)}.",
+        f"Character limit: {min(spec.prompt.max_chars, max(1500, len(prompt)))}.",  # a long prompt isn't cut down
         "The model can generate sound." if has_audio and spec.output_type == "video" else "",
         ("The clip starts from the user's image, so describe what happens next rather than re-describing it."
          if mode and mode.slot("start_image") else ""),
@@ -144,7 +144,7 @@ async def enhance(
     result = await structured(
         session, user_id, purpose="enhance", model=model, system=SYSTEM,
         prompt=build_request(spec, mode_id, prompt, direction), output=EnhancedPrompt,
-        mock=lambda: _mock(spec, prompt), effort="low", max_tokens=4000,
+        mock=lambda: _mock(spec, prompt), effort="low", max_tokens=4000 + len(prompt) // 3,
     )
     out = result.output
     out.prompt = " ".join(out.prompt.split())[: spec.prompt.max_chars]

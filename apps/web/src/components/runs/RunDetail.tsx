@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Box, Check, Circle, LoaderCircle, Minus, X } from "lucide-react";
 import Link from "next/link";
 import { toast } from "sonner";
-import { api, ApiError, type Asset, mediaUrl, unwrap } from "@/lib/api";
+import { api, ApiError, type Asset, ASSET_KIND, mediaUrl, pictureOf, unwrap } from "@/lib/api";
 import { cn, usd } from "@/lib/cn";
 import { useRegistry, useResolveUnknown } from "@/lib/queries";
 import {
@@ -17,6 +17,7 @@ import {
   useRun,
 } from "@/lib/runs";
 import { PlanBlocks, ScriptReview } from "@/components/faceless/ScriptReview";
+import { CheckAgain } from "@/components/takes/CheckAgain";
 import { Button, LoadFailed } from "@/components/ui/controls";
 import { type Quote, quotePrice, quoteText } from "./RunQuote";
 import { statusTone, WHEN } from "./Runs";
@@ -171,12 +172,12 @@ function Media({ asset, className }: { asset: Asset; className?: string }) {
 
 /** A step's result, small: a picture where there is one, a player for sound, else its name. */
 function StepAsset({ asset }: { asset: Asset }) {
-  const picture = asset.thumb_url ?? asset.poster_url ?? (asset.kind === "image" || asset.kind === "mask" ? asset.url : null);
+  const picture = pictureOf(asset);
   if (picture) {
     const still = asset.kind === "image" || asset.kind === "mask";
     const img = (
       // eslint-disable-next-line @next/next/no-img-element
-      <img src={mediaUrl(picture)} alt={still ? "" : asset.title ?? ""} className="size-full object-cover" />
+      <img src={picture} alt={still ? "" : asset.title ?? ""} className="size-full object-cover" />
     );
     return (
       <span className="h-16 w-28 overflow-hidden rounded-[var(--radius-frame)] bg-bay">
@@ -189,7 +190,7 @@ function StepAsset({ asset }: { asset: Asset }) {
   }
   return (
     <span className="flex h-16 w-28 items-center justify-center rounded-[var(--radius-frame)] bg-bay px-2 text-center text-2xs text-muted">
-      {asset.title ?? asset.kind}
+      {asset.title ?? ASSET_KIND[asset.kind] ?? asset.kind}
     </span>
   );
 }
@@ -276,11 +277,13 @@ function StepRow({ run, step }: { run: Run; step: Step }) {
             ) : (
               <>
                 The provider hasn&rsquo;t confirmed this take stopped (its answer couldn&rsquo;t be read, or it ran out
-                of time), so it&rsquo;s held rather than tried again: a second try could be paid twice. If the provider
-                shows it failed or stopped, mark it failed and the run goes on without it.
+                of time), so it&rsquo;s held rather than tried again: a second try could be paid twice. Check again to
+                fetch a finished result; if the provider shows it failed or stopped, mark it failed and the run goes on
+                without it.
               </>
             )}
           </p>
+          {!step.held && <CheckAgain id={step.generation_id} />}
           <Button type="button" size="sm" disabled={resolve.isPending}
                   onClick={() => resolve.mutate(step.generation_id!, {
                     onError: (e) => toast.error(e instanceof Error ? e.message : "Couldn't mark it failed") })}>

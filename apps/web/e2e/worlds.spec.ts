@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 
 const API = "http://127.0.0.1:8400";
 const PROPS = ["x", "y", "z", "f_dc_0", "f_dc_1", "f_dc_2", "opacity", "scale_0", "scale_1", "scale_2", "rot_0", "rot_1", "rot_2", "rot_3"];
@@ -9,6 +9,21 @@ function splat() {
   const header = `ply\nformat binary_little_endian 1.0\nelement vertex ${dots.length}\n`
     + PROPS.map((p) => `property float ${p}\n`).join("") + "end_header\n";
   return Buffer.concat([Buffer.from(header), Buffer.from(new Float32Array(dots.flat()).buffer)]);
+}
+
+/** How many of a still's pixels are red, like the dots: a depth pass is grey all over. */
+async function redPixels(page: Page, pass: string) {
+  const still = page.getByRole("listitem").filter({ has: page.getByRole("link", { name: new RegExp(`^${pass}`) }) }).locator("img");
+  const src = await still.getAttribute("src", { timeout: 30_000 });
+  return page.evaluate(async (url) => {
+    const bmp = await createImageBitmap(await (await fetch(url!, { credentials: "include" })).blob());
+    const ctx = new OffscreenCanvas(bmp.width, bmp.height).getContext("2d")!;
+    ctx.drawImage(bmp, 0, 0);
+    const { data } = ctx.getImageData(0, 0, bmp.width, bmp.height);
+    let red = 0;
+    for (let i = 0; i < data.length; i += 4) if (data[i] - Math.max(data[i + 1], data[i + 2]) > 40) red++;
+    return red;
+  }, src);
 }
 
 test("Worlds: a panorama is made, looked around in and saved as a location", async ({ page }) => {
@@ -47,4 +62,10 @@ test("Worlds: an uploaded splat world opens and is filmed in 3D blocking", async
   await expect(page).toHaveURL(/\/jutsu3d\/[0-9a-f-]{36}$/, { timeout: 15_000 });
   await expect(page.getByRole("region", { name: "Outliner" }).getByRole("button", { name: new RegExp(`^${place}`) }))
     .toBeVisible();
+
+  // the picture shows the world's dots; its depth pass leaves them out, as splats have no surface
+  await page.getByRole("radio", { name: "Stills at camera keys" }).click();
+  await page.getByRole("button", { name: "Render", exact: true }).click();
+  expect(await redPixels(page, "Picture")).toBeGreaterThan(50);
+  expect(await redPixels(page, "Depth")).toBe(0);
 });

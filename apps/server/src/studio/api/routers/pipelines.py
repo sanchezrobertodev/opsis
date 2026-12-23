@@ -59,6 +59,7 @@ from studio.pipelines.engine import (
 )
 from studio.pipelines.recipe import PlannedJob, Recipe, asked_model
 from studio.pipelines.recipes import RECIPES, get_recipe
+from studio.pipelines.recipes.common import mention_refs
 from studio.registry.loader import Registry, get_registry
 from studio.worker.tasks.pipeline import apply, defer_advance
 
@@ -301,12 +302,10 @@ async def retry_estimate(run_id: uuid.UUID, session: AsyncSession = Depends(get_
         media = [(m["role"], str(m["asset_id"])) for m in st.input.get("media") or []]
         roles = tuple(r for r, _ in media)
         prompt = st.input.get("prompt") or ""
-        spec = reg.model(st.input["model_id"])
-        mode = spec.mode(st.input["mode"]) if spec else None
-        # @mentions attach their pictures when the take is made, so price them like the recipes' jobs() do
-        ref = (spec.elements or {}).get("ref_role", "image_references") if spec else ""
-        if mode and mentions(prompt) and mode.slot(ref) and ref not in roles:
-            roles += (ref,)
+        if spec := reg.model(st.input["model_id"]):
+            # @mentions attach their pictures when the take is made, so price them like the recipes' jobs() do
+            roles += mention_refs(spec, st.input["mode"], characters=len(mentions(prompt)),
+                                  style=(st.input.get("direction") or {}).get("style"), have=roles)
         jobs.append(PlannedJob(st.input["model_id"], st.input["mode"], st.input.get("params") or {}, roles,
                                prompt_chars=len(prompt), media=tuple(media)))
     policy = await guard.get_policy(session, user.id)

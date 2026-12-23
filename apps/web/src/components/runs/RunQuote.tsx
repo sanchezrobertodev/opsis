@@ -4,7 +4,7 @@ import type { Schemas } from "@opsis/api-client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { api, ApiError, type ModelSummary, unwrap } from "@/lib/api";
+import { api, ApiError, type ModelSummary, noRouteReason, unwrap } from "@/lib/api";
 import { usd } from "@/lib/cn";
 import { useDebounced } from "@/lib/hooks";
 import { useRegistry } from "@/lib/queries";
@@ -53,7 +53,7 @@ export function useTakeQuote(req: Schemas["PresetRenderOut"] | null): Quote {
   });
   const d = req ? est.data : undefined;
   const chosen = d?.candidates.find((c) => c.route_id === d.chosen_route_id);
-  const noRoute = d && !chosen ? (d.candidates.find((c) => !c.is_mock)?.reason ?? "No provider can run this right now.") : null;
+  const noRoute = d && !chosen ? noRouteReason(d.candidates) : null;
   const error = !req ? null : est.error instanceof Error ? est.error.message : noRoute;
   const mock = chosen?.is_mock ?? false;
   return { usd: chosen ? ((mock ? d?.live_reference?.estimate_usd : d?.estimate_usd) ?? null) : null,
@@ -63,13 +63,15 @@ export function useTakeQuote(req: Schemas["PresetRenderOut"] | null): Quote {
 /** Whether two requests are the same, field for field (they're rebuilt on every render). */
 export const sameRequest = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
-/** "8 pictures, about $1.20" (", $0.10 of it Claude's writing" when a run has some); `noun` is [one, many]. */
+/** "8 pictures, about $1.20" (", $0.10 of it Claude's writing" when a run has some); `noun` is [one, many]. With
+ * generation on mock and Claude live, what Claude charges now is said apart from what the rest would cost. */
 export function quoteText(q: Quote, noun: [string, string]): string {
   if (q.error) return q.error;
   if (q.count == null || q.usd == null) return "Working out the cost…";
   const what = `${q.count} ${q.count === 1 ? noun[0] : noun[1]}`;
   if (!q.usd) return `${what}, free on this route`;
-  const writing = q.claude ? `, ${usd(q.claude)} of it Claude’s writing` : "";
+  const writing = q.mock && q.charged ? `; Claude’s writing (${usd(q.charged)}) is billed now`
+    : q.claude ? `, ${usd(q.claude)} of it Claude’s writing` : "";
   return `${what}, about ${usd(q.usd)}${q.mock ? " when live" : ""}${writing}`;
 }
 

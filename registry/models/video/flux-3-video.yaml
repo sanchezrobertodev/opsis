@@ -3,7 +3,7 @@
 id: flux-3-video
 name: FLUX 3 Video Edit
 family: flux
-vendor: bfl
+vendor: black-forest-labs
 description: >-
   Black Forest Labs' video editor: fast, cheap instruction edits on clips under 15 s, and extension that
   continues a clip for up to 20 more seconds.

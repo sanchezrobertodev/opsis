@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { api, unwrap } from "@/lib/api";
 import { usd } from "@/lib/cn";
 import { useBudget, useHealth, useRegistry, useResolveUnknown, useUpdateBudget } from "@/lib/queries";
+import { CheckAgain } from "@/components/takes/CheckAgain";
 import { Button, Field, Segmented, Select, Switch } from "@/components/ui/controls";
 
 const MODE_TEXT: Record<string, string> = {
@@ -180,7 +181,7 @@ export function SpendingSettings() {
             <div className="flex items-center justify-between gap-4 rounded-[var(--radius-panel)] bg-panel p-4">
               <div>
                 <p className="text-sm">Allow paid generations</p>
-                <p className="mt-0.5 text-xs text-muted">Turn off to stop every paid job immediately.</p>
+                <p className="mt-0.5 text-xs text-muted">Turn off to start no new paid jobs; ones already running finish.</p>
               </div>
               <Switch
                 label="Allow paid generations"
@@ -207,7 +208,7 @@ export function SpendingSettings() {
 }
 
 // which provider's dashboard to look on
-const route = (g: { routing: unknown }) => (g.routing as { chosen_route_id?: string } | null)?.chosen_route_id;
+const route = (g: { routing: unknown }) => (g.routing as { chosen?: string } | null)?.chosen;
 const WHEN = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
 /** Takes whose send may have reached the provider (outcome unknown, or stopped mid-send): their money stays held until
@@ -224,8 +225,9 @@ function ToCheck() {
     <section className="space-y-3" aria-labelledby="to-check-title">
       <h2 id="to-check-title" className="type-title text-xl">To check</h2>
       <p className="text-sm text-muted">
-        These may have reached the provider, so their money is held. Check each on the provider&rsquo;s dashboard, then
-        mark it checked to release the hold (any charge the provider booked still counts).
+        These may have reached the provider, so their money is held. Check again asks the provider and saves a finished
+        result. Otherwise look on its dashboard, then mark it checked to release the hold (any charge the provider
+        booked still counts).
       </p>
       <ul className="divide-y divide-line-soft rounded-[var(--radius-panel)] bg-panel">
         {takes.map((g) => (
@@ -238,12 +240,15 @@ function ToCheck() {
                 {route(g) && ` · ${route(g)}`}
               </p>
             </div>
-            <Button size="sm" tone="ghost" disabled={resolve.isPending}
-                    onClick={() => resolve.mutate(g.id, {
-                      onError: (e) => toast.error(e instanceof Error ? e.message : "Couldn't mark it checked"),
-                    })}>
-              Mark checked
-            </Button>
+            <div className="flex gap-2">
+              {g.status === "unknown" && <CheckAgain id={g.id} />}
+              <Button size="sm" tone="ghost" disabled={resolve.isPending}
+                      onClick={() => resolve.mutate(g.id, {
+                        onError: (e) => toast.error(e instanceof Error ? e.message : "Couldn't mark it checked"),
+                      })}>
+                Mark checked
+              </Button>
+            </div>
           </li>
         ))}
       </ul>
@@ -476,8 +481,8 @@ function BudgetForm({ initial }: { initial: { daily: string; monthly: string; co
       }}
     >
       <div className="grid items-start gap-4 sm:grid-cols-3">
-        <MoneyField id="daily" label="Daily limit" hint="Jobs that would go over wait until tomorrow." value={form.daily} onChange={(v) => setForm({ ...form, daily: v })} />
-        <MoneyField id="monthly" label="Monthly limit" hint="The same, until next month." value={form.monthly} onChange={(v) => setForm({ ...form, monthly: v })} />
+        <MoneyField id="daily" label="Daily limit" hint="Jobs that would go over don't start." value={form.daily} onChange={(v) => setForm({ ...form, daily: v })} />
+        <MoneyField id="monthly" label="Monthly limit" hint="The same, for the whole month." value={form.monthly} onChange={(v) => setForm({ ...form, monthly: v })} />
         <MoneyField id="confirm" label="Ask before runs over" hint="Anything estimated above this needs a second click." value={form.confirm} onChange={(v) => setForm({ ...form, confirm: v })} />
       </div>
       <Button type="submit" disabled={update.isPending}>

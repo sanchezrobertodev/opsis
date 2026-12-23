@@ -20,6 +20,7 @@ from studio.budget import modes
 from studio.config import get_settings
 from studio.db.models import User
 from studio.domain.generations import CreateRequest, plan, routing_env
+from studio.pipelines.recipes.common import start_frame_mode
 from studio.providers.local_status import local_state
 from studio.registry.loader import MOCK_PROVIDER, Registry, get_registry
 from studio.registry.pricing import estimate
@@ -41,7 +42,7 @@ def _wrapped(reg: Registry, spec: ModelSpec) -> list[ModelSpec]:
 
 # Part of the summary's ETag: bump it when what the summary computes changes (from-prices), so browsers holding the
 # last copy fetch it again even though the registry files didn't change.
-SUMMARY_VERSION = 9
+SUMMARY_VERSION = 10
 STAND_IN_SECONDS = 5  # a typical input clip or sound, for modes priced by input length (video edits)
 STAND_IN_PROMPT = "x" * 300  # a short script, for routes priced by the text (speech)
 
@@ -155,7 +156,9 @@ async def get_registry_summary(
             id=spec.id, name=spec.name, kind=spec.kind, family=spec.family, vendor=spec.vendor,
             description=spec.description,
             output_type=spec.output_type, status=spec.status, license_tier=spec.license_tier, tags=spec.tags,
-            replaces=spec.replaces, modes=[ModeSummary(id=m.id, label=m.label, ops=list(m.ops)) for m in spec.modes],
+            replaces=spec.replaces, modes=[ModeSummary(id=m.id, label=m.label, ops=list(m.ops),
+                                                       animates=spec.output_type == "video" and m is start_frame_mode(spec))
+                                           for m in spec.modes],
             from_price_usd=_from_price(reg, spec, env), runnable=await _runnable(reg, spec, env),
             runs_on=_runs_on(reg, spec, env), voices=bool((spec.elements or {}).get("voice_role")),
             local_ready=_local_ready(reg, spec, env), lora_base=spec.lora_base(),

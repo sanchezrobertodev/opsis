@@ -45,6 +45,33 @@ async def test_a_cloned_voice_is_kept_and_speaks_anywhere(client, in_memory_queu
     assert (await client.delete(f"/elements/{voice['id']}")).status_code == 204  # mock voices skip the service
 
 
+async def test_deleting_a_clone_takes_it_off_who_spoke_with_it(client):
+    sample = await upload(client, SPEECH, "audio/mpeg")
+    clone = (await client.post("/elements/clone-voice", json={
+        "name": "Mine", "samples": [sample["id"]], "consent": True})).json()
+    listed = (await client.post("/elements", json={"kind": "voice", "name": "By its ID", "voice": {
+        "params": {"voice_id": "abcdefghij12345"}}})).json()  # still in the ElevenLabs account once it leaves the list
+    left = {}
+    for voice in (clone, listed):
+        vid = voice["voice"]["params"]["voice_id"]
+        who = (await client.post("/elements", json={"kind": "character", "name": "Ana", "voice": {
+            "params": {"voice_id": vid, "tier": "turbo"}}})).json()
+        channel = (await client.post("/faceless/channels", json={
+            "name": "Tides", "theme": "history", "style": "watercolor-chronicle",
+            "defaults": {"voice": {"voice_id": vid, "tier": "turbo"}}})).json()
+        assert (await client.delete(f"/elements/{voice['id']}")).status_code == 204
+        left[voice["name"]] = ((await client.get(f"/elements/{who['id']}")).json()["voice"]["params"],
+                               (await client.get(f"/faceless/channels/{channel['id']}")).json()["defaults"]["voice"])
+    assert left["Mine"] == ({"tier": "turbo"}, {"tier": "turbo"})
+    kept = {"voice_id": "abcdefghij12345", "tier": "turbo"}
+    assert left["By its ID"] == (kept, kept)
+
+    cleared = (await client.post("/elements/clone-voice", json={
+        "name": "Cleared", "samples": [sample["id"]], "consent": True})).json()
+    assert (await client.patch(f"/elements/{cleared['id']}", json={"clear_voice": True})).status_code == 200
+    assert (await client.delete(f"/elements/{cleared['id']}")).status_code == 204
+
+
 async def test_a_clip_is_revoiced_with_its_picture_kept(client, in_memory_queue, tmp_path):
     talking = tmp_path / "talking.mp4"  # a clip with sound (the fixture clip is silent)
     await ffmpeg("-i", str(CLIP), "-f", "lavfi", "-i", "sine=frequency=300:duration=3", "-map", "0:v", "-map", "1:a",
@@ -112,8 +139,17 @@ async def test_only_a_voice_the_clone_endpoint_made_is_removed_from_the_service(
                                                      "voice": {"params": {"voice_id": "victimVoice"}}})).json()
         assert (await client.delete(f"/elements/{fake['id']}")).status_code == 204
         assert not remove.called
+
+        # the clone's own id goes, even once its element was given another voice
+        ana, bo = [(await client.post("/elements", json={
+            "kind": "character", "name": n, "voice": {"params": {"voice_id": v}}})).json()
+            for n, v in (("Ana", "vREAL"), ("Bo", "otherVoice1"))]
+        moved = await client.patch(f"/elements/{real['id']}", json={"voice": {"params": {"voice_id": "otherVoice1"}}})
+        assert moved.status_code == 200, moved.text
         assert (await client.delete(f"/elements/{real['id']}")).status_code == 204
         assert remove.call_count == 1 and remove.calls.last.request.url.path.endswith("/voices/vREAL")
+        voices = [(await client.get(f"/elements/{x['id']}")).json()["voice"] for x in (ana, bo)]
+        assert voices == [None, bo["voice"]]
     await client.patch("/budget", json={"provider_mode": "mock"})
 
 

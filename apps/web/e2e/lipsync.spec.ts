@@ -13,9 +13,9 @@ test("Lipsync: a picture speaks a script, compared on two models, then side by s
 
   await page.getByLabel("What they say").fill("The lamp has burned every night for forty years. Tonight it goes dark.");
   await expect(page.getByRole("combobox", { name: "Voice" })).toBeVisible();
-  // the first talking-portrait model is picked; add a second to compare
-  await expect(page.getByRole("button", { name: /^InfiniteTalk/ })).toHaveAttribute("aria-pressed", "true");
-  await page.getByRole("button", { name: /^Kling Avatar 2.0/ }).click();
+  // the preferred talking-portrait model is picked; add a second to compare
+  await expect(page.getByRole("button", { name: /^Kling Avatar 2.0/ })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: /^InfiniteTalk/ }).click();
   await expect(page.getByText(/free mock run/i)).toBeVisible();
   await page.getByRole("button", { name: "Make it speak" }).click();
 
@@ -39,10 +39,8 @@ test("Lipsync: a clip re-synced to a recording offers only lipsync models", asyn
   await page.getByRole("radio", { name: "Use a recording" }).click();
   await page.getByRole("group", { name: "Recorded speech" }).locator('input[type="file"]')
     .setInputFiles(path.join(FIXTURES, "audio", "line.mp3"));
-  // the cloud model only: the local InfiniteTalk dub, picked first, needs ComfyUI running
-  await page.getByRole("button", { name: /^Sync lipsync-3/ }).click();
-  const local = page.getByRole("button", { name: /^InfiniteTalk dub/ });
-  if ((await local.getAttribute("aria-pressed")) === "true") await local.click();
+  // picked unasked: the local InfiniteTalk dub is only offered first while ComfyUI is running with its files
+  await expect(page.getByRole("button", { name: /^Sync lipsync-3/ })).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: "Make it speak" }).click();
   await expect(page.getByLabel("The talking take")).toBeVisible({ timeout: 90_000 });
 });

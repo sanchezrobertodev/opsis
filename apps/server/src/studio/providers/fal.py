@@ -143,10 +143,14 @@ class FalAdapter(ProviderAdapter):
                           raw={"result_keys": sorted(result) if isinstance(result, dict) else None})
 
     async def cancel(self, route: Route, job_id: str) -> bool:
+        """Only a request still waiting in fal's queue is stopped for sure (200). A running one is just asked to stop
+        (202) and may still finish and bill, which the SDK's cancel doesn't tell apart."""
         app, _, request_id = job_id.partition("::")
         try:
-            await self.client.cancel(app, request_id)
-        except Exception:
+            async with httpx.AsyncClient(timeout=30, transport=self._transport) as c:
+                r = await c.put(f"{QUEUE_URL}{app}/requests/{request_id}/cancel",
+                                headers={"Authorization": f"Key {require_key('fal.ai', get_settings().fal_key)}"})
+        except (httpx.HTTPError, ProviderError):
             return False
-        return True
+        return r.status_code == 200
 

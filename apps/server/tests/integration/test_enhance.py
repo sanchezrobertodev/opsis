@@ -139,6 +139,13 @@ async def test_mock_mode_is_free_and_keeps_mentions(client):
     assert body["prompt"].startswith("@juno runs,") and body["warnings"] == []
 
 
+async def test_a_prompt_may_be_as_long_as_the_model_takes(client):
+    long = {"mode": "t2v", "prompt": "a kite over the bay, " * 250}  # 5,250 characters
+    assert (await client.post("/llm/enhance", json={"model_id": "kling-4.0", **long})).status_code == 200
+    r = await client.post("/llm/enhance", json={"model_id": "veo-3.1", **long})
+    assert r.status_code == 422 and r.json()["detail"] == "Veo 3.1 takes prompts of up to 4000 characters"
+
+
 async def test_live_call_is_structured_charged_and_cached(client, live):
     messages = live(fake_response())
     before = len(await ledger())

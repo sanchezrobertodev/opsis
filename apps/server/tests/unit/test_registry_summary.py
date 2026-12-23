@@ -6,6 +6,7 @@ from datetime import date, timedelta
 
 from studio.api.routers.registry import _from_price, _gone
 from studio.config import get_settings
+from studio.pipelines.recipes.common import start_frame_mode
 from studio.registry.loader import load_registry
 
 REG = load_registry(get_settings().resolve_registry_dir())
@@ -22,6 +23,12 @@ def test_a_free_route_counts_only_once_it_is_set_up(monkeypatch):
     monkeypatch.setattr(s, "fal_key", "")
     monkeypatch.setattr(s, "codex_bin", "")
     assert _from_price(REG, spec) == 0  # nothing set up yet: every route's price, as before
+
+
+def test_stories_and_films_leave_out_models_that_need_more_than_a_picture():
+    assert start_frame_mode(REG.models["wan-move"]) is None  # motion paths, drawn on the frame
+    assert start_frame_mode(REG.models["wan-uni3c"]) is None  # a clip whose camera it copies
+    assert start_frame_mode(REG.models["kling-4-flash"]).id == "i2v"
 
 
 def test_a_free_route_whose_runner_is_down_doesnt_make_the_model_look_free(monkeypatch):

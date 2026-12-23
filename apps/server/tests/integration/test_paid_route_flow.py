@@ -479,8 +479,8 @@ async def test_failovers_never_take_a_run_past_its_cap(client, http, mp4_bytes):
 
 
 async def test_a_fal_take_still_running_past_its_limit_never_goes_elsewhere(client, http, monkeypatch):
-    """fal answers the cancel of a running request with 202 (asked, not done) and its SDK returns as for a 200: the
-    take waits for a human instead of paying a second provider, and the route's breaker still counts each timeout."""
+    """fal answers the cancel of a running request with 202 (asked, not done): the take waits for a human instead of
+    paying a second provider, and the route's breaker still counts each timeout."""
     from datetime import UTC, datetime, timedelta
 
     import fal_client
@@ -492,14 +492,12 @@ async def test_a_fal_take_still_running_past_its_limit_never_goes_elsewhere(clie
         async def status(self, app, request_id, with_logs=False):
             return fal_client.InProgress(logs=[])
 
-        async def cancel(self, app, request_id):
-            pass
-
     monkeypatch.setattr(get_settings(), "fal_key", "test-key")
     monkeypatch.setattr(get_settings(), "replicate_api_token", "")
     monkeypatch.setattr(FalAdapter, "client", property(lambda self: StillRunning()))
     submit = http.post("https://queue.fal.run/bytedance/seedance-2.6/flash/text-to-video").mock(
         side_effect=lambda req: httpx.Response(200, json={"request_id": uuid.uuid4().hex}))
+    http.put(url__regex=r"https://queue\.fal\.run/.+/cancel").respond(202, json={"status": "CANCELLATION_REQUESTED"})
     for _ in range(3):
         gen = (await client.post("/generations", json={"model_id": "seedance-2.6-flash", "mode": "t2v", "prompt": "a calm sea",
                                                        "params": {"duration": 4, "resolution": "720p"}})).json()

@@ -160,6 +160,18 @@ export function useDeleteLook() {
   });
 }
 
+/** Make one of a character's main pictures the first: the cover, and what a mention, a talking shot or a face swap uses. */
+export function useMakeFirstImage() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: ({ id, assetId }: { id: string; assetId: string }) =>
+      unwrap(api.PATCH("/elements/{element_id}/images/{asset_id}", {
+        params: { path: { element_id: id, asset_id: assetId } }, body: { primary: true },
+      })),
+    onSuccess: invalidate,
+  });
+}
+
 export function useRemoveElementImage() {
   const invalidate = useInvalidate();
   return useMutation({

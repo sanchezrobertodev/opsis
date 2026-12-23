@@ -52,6 +52,8 @@ async def test_crud_and_unique_handles(client):
     extra = await upload(client)
     r = await client.post(f"/elements/{a['id']}/images", json=[{"asset_id": extra, "view": "side"}])
     assert len(r.json()["images"]) == 2
+    first = (await client.patch(f"/elements/{a['id']}/images/{extra}", json={"primary": True})).json()
+    assert first["images"][0]["asset"]["id"] == extra == first["cover"]["id"]  # what mentions attach, and the cover
     r = await client.delete(f"/elements/{a['id']}/images/{extra}")
     assert len(r.json()["images"]) == 1
 

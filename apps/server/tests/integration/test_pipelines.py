@@ -14,6 +14,7 @@ import pytest
 from sqlalchemy import select
 
 from studio.api.main import app as api
+from studio.config import get_settings
 from studio.db.models import Asset, AssetLineage, Generation
 from studio.db.session import session_scope
 from studio.media.ffmpeg import probe
@@ -171,6 +172,27 @@ async def test_bad_input_is_rejected_before_anything_runs(client):
     assert est.json()["models"] == ["Veo 3.1"]
 
 
+@pytest.mark.parametrize("recipe, inp, short", [
+    ("compare", {"entries": [{"model_id": "kling-4.0"}, {"model_id": "minimax-h3"}]},
+     {"entries": [{"model_id": "kling-4.0"}, {"model_id": "veo-3.1"}]}),
+    ("sequence", {"model_id": "kling-4.0"}, {"model_id": "veo-3.1"}),
+])
+async def test_a_prompt_may_be_as_long_as_the_models_take(client, recipe, inp, short):
+    prompt = "a paper boat in the rain, " * 200  # 5,200 characters
+    text = {"shots": [{"prompt": prompt}]} if recipe == "sequence" else {"prompt": prompt}
+    r = await client.post("/pipelines/estimate", json={"recipe": recipe, "input": {**inp, **text}})
+    assert r.status_code == 200, r.text
+    r = await client.post("/pipelines/estimate", json={"recipe": recipe, "input": {**short, **text}})
+    assert r.status_code == 422 and r.json()["errors"] == ["Veo 3.1: prompt exceeds 4000 characters"]
+
+
+async def test_a_run_nothing_can_make_says_why(client, monkeypatch):
+    monkeypatch.setattr(get_settings(), "comfyui_url", "http://127.0.0.1:9")  # set up, but off
+    r = await client.post("/pipelines/estimate", json={"recipe": "sequence", "input": {
+        "model_id": "wan-2.2-5b", "shots": [{"prompt": "a paper boat"}]}})
+    assert r.status_code == 422 and "right now: Local ComfyUI isn't running" in r.json()["errors"][0], r.text
+
+
 async def test_revising_a_shot_redoes_only_that_shot_and_the_cut(client, in_memory_queue):
     shots = [{"prompt": "dawn over a harbor"}, {"prompt": "a ferry leaves"}, {"prompt": "gulls follow it"}]
     run = await start(client, "sequence", model_id="kling-4.0", shots=shots)
@@ -287,7 +309,6 @@ async def test_takes_still_rendering_when_a_run_fails_settle_into_their_steps(cl
     including runs left that way before (the reaper wakes them)."""
     from datetime import UTC, datetime
 
-    from studio.config import get_settings
     from studio.db.models import PipelineRun, PipelineStep, RunStatus, StepKind, StepStatus
     from studio.domain.enums import AssetKind, AssetSource, AssetStatus, GenStatus
     from studio.worker.tasks.maintenance import reap
@@ -423,7 +444,6 @@ async def test_a_deploy_never_redoes_finished_takes_but_an_edit_does(client, in_
 async def test_runs_that_used_to_hang_now_end_or_carry_on(client, in_memory_queue, monkeypatch):
     """Ways a run sat at "running" forever: a take blocked by the budget cap, a local step whose job was lost in a
     restart, and a plan that can no longer be made (a model renamed in the registry)."""
-    from studio.config import get_settings
     from studio.db.models import PipelineRun, PipelineStep, RunStatus, StepKind, StepStatus
     from studio.domain.enums import GenStatus
     from studio.pipelines.recipes import get_recipe
@@ -477,7 +497,6 @@ async def test_runs_that_used_to_hang_now_end_or_carry_on(client, in_memory_queu
 
 
 async def test_canceling_a_failed_run_stops_takes_still_rendering(client, in_memory_queue):
-    from studio.config import get_settings
     from studio.db.models import PipelineRun, PipelineStep, RunStatus, StepKind, StepStatus
     from studio.domain.enums import GenStatus
 
@@ -508,7 +527,6 @@ async def test_a_local_step_that_fails_leaves_nothing_behind(client, in_memory_q
     """A split that fails on its third piece used to keep the first two as stray library assets (and their files)."""
     from types import SimpleNamespace
 
-    from studio.config import get_settings
     from studio.db.models import PipelineRun, RunStatus, StepKind
     from studio.domain.derived import save_derived
     from studio.domain.enums import AssetKind, AssetSource
@@ -545,7 +563,6 @@ async def test_a_local_step_that_fails_leaves_nothing_behind(client, in_memory_q
 async def test_advancing_never_waits_behind_a_running_step(client, in_memory_queue):
     """A long ffmpeg step holds its row; an advance meanwhile (the reaper's, a finished take's) used to wait for it while
     holding the run, which kept Cancel, Revise and checkpoint answers waiting too."""
-    from studio.config import get_settings
     from studio.db.models import PipelineRun, PipelineStep, RunStatus, StepKind, StepStatus
     from studio.worker.tasks.pipeline import advance
 
@@ -573,7 +590,6 @@ async def test_cancel_and_the_reaper_never_wait_on_a_busy_step(client, in_memory
     whose checkpoint was answered but whose wake-up was lost, never one still asking."""
     from datetime import UTC, datetime, timedelta
 
-    from studio.config import get_settings
     from studio.db.models import PipelineRun, PipelineStep, RunStatus, StepKind, StepStatus
     from studio.worker.tasks import maintenance
 

@@ -265,10 +265,10 @@ export function Storyboard({ projectId, doc, update, takes, launch, busy }: {
             <section key={scene.id} aria-label={scene.heading || "Untitled scene"} className="flex flex-col gap-3">
               <div className="flex flex-wrap items-baseline gap-3">
                 <input value={scene.heading} onChange={(e) => patchScene(scene.id, { heading: e.target.value })}
-                       placeholder="INT. / EXT. PLACE - TIME" aria-label="Scene heading"
+                       placeholder="INT. / EXT. PLACE - TIME" aria-label="Scene heading" maxLength={200}
                        className="type-title min-w-56 flex-1 bg-transparent text-base outline-none placeholder:text-faint" />
                 <input value={scene.summary} onChange={(e) => patchScene(scene.id, { summary: e.target.value })}
-                       placeholder="What this scene is for" aria-label="Scene summary"
+                       placeholder="What this scene is for" aria-label="Scene summary" maxLength={1000}
                        className="min-w-56 flex-[2] bg-transparent text-xs text-muted outline-none placeholder:text-faint" />
                 {multiShot && sceneShots(scene).length >= 2 && (
                   <FilmScene body={sceneRun(scene)} model={filmModel?.name}
@@ -593,7 +593,7 @@ function ShotInspector({ projectId, launch, doc, number, scene, shot, takes, pat
                     }} />
       )}
       <Field label="What happens" htmlFor="shot-action" hint="Present tense, what the camera sees. @mention saved characters.">
-        <textarea id="shot-action" value={shot.action} onChange={(e) => patch({ action: e.target.value })} rows={4}
+        <textarea id="shot-action" value={shot.action} maxLength={2000} onChange={(e) => patch({ action: e.target.value })} rows={4}
                   className="resize-y rounded-[var(--radius-control)] border border-line-soft bg-bay px-3 py-2 text-sm leading-relaxed outline-none focus:border-tungsten/60" />
       </Field>
       <div className="grid grid-cols-2 gap-3">
@@ -826,7 +826,7 @@ function FilmSettings({ doc, update }: { doc: CinemaDoc; update: Update }) {
   const s = doc.settings;
   const set = (p: Partial<CinemaSettings>) => update((d) => ({ ...d, settings: { ...d.settings, ...p } }));
   const { data: model } = useModel(s.model_id);
-  const video = (registry?.models ?? []).filter((m) => m.output_type === "video" && m.modes.some((x) => x.ops.includes("i2v")))
+  const video = (registry?.models ?? []).filter((m) => m.output_type === "video" && m.modes.some((x) => x.animates))
     .sort((a, b) => Number(b.kind === "virtual") - Number(a.kind === "virtual"));
   const image = (registry?.models ?? []).filter((m) => m.output_type === "image" && m.modes.some((x) => x.ops.includes("t2i")));
   const lipsyncers = (registry?.models ?? []).filter((m) => m.modes.some((x) => x.ops.includes("lipsync")));

@@ -29,9 +29,10 @@ export function Runs() {
         <div className="mt-20 max-w-md">
           <p className="type-title text-xl">No runs yet</p>
           <p className="mt-2 text-sm leading-relaxed text-muted">
-            Runs are multi-step jobs: a <Link href="/sequence" className="text-chalk underline">shot sequence</Link>{" "}
-            that continues each shot from the last frame and joins the cut, or a model comparison started from
-            Create video.
+            Runs are multi-step jobs: a <Link href="/templates" className="text-chalk underline">template</Link>, a{" "}
+            <Link href="/faceless" className="text-chalk underline">Faceless episode</Link>, a{" "}
+            <Link href="/sequence" className="text-chalk underline">shot sequence</Link>, a lipsync, or a model
+            comparison started from Create video.
           </p>
         </div>
       ) : (

@@ -142,6 +142,14 @@ async def test_a_saved_character_stars_in_the_music_video(client, in_memory_queu
     assert "Maya Lind" in frame.request["compiled_prompt"]
 
 
+async def test_a_star_without_a_picture_is_refused_before_anything_is_paid_for(client):
+    bare = (await client.post("/elements", json={"kind": "character", "name": "Bare"})).json()
+    for start_from in ({"brief": "a drive", "minutes": 0.5}, {"song": str(uuid.uuid4())}):
+        r = await client.post("/pipelines/estimate", json={"recipe": "music_video", "input": {
+            **start_from, "character": bare["slug"]}})
+        assert r.status_code == 422 and "has no pictures yet" in r.text
+
+
 async def test_a_brief_becomes_a_sung_song_and_its_music_video(client, in_memory_queue):
     from test_faceless import answer
 

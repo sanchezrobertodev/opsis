@@ -187,7 +187,8 @@ export interface paths {
         /**
          * Patch Image
          * @description Change one of an element's pictures: the look it shows (null: a main picture again), its view, or make it the
-         *     first of its pictures (the main ones, or its look's), the one a mention attaches first.
+         *     first of its pictures (the main ones, or its look's), the one a mention attaches first; the first main picture is
+         *     also the cover.
          */
         patch: operations["patch_image_elements__element_id__images__asset_id__patch"];
         trace?: never;
@@ -2794,7 +2795,10 @@ export interface components {
             model_id: string;
             /** Mode */
             mode: string;
-            /** Prompt */
+            /**
+             * Prompt
+             * @description Up to the model's own limit
+             */
             prompt: string;
             direction?: components["schemas"]["ShotDirection"] | null;
         };
@@ -3458,6 +3462,12 @@ export interface components {
             label: string;
             /** Ops */
             ops: string[];
+            /**
+             * Animates
+             * @description Animates a start frame with nothing else but a prompt: what stories, films and sequences need
+             * @default false
+             */
+            animates: boolean;
         };
         /** ModelDetail */
         ModelDetail: {

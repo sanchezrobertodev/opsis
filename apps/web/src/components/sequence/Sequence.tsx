@@ -63,7 +63,7 @@ export function Sequence() {
   const router = useRouter();
   const { data: registry } = useRegistry();
   const models = (registry?.models ?? []).filter(
-    (m) => m.output_type === "video" && m.modes.some((mode) => mode.ops.includes("i2v")),
+    (m) => m.output_type === "video" && m.modes.some((mode) => mode.animates),
   );
   const [modelId, setModelId] = useState<string | undefined>();
   const model = modelId ?? defaultModel(models, "kling-4.0");

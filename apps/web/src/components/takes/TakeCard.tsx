@@ -9,7 +9,6 @@ import { useDraft } from "@/lib/draft";
 import { retryMedia } from "@/lib/mentions";
 import {
   useCancelGeneration,
-  useCheckAgain,
   useContinueFromLastFrame,
   useCreateGeneration,
   useDeleteGeneration,
@@ -22,13 +21,14 @@ import { LikenessChecks } from "@/components/characters/Likeness";
 import { SaveAsElement } from "@/components/characters/SaveAsElement";
 import { Button, Dialog } from "@/components/ui/controls";
 import { SelectMark } from "@/components/ui/Selection";
+import { CheckAgain } from "./CheckAgain";
 
 const STATUS_TEXT: Record<string, string> = {
   queued: "Waiting for a worker",
   submitting: "Sending to the provider",
   in_progress: "Rendering",
   ingesting: "Saving to your library",
-  blocked_budget: "Paused by your spending limit",
+  blocked_budget: "Stopped by your spending limit",
   unknown: "Outcome unknown",
 };
 
@@ -150,7 +150,6 @@ function Slate({
 }) {
   const cancel = useCancelGeneration();
   const resolve = useResolveUnknown();
-  const checkAgain = useCheckAgain();
   const pct = Math.round((gen.progress ?? 0) * 100);
   const routing = gen.routing as { chosen?: string; candidates?: { route_id: string; eta_seconds?: number | null; provider_kind?: string | null }[] };
   const chosen = routing.candidates?.find((c) => c.route_id === routing.chosen);
@@ -214,19 +213,7 @@ function Slate({
         </div>
         {gen.status === "unknown" ? (
           <div className="flex shrink-0 gap-2">
-            <button
-              type="button"
-              disabled={checkAgain.isPending}
-              onClick={() =>
-                checkAgain.mutate(gen.id, {
-                  onError: (e) => toast.error(e instanceof Error ? e.message : "Couldn't ask the provider"),
-                })
-              }
-              className="rounded-[var(--radius-control)] bg-raised px-3 py-1.5 text-xs hover:bg-line"
-              title="Ask the provider about this take again: a finished result is saved."
-            >
-              Check again
-            </button>
+            <CheckAgain id={gen.id} />
             <button
               type="button"
               disabled={resolve.isPending}

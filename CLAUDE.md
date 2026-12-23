@@ -91,6 +91,8 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
   ingest charges that instead of the estimate.
 - Studios that share the Create form (Create video/image, Edit video, Motion transfer) pick models and modes
   by op tags; see `apps/web/src/lib/studioKinds.ts`. Tag a new model's modes and it shows up in the right studio.
+  Pickers that animate a picture list models by a mode's `animates` in the registry summary (`start_frame_mode`), not
+  by the `i2v` tag, which modes that also need a drawn path or a clip carry too.
 - `type: paths` params are motion paths drawn on the start frame (`[{points: [[x, y], ...]}]`, 0-1 of the frame
   cropped to the output aspect; one point = pin). The Create form shows the editor under the start frame
   (`MotionPathsField`); a route transform converts them (Wan-Move: `transforms/comfy.py:wan_move_tracks`).
@@ -223,8 +225,9 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
   `element_assets` rows with that `look` (slug `[a-z0-9][a-z0-9-]{0,23}`, `director/elements.py:LOOK_SLUG`). Routes:
   `PUT`/`DELETE /elements/{id}/looks/{slug}` (deleting takes its pictures off the character; the assets stay), `look`
   on `POST /elements/{id}/images`, and `PATCH /elements/{id}/images/{asset_id}` `{look, view, primary}` (`primary`
-  puts it first among the main pictures, or among its look's). Adding a look's picture or a grid sheet never makes it
-  the primary picture or the cover. Only characters have looks.
+  puts it first among the main pictures, or among its look's: the picker's "Make first"; the first main picture is
+  also the cover). Adding a look's picture or a grid sheet never makes it the primary picture or the cover. Only
+  characters have looks.
 - Mentions: `MENTION` and `mentions()` read handles only; `resolve_mentions` uses `MENTION_LOOK` (`@maya:winter`, a
   colon right before a letter or digit, so "@maya: she says" stays plain). A plain mention attaches only main pictures
   (no `look`, never the `expressions`/`poses` sheets, `UNATTACHED_VIEWS`); `@maya:winter` attaches the look's first,
@@ -305,8 +308,8 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
   `eleven-v4.voice_id`) is picked from that param's options and labels, filled in when the registry loads; the
   Character vlog asks for the voice this way, and a saved character's own `voice` speaks when a run names none. The `vlog` and `music_video` recipes take `character` (a
   handle) as well as `character_image`: each frame prompt mentions `@handle`, so the character's pictures attach
-  through the usual mention resolution, and the first Claude step checks the character exists and has a picture (the
-  vlog also takes their name). Rendering
+  through the usual mention resolution. The character must exist and have a picture: the music video checks when it's
+  priced or started (`resolve()`), the vlog in its first Claude step, which also takes their name. Rendering
   (`POST /templates/{id}/render`, `registry/presets.py:render_template`) returns a `RunCreate`; the page estimates and
   starts it like any run. The lint checks the recipe exists, blanks match fields, and a sample input passes the
   recipe's `Input` model and `validate()` (unknown models, wrong lipsync modes).
@@ -537,9 +540,10 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
   string) and sent as a multipart upload.
 - Voice cloning (`POST /elements/clone-voice`: name, 1-5 recordings or clips, consent): an ElevenLabs instant clone
   kept as a `voice` Element (`voice.params.voice_id`, and the server-only `cloned_voice_id`); mock mode, or mixed without an
-  `@elevenlabs` route allowlisted, makes a stand-in id. Deleting it frees the account's
-  voice slot. `voice_id` params are `open: true` enums (an `EnumParam` that also takes unlisted values), so a cloned
-  id works anywhere; the web's `useVoices` and template voice fields list your cloned voices first.
+  `@elevenlabs` route allowlisted, makes a stand-in id. Deleting it frees the account's voice slot and takes the voice
+  off the characters and channels that spoke with it (`_forget_voice`). `voice_id` params are `open: true` enums (an
+  `EnumParam` that also takes unlisted values), so a cloned id works anywhere; the web's `useVoices` and template voice
+  fields list your cloned voices first.
 - `revoice` recipe ("Change the voice" template): a clip's sound (`extract_audio`) or a recording -> the voice changer
   -> for a clip, `replace_audio` puts the new voice under its picture. `Recipe.resolve()` (async, before the estimate
   and storing a run's input) measures the clip so the estimate prices it.

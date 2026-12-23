@@ -210,9 +210,6 @@ class FakeFal:
             raise self.result_value
         return self.result_value
 
-    async def cancel(self, app, request_id):
-        self.calls.append(("cancel", app, request_id))
-
 
 FQ = "https://queue.fal.run"
 
@@ -235,7 +232,12 @@ async def test_fal_lifecycle(keys):
     done = await a.poll(rt, res.job_id)
     assert done.status == "succeeded" and done.outputs[0].mime == "video/mp4"
     assert done.usage == {"inference_time": 30.5}
-    assert await a.cancel(rt, res.job_id) and fake.calls[-1][0] == "cancel"
+    # only a request still queued is stopped for sure; a running one may finish and bill
+    cancel = respx.put(f"{FQ}/fal-ai/veo3.1/requests/req-1/cancel")
+    for code, stopped in ((200, True), (202, False), (400, False)):
+        cancel.respond(code)
+        assert await a.cancel(rt, res.job_id) is stopped
+    assert cancel.calls.last.request.headers["authorization"] == "Key test-key"
 
 
 async def test_fal_reports_a_cost_the_result_gives(keys):

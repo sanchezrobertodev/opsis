@@ -5,13 +5,13 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronDown } from "lucide-react";
 import { useId, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { api, ApiError, isActive, type ModelSummary, unwrap } from "@/lib/api";
+import { api, ApiError, isActive, type ModelSummary, noRouteReason, unwrap } from "@/lib/api";
 import { cn, usd } from "@/lib/cn";
 import { useDraft } from "@/lib/draft";
 import { useElements } from "@/lib/elements";
 import { useDebounced } from "@/lib/hooks";
 import { mentionsIn, picturedMentions } from "@/lib/mentions";
-import { type CreateBody, useCreateGeneration, useGenerations, useModel } from "@/lib/queries";
+import { type CreateBody, useBudget, useCreateGeneration, useGenerations, useModel } from "@/lib/queries";
 import { KINDS, modeMatches, modelFor, type StudioKind } from "@/lib/studioKinds";
 import { Button, Dialog, Field, Segmented, Select } from "@/components/ui/controls";
 import { CompareDialog, StylesDialog } from "./CompareDialog";
@@ -135,6 +135,7 @@ export function CreatePanel({ studio, models, ops = KINDS[studio].ops }: {
   });
 
   const create = useCreateGeneration();
+  const { data: budget } = useBudget();
   const [comparing, setComparing] = useState(false);
   const [styling, setStyling] = useState(false);
   // the price per take as the server quoted it, sent back unchanged (a total split again can round below it and ask
@@ -150,9 +151,7 @@ export function CreatePanel({ studio, models, ops = KINDS[studio].ops }: {
   const noRoute =
     estimate.data && !estimate.data.chosen_route_id
       ? (pin?.reason && `${pin.provider_name ?? pin.provider} can't run this: ${pin.reason}`) ||
-        (estimate.data.candidates.find((c) => c.provider_kind === "local")?.reason ??
-        estimate.data.candidates.find((c) => !c.is_mock)?.reason ??
-        "No provider can run this right now.")
+        noRouteReason(estimate.data.candidates)
       : null;
   const blockers = [
     ...(promptMissing ? [studio === "edit" ? "Describe the change you want." : "Describe the shot to generate it."] : []),
@@ -167,6 +166,16 @@ export function CreatePanel({ studio, models, ops = KINDS[studio].ops }: {
     const takes = resume?.takes ?? Math.max(1, Math.min(4, draft.takes));
     const group = resume ? resume.group : takes > 1 ? crypto.randomUUID() : null;
     try {
+      if (!resume && takes > 1 && budget) {
+        // the server asks about one take at a time, so takes under the threshold could add up past it unasked. A
+        // refused estimate is left to the first take, which says why
+        const quote = await unwrap(api.POST("/registry/estimate", { body: { ...body, route_policy: routePolicy } }))
+          .catch(() => null);
+        if (quote?.estimate_usd && quote.estimate_usd * takes > budget.confirm_over_usd) {
+          setConfirm({ each: quote.estimate_usd, takes, group, route: quote.chosen_route_id ?? "" });
+          return;
+        }
+      }
       for (let i = 0; i < takes; i++) {
         try {
           await create.mutateAsync({ ...body, route_policy: routePolicy, group_id: group, confirm_cost_usd: resume?.each ?? null });
