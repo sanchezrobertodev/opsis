@@ -1256,7 +1256,6 @@ dependencies = [
     { name = "tzdata" },
     { name = "uuid-utils" },
     { name = "uvicorn", extra = ["standard"] },
-    { name = "watchfiles" },
     { name = "websockets" },
 ]
 
@@ -1294,7 +1293,6 @@ requires-dist = [
     { name = "tzdata", specifier = ">=2025.1" },
     { name = "uuid-utils", specifier = ">=0.9" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.30" },
-    { name = "watchfiles", specifier = ">=0.24" },
     { name = "websockets", specifier = ">=13.0" },
 ]
 
