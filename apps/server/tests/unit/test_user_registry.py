@@ -49,6 +49,20 @@ def test_your_specs_load_alongside_the_built_ins(tmp_path):
     assert load_registry(BUILTIN, tmp_path / "missing").hash == load_registry(BUILTIN).hash
 
 
+def test_your_files_that_name_a_removed_model_still_load(tmp_path):
+    """One preset saved for a removed model, with settings its successor doesn't take or a field that chooses from it,
+    must not cost you all your own files."""
+    _copy("models/image/flux-2-klein-4b.yaml", tmp_path / "models" / "my-flux.yaml", ("flux-2-klein-4b", "my-flux"),
+          ("output_type: image", "output_type: image\nreplaces: [old-flux]"))
+    (tmp_path / "presets").mkdir()
+    (tmp_path / "presets" / "mine.yaml").write_text(
+        "{id: mine, name: Mine, category: look, summary: x, model_id: old-flux, mode: t2i, prompt: 'a {shape}', "
+        "params: {aspect_ratio: '7:1', sparkle: 3}, "
+        "fields: [{key: shape, label: Shape, choices: old-flux.aspect_ratio}]}", encoding="utf-8")
+    reg = load_registry(BUILTIN, tmp_path)
+    assert reg.presets["mine"].fields[0].options == reg.models["my-flux"].param("aspect_ratio").options
+
+
 def test_errors_name_your_file(tmp_path):
     bad = tmp_path / "models" / "video" / "broken.yaml"
     bad.parent.mkdir(parents=True)

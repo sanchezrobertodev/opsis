@@ -55,7 +55,7 @@ export function MakeReal({ doc, handleRef, projectId }: {
   const op = path === "depth" ? "depth_to_video" : path === "real" ? "render_to_real" : stillCount > 1 ? "flf2v" : "i2v";
   const real = realParams(doc.timeline.duration, doc.timeline.fps);
   const models = (registry?.models ?? []).filter((m) => m.output_type === "video" && m.kind !== "virtual"
-    && m.status !== "shutdown" && m.modes.some((x) => x.ops.includes(op)));
+    && m.modes.some((x) => x.ops.includes(op)));
   const modelId = models.some((m) => m.id === chosen) ? chosen! : defaultModel(models, PREFERRED[op]);
 
   const body: RunCreate | null = ready && modelId && prompt.trim() ? {

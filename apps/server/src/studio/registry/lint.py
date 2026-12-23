@@ -95,8 +95,15 @@ def lint(reg: Registry) -> tuple[list[str], list[str]]:
     warnings: list[str] = []
     route_ids: set[str] = set()
 
+    taken_over: dict[str, str] = {}  # a removed model's id -> the model that says it replaces it
+
     for spec in reg.models.values():
         where = f"model {spec.id}"
+        for old in spec.replaces:  # warnings, so your own copy of a removed model never stops your files from loading
+            if old in reg.models:
+                warnings.append(f"{where}: replaces {old}, which is still here, so {old} runs itself")
+            elif (first := taken_over.setdefault(old, spec.id)) != spec.id:
+                warnings.append(f"{where}: replaces {old}, which {first} already does")
         if spec.kind == "virtual":
             errors.extend(_lint_virtual(reg, spec, where))
         mode_ids = {m.id for m in spec.modes}

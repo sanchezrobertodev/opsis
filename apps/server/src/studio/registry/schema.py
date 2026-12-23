@@ -346,6 +346,9 @@ class Route(_Strict):
     output: OutputSpec = OutputSpec()
     notes: str | None = None
 
+    def retired(self, today: date) -> bool:
+        return self.sunset is not None and today >= self.sunset
+
 
 class Example(_Strict):
     name: str
@@ -394,6 +397,7 @@ class ModelSpec(_Strict):
     description: str = ""
     output_type: OutputType
     status: Literal["active", "preview", "deprecated", "shutdown"] = "active"
+    replaces: list[str] = []  # ids of models removed from the registry whose saved films, presets and runs use this one
     license_tier: Literal["commercial_api", "open_permissive", "open_restricted", "non_commercial"] = "commercial_api"
     tags: list[str] = []
     prompt: PromptSpec = PromptSpec()

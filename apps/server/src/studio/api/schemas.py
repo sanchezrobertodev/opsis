@@ -47,6 +47,7 @@ class ModelSummary(ApiModel):
     status: str
     license_tier: str
     tags: list[str]
+    replaces: list[str] = Field([], description="Ids of removed models that now run on this one, for saved work")
     modes: list[ModeSummary]
     from_price_usd: float | None = Field(None, description="Cheapest live estimate with default params")
     runnable: bool = Field(description="At least one route can run right now (mock counts)")

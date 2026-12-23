@@ -29,7 +29,7 @@ type Identity = { trigger?: string; steps?: number; trained_at?: string };
 /** The models that load a base's identity for a mentioned character, by name ("Wan 2.2 stills or Wan 2.2 with
  * characters"); "" when no model here does (one imported from another studio's). */
 function loaders(models: ModelSummary[], base: string): string {
-  return OR.format(models.filter((m) => m.lora_base === base && m.output_type !== "lora" && m.status !== "shutdown")
+  return OR.format(models.filter((m) => m.lora_base === base && m.output_type !== "lora")
     .map((m) => m.name));
 }
 

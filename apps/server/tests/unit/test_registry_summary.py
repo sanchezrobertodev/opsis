@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from studio.api.routers.registry import _from_price
+from datetime import date, timedelta
+
+from studio.api.routers.registry import _from_price, _gone
 from studio.config import get_settings
 from studio.registry.loader import load_registry
 
@@ -33,3 +35,15 @@ def test_a_free_route_whose_runner_is_down_doesnt_make_the_model_look_free(monke
     assert _from_price(REG, spec, env) == 0
     env.reachable = lambda p: p != "codex"  # the Codex runner is down or signed out: fal draws, and is billed
     assert _from_price(REG, spec, env) > 0
+
+
+def test_a_model_whose_routes_were_all_retired_is_no_longer_offered():
+    spec = REG.models["gpt-image-2.5"].model_copy(deep=True)
+    assert not _gone(spec)
+    fal, codex = (next(r for r in spec.routes if r.provider == p) for p in ("fal", "codex"))
+    fal.sunset = date(2026, 1, 1)
+    assert not _gone(spec) and _from_price(REG, spec) == 0  # Codex still draws, for free
+    codex.sunset = date.today() + timedelta(days=30)
+    assert not _gone(spec)  # its day hasn't come
+    codex.sunset = date(2026, 1, 1)
+    assert _gone(spec) and _from_price(REG, spec) is None
