@@ -48,8 +48,8 @@ routes:
         - {when: {size: 3200}, usd: 0.186}
         - {when: {size: 4096}, usd: 0.324}
         - {when: {size: 8192}, usd: 0.348}
-      # fal lists one photo at 4096 as +$0.078 and ten at 8192 as +$0.0792 each, no rule for the rest
-      extra: [{quantity: input_images, usd: 0.08}]
+      # units a photo adds, from the prices fal lists for 1 and for 10 photos (it bills whole units: up to $0.003 off)
+      extra: [{quantity: "input_images * (7.9 if size == 2048 else 10.5 if size == 3200 else 13.2)", usd: 0.006}]
       verified: 2026-12-23
       source: https://fal.ai/models/speridlabs/iris360-pro/llms.txt
     output: {path: image.url, kind: image, meta: {projection: equirectangular}}

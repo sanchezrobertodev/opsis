@@ -140,11 +140,11 @@
  },
  "fal-ai/nano-banana-pro": {
   "listed": "$0.15 per image",
-  "text": "Your request will cost $0.15 per image. For $1.00, you can generate 6 standard images. 4K outputs will be charged at double the standard rate. If web search is used, an additional $0.015 will be charged. Note: Pricing may change in the future."
+  "text": "Pricing per output image is $0.15 at 1K and 2K and $0.30 at 4K. If web search is used, an additional $0.015 will be charged. The same rates apply to generation and editing; for example, 4 images at 2K would cost $0.60."
  },
  "fal-ai/nano-banana-pro/edit": {
   "listed": "$0.15 per image",
-  "text": "Your request will cost $0.15 per image. For $1.00, you can generate 6 standard images. 4K outputs will be charged at double the standard rate. If web search is used, an additional $0.015 will be charged. Note: Pricing may change in the future."
+  "text": "Pricing per output image is $0.15 at 1K and 2K and $0.30 at 4K. If web search is used, an additional $0.015 will be charged. The same rates apply to generation and editing; for example, 4 images at 2K would cost $0.60."
  },
  "fal-ai/pixverse/swap": {
   "listed": "$0.05 per video",
@@ -299,7 +299,7 @@
  },
  "openai/gpt-image-2.6/flare/text-to-image": {
   "listed": "$1 per unit",
-  "text": "Text tokens (per 1M): $5.00 input, $1.25 cached, $10.00 output. Image tokens (per 1M): $8.00 input, $2.00 cached, $30.00 output. Changing the quality parameter significantly affects cost; by default we use high. Adjust it to your preference. See the description at the bottom of this page for more details on how much canonical image sizes cost. Total cost is rounded up to the closest hundredth of a cent ($0.0001.)"
+  "text": "Text tokens (per 1M): $5.00 input, $1.25 cached, $10.00 output. Image tokens (per 1M): $8.00 input, $2.00 cached, $30.00 output. Changing the quality parameter significantly affects cost; by default we use high. Adjust it to your preference. Total cost is rounded up to the closest hundredth of a cent ($0.0001.)"
  },
  "openai/gpt-image-2.6/sunburst/edit": {
   "listed": "$1 per unit",
@@ -307,11 +307,11 @@
  },
  "openai/gpt-image-2.6/sunburst/text-to-image": {
   "listed": "$1 per unit",
-  "text": "Text tokens (per 1M): $5.00 input, $1.25 cached, $10.00 output. Image tokens (per 1M): $8.00 input, $2.00 cached, $30.00 output. Changing the quality parameter significantly affects cost; by default we use high. Adjust it to your preference. See the description at the bottom of this page for more details on how much canonical image sizes cost. Total cost is rounded up to the closest hundredth of a cent ($0.0001.)"
+  "text": "Text tokens (per 1M): $5.00 input, $1.25 cached, $10.00 output. Image tokens (per 1M): $8.00 input, $2.00 cached, $30.00 output. Changing the quality parameter significantly affects cost; by default we use high. Adjust it to your preference. Total cost is rounded up to the closest hundredth of a cent ($0.0001.)"
  },
  "speridlabs/iris360-pro": {
   "listed": "$0.006 per unit",
-  "text": "Each panorama costs $0.006 per unit. The number of units depends on output width and the number of reference photos. With no photos, 2048 px costs $0.06, 3200 px costs $0.186, 4096 px costs $0.324, and 8192 px costs $0.348. At 4096 px, one photo brings the total to $0.402. At 8192 px, 10 photos bring it to $1.14."
+  "text": "Each panorama costs $0.006 per unit. The number of units depends on output width and the number of reference photos. With no photos, 2048 px costs $0.06, 3200 px costs $0.186, 4096 px costs $0.324, and 8192 px costs $0.348. With 1 to 10 photos, 2048 px costs $0.108 to $0.534, 3200 px $0.252 to $0.816, 4096 px $0.402 to $1.116, and 8192 px $0.426 to $1.14."
  },
  "topaz/interpolate/video": {
   "listed": "$0.01 per unit",
@@ -342,6 +342,7 @@
   "text": "Billing is calculated per generated 3D model. Each request costs $1.00 without textures, $1.10 with fast or standard textures, $1.20 with detailed textures, or $1.30 with extreme textures. PBR enables textures and uses the selected texture rate. Quad topology adds no extra charge. For example, 10 models with standard textures cost $11.00. To generate without textures, set both texture and pbr to false."
  },
  "veed/fabric-2.0": {
-  "listed": "$0.1 per second"
+  "listed": "$0.1 per second",
+  "text": "Billing is based on output video duration at $0.10 per second at 720p. A 10-second video costs $1.00."
  }
 }

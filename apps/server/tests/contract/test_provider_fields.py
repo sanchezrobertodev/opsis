@@ -270,7 +270,11 @@ def test_iris360_counts_each_photo():
     endpoint, p, _ = payload("iris360-pro", "iris360-pro@fal", "photos_to_panorama", {"size": 8192}, {"image_references": 2})
     assert endpoint == "speridlabs/iris360-pro" and p["image_urls"] == [IMG, IMG] and p["width"] == 8192
     photos = [MediaRef("image_references", str(n), "image") for n in range(10)]
-    assert price("iris360-pro", "iris360-pro@fal", "photos_to_panorama", {"size": 8192}, photos) == pytest.approx(1.148)
+    # what fal lists for 1 and for 10 photos
+    for size, one, ten in (2048, 0.108, 0.534), (3200, 0.252, 0.816), (4096, 0.402, 1.116), (8192, 0.426, 1.14):
+        for refs, usd in (photos[:1], one), (photos, ten):
+            assert price("iris360-pro", "iris360-pro@fal", "photos_to_panorama", {"size": size}, refs) == pytest.approx(
+                usd, abs=0.004)
 
 
 def test_finishing_models():

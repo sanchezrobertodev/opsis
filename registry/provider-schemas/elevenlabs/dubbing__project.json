@@ -2,11 +2,17 @@
  "endpoint": "dubbing/project",
  "variant": null,
  "input": {
+  "disable_voice_cloning": {
+   "type": "boolean"
+  },
   "file": {
    "type": "null|string"
   },
   "keyterms": {
    "type": "array<string>"
+  },
+  "lipsync": {
+   "type": "boolean"
   },
   "model_id": {
    "type": "null|string",
