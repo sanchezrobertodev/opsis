@@ -477,9 +477,13 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
   credit) or as a base rate that isn't one of the route's. Every such "check by hand" line is in the report, but it
   makes the script exit 1 (on the server, raises the alert) only when there's something new to look at: the provider
   lists another price or unit than at the last hand check (`registry/provider-prices/<provider>.json`; an endpoint
-  that isn't in it counts as new), or the route's `verified` is past the lint's limit. After a hand check, fix the
-  YAML, move `verified`, run with `--update`, which saves the prices listed now along with the schema baselines (fal's
-  list needs `FAL_KEY`), and commit both.
+  that isn't in it counts as new), its price text changed, or the route's `verified` is past the lint's limit. After a
+  hand check, fix the YAML, move `verified`, run with `--update`, which saves the prices and price texts as they are now
+  along with the schema baselines (fal's list needs `FAL_KEY`), and commit both.
+- The price text is the whole price in words, every tier included, on fal's model page (`prices.py:FalFeed.text`, from
+  the download the notices above come from). It's saved beside the listed price for every fal endpoint that has one, and
+  a changed text gets a line with the old and the new, even where the listed price still matches the YAML. A page that
+  couldn't be read is under "Couldn't check": never a change, and its saved text stays.
 
 ## Self-hosting on a Linux server
 - `infra/server/` (README there) is an example deployment:

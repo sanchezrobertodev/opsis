@@ -1,90 +1,347 @@
 {
- "alibaba/happy-wan/edit-video": "$0.025 per second",
- "alibaba/happy-wan/extend-video": "$0.025 per second",
- "alibaba/happy-wan/image-to-video": "$0.025 per second",
- "alibaba/happy-wan/prime/edit-video": "$0.025 per second",
- "alibaba/happy-wan/prime/extend-video": "$0.025 per second",
- "alibaba/happy-wan/prime/image-to-video": "$0.025 per second",
- "alibaba/happy-wan/prime/reference-to-video": "$0.025 per second",
- "alibaba/happy-wan/prime/text-to-video": "$0.025 per second",
- "alibaba/happy-wan/reference-to-video": "$0.025 per second",
- "alibaba/happy-wan/text-to-video": "$0.025 per second",
- "blackforestlabs/flux-3.1/edit-image": "$0.0225 per image",
- "blackforestlabs/flux-3.1/text-to-image": "$0.0225 per image",
- "blackforestlabs/flux-3/edit-video": "$0.03 per second",
- "blackforestlabs/flux-3/extend-video": "$0.205 per second",
- "blackforestlabs/flux-3/klein/base/text-to-image/lora": "$0.035 per megapixel",
- "blackforestlabs/flux-3/klein/base/trainer": "$0.0043 per unit",
- "bria/video/background-removal/v3": "$0.05 per second",
- "bytedance/omnihuman/v2": "$0.105 per second",
- "bytedance/seedance-2.6/flash/image-to-video": "$0.0094 per 1000 tokens",
- "bytedance/seedance-2.6/flash/reference-to-video": "$0.0094 per 1000 tokens",
- "bytedance/seedance-2.6/flash/text-to-video": "$0.0094 per 1000 tokens",
- "bytedance/seedance-2.6/image-to-video": "$0.0234 per 1000 tokens",
- "bytedance/seedance-2.6/reference-to-video": "$0.0234 per 1000 tokens",
- "bytedance/seedance-2.6/text-to-video": "$0.0234 per 1000 tokens",
- "bytedance/seedream/v5.5/edit": "$0.03 per unit",
- "bytedance/seedream/v5.5/text-to-image": "$0.03 per unit",
- "fal-ai/bytedance-upscaler/upscale/video": "$0.0072 per second",
- "fal-ai/elevenlabs/speech-to-text/scribe-v2": "$0.008 per minute",
- "fal-ai/hunyuan-3d/v3.1/pro/image-to-3d": "$0.02 per unit",
- "fal-ai/kling-video/ai-avatar/v2/pro": "$0.115 per second",
- "fal-ai/kling-video/ai-avatar/v2/standard": "$0.0562 per second",
- "fal-ai/kling-video/v3/pro/motion-control": "$0.168 per second",
- "fal-ai/kling-video/v3/standard/motion-control": "$0.126 per second",
- "fal-ai/kling-video/video-to-audio": "$0.035 per video",
- "fal-ai/ltx-2.3-quality/render-to-real": "$0.0024075 per megapixel",
- "fal-ai/meshy/rigging": "$0.8 per generation",
- "fal-ai/nano-banana-pro": "$0.15 per image",
- "fal-ai/nano-banana-pro/edit": "$0.15 per image",
- "fal-ai/pixverse/swap": "$0.05 per video",
- "fal-ai/sam-3/image": "$0.005 per unit",
- "fal-ai/sam-3/video-rle": "$0.005 per 16 frames",
- "fal-ai/sync-lipsync/v3": "$8 per minute",
- "fal-ai/trellis-2": "$0.05 per unit",
- "fal-ai/veo3.1": "$0.4 per second",
- "fal-ai/veo3.1/first-last-frame-to-video": "$0.4 per second",
- "fal-ai/veo3.1/image-to-video": "$0.4 per second",
- "fal-ai/veo3.1/reference-to-video": "$0.4 per second",
- "google/gemini-omni-flash/v1.2/edit": "$0.0273 per second",
- "google/gemini-omni-flash/v1.2/extend": "$0.0273 per second",
- "google/gemini-omni-flash/v1.2/image-to-video": "$0.0273 per second",
- "google/gemini-omni-flash/v1.2/reference-to-video": "$0.0273 per second",
- "google/gemini-omni-flash/v1.2/text-to-video": "$0.0273 per second",
- "google/nano-banana-3": "$1 per unit",
- "google/nano-banana-3/edit": "$1 per unit",
- "kling/v4/flash/image-to-video": "$0.094 per second",
- "kling/v4/flash/reference-to-video": "$0.094 per second",
- "kling/v4/flash/text-to-video": "$0.094 per second",
- "kling/v4/flash/video-to-video": "$0.094 per second",
- "kling/v4/image-to-video": "$0.157 per second",
- "kling/v4/reference-to-video": "$0.157 per second",
- "kling/v4/text-to-video": "$0.157 per second",
- "kling/v4/video-to-video/edit": "$0.157 per second",
- "lightricks/ltx-2.5/image-to-video/fast": "$0.01 per unit",
- "lightricks/ltx-2.5/layout-to-render": "$0.15 per unit",
- "lightricks/ltx-2.5/text-to-video/fast": "$0.01 per unit",
- "luma/agent/ray/v3.2/reframe": "$0.03 per second",
- "luma/agent/ray/v3.2/video-to-video": "$0.03 per second",
- "meshy/v7.5/image-to-3d": "$0.8 per unit",
- "minimax/h3-max/image-to-video": "$0.05 per second",
- "minimax/h3-max/recast": "$0.05 per unit",
- "minimax/h3-max/reference-to-video": "$0.05 per second",
- "minimax/h3-max/text-to-video": "$0.05 per second",
- "minimax/h3/image-to-video": "$0.05 per second",
- "minimax/h3/reference-to-video": "$0.05 per second",
- "minimax/h3/text-to-video": "$0.05 per second",
- "openai/gpt-image-2.6/flare/edit": "$1 per unit",
- "openai/gpt-image-2.6/flare/text-to-image": "$1 per unit",
- "openai/gpt-image-2.6/sunburst/edit": "$1 per unit",
- "openai/gpt-image-2.6/sunburst/text-to-image": "$1 per unit",
- "speridlabs/iris360-pro": "$0.006 per unit",
- "topaz/interpolate/video": "$0.01 per unit",
- "topaz/upscale/video/generative": "$0.01 per unit",
- "topaz/upscale/video/precision": "$0.01 per unit",
- "tripo3d/h3.1/image-to-3d": "$0.01 per credit",
- "tripo3d/h3.1/multiview-to-3d": "$0.01 per credit",
- "tripo3d/h3.1/text-to-3d": "$0.01 per credit",
- "tripo3d/p2/image-to-3d": "$0.01 per credit",
- "veed/fabric-2.0": "$0.1 per second"
+ "alibaba/happy-wan/edit-video": {
+  "listed": "$0.025 per second",
+  "text": "Billing includes the edited output, source video, and any additional reference video, all charged at the output resolution: $0.05/sec at 480p, $0.10/sec at 720p, and $0.20/sec at 1080p. Reference images and audio incur no additional charge. A 10-second source producing a 10-second edit costs $4.00 at 1080p, without additional reference videos. Limited-time offer: Get 50% off this endpoint until January 14, 2027 at 00:00 UTC."
+ },
+ "alibaba/happy-wan/extend-video": {
+  "listed": "$0.025 per second",
+  "text": "Billing includes the new segment, source video, and any additional reference video, all charged at the output resolution: $0.05/sec at 480p, $0.10/sec at 720p, and $0.20/sec at 1080p. Extending a 10-second source by 5 seconds costs $3.00 at 1080p, without additional reference videos. Limited-time offer: Get 50% off this endpoint until January 14, 2027 at 00:00 UTC."
+ },
+ "alibaba/happy-wan/image-to-video": {
+  "listed": "$0.025 per second",
+  "text": "Billing is calculated per second of video generated: $0.05 at 480p, $0.10 at 720p, and $0.20 at 1080p. Audio and input frames incur no additional charge. A 5-second video costs $0.25, $0.50, or $1.00, respectively. Limited-time offer: Get 50% off this endpoint until January 14, 2027 at 00:00 UTC."
+ },
+ "alibaba/happy-wan/prime/edit-video": {
+  "listed": "$0.025 per second",
+  "text": "Before discounts, each second of output costs $0.068 at 480p, $0.14 at 720p, $0.28 at 1080p, $0.51 at 4K, or $0.59 at 4K HDR. Each second of source and additional reference video costs $0.0408 at 480p, $0.084 at 720p, $0.168 at 1080p, or $0.31 at 4K and 4K HDR, based on the output resolution. Editing a 5-second source into a 5-second output without extra video costs $4.10 at 4K or $4.50 at 4K HDR. Limited-time offer: Get 50% off this endpoint until January 14, 2027 at 00:00 UTC."
+ },
+ "alibaba/happy-wan/prime/extend-video": {
+  "listed": "$0.025 per second",
+  "text": "Before discounts, each second of output costs $0.068 at 480p, $0.14 at 720p, $0.28 at 1080p, $0.51 at 4K, or $0.59 at 4K HDR. Each second of source and additional reference video costs $0.0408 at 480p, $0.084 at 720p, $0.168 at 1080p, or $0.31 at 4K and 4K HDR, based on the output resolution. Extending a 10-second source by 5 seconds without extra video costs $5.65 at 4K or $6.05 at 4K HDR. Limited-time offer: Get 50% off this endpoint until January 14, 2027 at 00:00 UTC."
+ },
+ "alibaba/happy-wan/prime/image-to-video": {
+  "listed": "$0.025 per second",
+  "text": "Before discounts, each second of output costs $0.068 at 480p, $0.14 at 720p, $0.28 at 1080p, $0.51 at 4K, or $0.59 at 4K HDR. Input images are free. A 5-second video costs $2.55 at 4K or $2.95 at 4K HDR. Limited-time offer: Get 50% off this endpoint until January 14, 2027 at 00:00 UTC."
+ },
+ "alibaba/happy-wan/prime/reference-to-video": {
+  "listed": "$0.025 per second",
+  "text": "Before discounts, each second of output costs $0.068 at 480p, $0.14 at 720p, $0.28 at 1080p, $0.51 at 4K, or $0.59 at 4K HDR. Reference video costs $0.0408/sec at 480p, $0.084/sec at 720p, $0.168/sec at 1080p, or $0.31/sec at 4K and 4K HDR, based on the output resolution. Reference images and audio are free. With 5 seconds of reference video, a 5-second output costs $4.10 at 4K or $4.50 at 4K HDR. Limited-time offer: Get 50% off this endpoint until January 14, 2027 at 00:00 UTC."
+ },
+ "alibaba/happy-wan/prime/text-to-video": {
+  "listed": "$0.025 per second",
+  "text": "Before discounts, each second of output costs $0.068 at 480p, $0.14 at 720p, $0.28 at 1080p, $0.51 at 4K, or $0.59 at 4K HDR. A 5-second video costs $2.55 at 4K or $2.95 at 4K HDR. Limited-time offer: Get 50% off this endpoint until January 14, 2027 at 00:00 UTC."
+ },
+ "alibaba/happy-wan/reference-to-video": {
+  "listed": "$0.025 per second",
+  "text": "Billing includes generated video and input reference-video duration, both charged at the output resolution: $0.05/sec at 480p, $0.10/sec at 720p, and $0.20/sec at 1080p. Reference images and audio incur no additional charge. A 5-second output with 5 seconds of reference video costs $1.00 at 720p. Limited-time offer: Get 50% off this endpoint until January 14, 2027 at 00:00 UTC."
+ },
+ "alibaba/happy-wan/text-to-video": {
+  "listed": "$0.025 per second",
+  "text": "Billing is calculated per second of video generated: $0.05 at 480p, $0.10 at 720p, and $0.20 at 1080p. A 5-second video costs $0.25, $0.50, or $1.00, respectively. Limited-time offer: Get 50% off this endpoint until January 14, 2027 at 00:00 UTC."
+ },
+ "blackforestlabs/flux-3.1/edit-image": {
+  "listed": "$0.0225 per image",
+  "text": "Your request will cost $0.03 at 1K, $0.06 at 2K, and $0.28 at 4K per image. The price depends only on the selected `resolution`; aspect ratio and the number of reference images (up to 10) do not change it."
+ },
+ "blackforestlabs/flux-3.1/text-to-image": {
+  "listed": "$0.0225 per image",
+  "text": "Your request will cost $0.03 at 1K, $0.06 at 2K, and $0.28 at 4K per image. The price depends only on the selected `resolution`; aspect ratio does not change it."
+ },
+ "blackforestlabs/flux-3/edit-video": {
+  "listed": "$0.03 per second",
+  "text": "Your request will be charged at $0.03 per second of generated video (720p)."
+ },
+ "blackforestlabs/flux-3/extend-video": {
+  "listed": "$0.205 per second",
+  "text": "Your request will be charged at $0.41 per second of generated video at 720p, and $0.53 per second at 1080p."
+ },
+ "blackforestlabs/flux-3/klein/base/text-to-image/lora": {
+  "listed": "$0.035 per megapixel",
+  "text": "Pricing per output image is $0.0311 at 768 × 768, $0.035 at 1K, $0.0428 at 1.5K, $0.0544 at 2K, and $0.14 at 4K. The same rates apply to generation and editing; for example, 10 images at 1K would cost $0.35."
+ },
+ "blackforestlabs/flux-3/klein/base/trainer": {
+  "listed": "$0.0043 per unit",
+  "text": "Your request will cost $0.0043 per training step (minimum 100 steps). The default 1000 steps cost $4.30."
+ },
+ "bria/video/background-removal/v3": {
+  "listed": "$0.05 per second",
+  "text": "Your request will cost $0.05 per second."
+ },
+ "bytedance/omnihuman/v2": {
+  "listed": "$0.105 per second"
+ },
+ "bytedance/seedance-2.6/flash/image-to-video": {
+  "listed": "$0.0094 per 1000 tokens",
+  "text": "Your request will cost $0.0094 per 1,000 tokens for 720p video and $0.0084 per 1,000 tokens for 1080p video. The number of tokens is roughly given by (height of output video * width of output video * output video duration * 24) / 1024."
+ },
+ "bytedance/seedance-2.6/flash/reference-to-video": {
+  "listed": "$0.0094 per 1000 tokens",
+  "text": "Your request will cost $0.0094 per 1,000 tokens for 720p video and $0.0084 per 1,000 tokens for 1080p video without video input and $0.0056 per 1,000 tokens for 720p video and $0.0050 per 1,000 tokens for 1080p video without video input. The number of tokens is roughly given by (height of output video * width of output video * (input video duration + output video duration) * 24) / 1024."
+ },
+ "bytedance/seedance-2.6/flash/text-to-video": {
+  "listed": "$0.0094 per 1000 tokens",
+  "text": "Your request will cost $0.0094 per 1,000 tokens for 720p video and $0.0084 per 1,000 tokens for 1080p video. The number of tokens is roughly given by (height of output video * width of output video * output video duration * 24) / 1024."
+ },
+ "bytedance/seedance-2.6/image-to-video": {
+  "listed": "$0.0234 per 1000 tokens",
+  "text": "Your request will cost $0.0234 per 1,000 tokens for 720p, $0.0256 per 1,000 tokens for 1080p and $0.0104 per 1,000 tokens for 4K video. The number of tokens is roughly given by (height of output video * width of output video * output video duration * 24) / 1024."
+ },
+ "bytedance/seedance-2.6/reference-to-video": {
+  "listed": "$0.0234 per 1000 tokens",
+  "text": "Your request will cost $0.0234 per 1,000 tokens for 720p, $0.0256 per 1,000 tokens for 1080p and $0.0104 per 1,000 tokens for 4K video. With a video input, it costs $0.0140 per 1,000 tokens for 720p, $0.0154 for 1080p and $0.0064 for 4K. The number of tokens is roughly given by (height of output video * width of output video * (input video duration + output video duration) * 24) / 1024."
+ },
+ "bytedance/seedance-2.6/text-to-video": {
+  "listed": "$0.0234 per 1000 tokens",
+  "text": "Your request will cost $0.0234 per 1,000 tokens for 720p, $0.0256 per 1,000 tokens for 1080p and $0.0104 per 1,000 tokens for 4K video. The number of tokens is roughly given by (height of output video * width of output video * output video duration * 24) / 1024."
+ },
+ "bytedance/seedream/v5.5/edit": {
+  "listed": "$0.03 per unit",
+  "text": "Billing is calculated per output image, including an input-image fee for each output generated. Each output costs $0.03 at 1K or 1.5K, $0.0525 at 2K, or $0.1185 at 4K, plus $0.012 per input image per output. For custom dimensions, the output rate is $0.03 up to and including 2,601,123 pixels, $0.0525 up to and including 4,624,220 pixels, and $0.1185 up to and including 8,294,400 pixels (3840×2160). For example, with 2 input images, one output costs $0.054 at 1.5K, $0.0765 at 2K or $0.1425 at 4K; two outputs cost $0.108, $0.153 or $0.285, respectively."
+ },
+ "bytedance/seedream/v5.5/text-to-image": {
+  "listed": "$0.03 per unit",
+  "text": "Billing is calculated per output image. Each image costs $0.03 at 1K or 1.5K, $0.0525 at 2K, or $0.1185 at 4K. For custom dimensions, the rate is $0.03 up to and including 2,601,123 pixels, $0.0525 up to and including 4,624,220 pixels, and $0.1185 up to and including 8,294,400 pixels (3840×2160). For example, 2 output images cost $0.06 at 1.5K, $0.105 at 2K or $0.237 at 4K. Size presets and custom sizes outside the supported range are billed at the tier of the image actually returned."
+ },
+ "fal-ai/bytedance-upscaler/upscale/video": {
+  "listed": "$0.0072 per second",
+  "text": "Upscaling to 1080p costs $0.0072/s, 2K costs $0.0144/s, 4K costs $0.0288/s, 6K costs $0.0574/s, and 8K costs $0.1148/s at a 30fps rate. Processing at 30-60fps (excluding 30fps, including 60fps) doubles the cost for any resolution. Processing over 60fps further doubles it (i.e 4x of 30fps rate). Processing in `pro` mode makes the price 10 times of the normal price ($0.072/s, $0.144/s, $0.288/s for 1080p,2K, 4K at 30fps respectively)."
+ },
+ "fal-ai/elevenlabs/speech-to-text/scribe-v2": {
+  "listed": "$0.008 per minute",
+  "text": "Your request will cost $0.008 per minute of input audio. If keyterm is used, your request will cost 30% more."
+ },
+ "fal-ai/hunyuan-3d/v3.1/pro/image-to-3d": {
+  "listed": "$0.02 per unit",
+  "text": "Your request will cost $0.50 per generation, or $0.30 for geometry only. PBR materials, multi-view images and a custom face count each add $0.20."
+ },
+ "fal-ai/kling-video/ai-avatar/v2/pro": {
+  "listed": "$0.115 per second"
+ },
+ "fal-ai/kling-video/ai-avatar/v2/standard": {
+  "listed": "$0.0562 per second"
+ },
+ "fal-ai/kling-video/v3/pro/motion-control": {
+  "listed": "$0.168 per second"
+ },
+ "fal-ai/kling-video/v3/standard/motion-control": {
+  "listed": "$0.126 per second"
+ },
+ "fal-ai/kling-video/video-to-audio": {
+  "listed": "$0.035 per video",
+  "text": "Your video request will cost $0.035 per video."
+ },
+ "fal-ai/ltx-2.3-quality/render-to-real": {
+  "listed": "$0.0024075 per megapixel",
+  "text": "Billing is calculated at $0.0024075 per megapixel of generated video, using width × height × frames ÷ 1,000,000 and rounding the total up to a whole megapixel. For example, 121 frames at 1280 × 720 are billed as 112 megapixels, giving a calculated cost of $0.26964 (approximately $0.2696). Detail refinement doubles both dimensions; the same frame count at 2560 × 1440 is billed as 447 megapixels, for $1.0761525 (approximately $1.0762)."
+ },
+ "fal-ai/meshy/rigging": {
+  "listed": "$0.8 per generation",
+  "text": "$0.20 per request. +$0.12 when enable_animation=true ($0.32 total)."
+ },
+ "fal-ai/nano-banana-pro": {
+  "listed": "$0.15 per image",
+  "text": "Your request will cost $0.15 per image. For $1.00, you can generate 6 standard images. 4K outputs will be charged at double the standard rate. If web search is used, an additional $0.015 will be charged. Note: Pricing may change in the future."
+ },
+ "fal-ai/nano-banana-pro/edit": {
+  "listed": "$0.15 per image",
+  "text": "Your request will cost $0.15 per image. For $1.00, you can generate 6 standard images. 4K outputs will be charged at double the standard rate. If web search is used, an additional $0.015 will be charged. Note: Pricing may change in the future."
+ },
+ "fal-ai/pixverse/swap": {
+  "listed": "$0.05 per video",
+  "text": "For 5s video your request will cost $0.15 for 360p and 540p, $0.20 for 720p and $0.40 for 1080p. If input video duration is greater than 5 s the cost will double. For $1 you can generate 6 five-second clips at 360p/540p, 5 at 720p or 2 at 1080p (fewer if the input is longer than 5 seconds)."
+ },
+ "fal-ai/sam-3/image": {
+  "listed": "$0.005 per unit",
+  "text": "Your request will cost $0.005 per request."
+ },
+ "fal-ai/sam-3/video-rle": {
+  "listed": "$0.005 per 16 frames",
+  "text": "Your request will cost $0.005 per 16 frames of video."
+ },
+ "fal-ai/sync-lipsync/v3": {
+  "listed": "$8 per minute"
+ },
+ "fal-ai/trellis-2": {
+  "listed": "$0.05 per unit",
+  "text": "Your request will cost $0.25 for 512p resolution, $0.30 for 1024p resolution and $0.35 for 1536p resolution."
+ },
+ "fal-ai/veo3.1": {
+  "listed": "$0.4 per second",
+  "text": "For every second of video you generate you will be charged $0.20 without audio or $0.40 with audio for 720p or 1080p. At 4k, you will be charged $0.40 per second without audio, or $0.60 with. For example, a 5 second video at 1080p with audio on will cost $2.00."
+ },
+ "fal-ai/veo3.1/first-last-frame-to-video": {
+  "listed": "$0.4 per second",
+  "text": "For every second of video you generate you will be charged $0.20 without audio or $0.40 with audio for 720p or 1080p. At 4k, you will be charged $0.40 per second without audio, or $0.60 with. For example, a 5 second video at 1080p with audio on will cost $2.00."
+ },
+ "fal-ai/veo3.1/image-to-video": {
+  "listed": "$0.4 per second",
+  "text": "For every second of video you generate you will be charged $0.20 without audio or $0.40 with audio for 720p or 1080p. At 4k, you will be charged $0.40 per second without audio, or $0.60 with. For example, a 5 second video at 1080p with audio on will cost $2.00."
+ },
+ "fal-ai/veo3.1/reference-to-video": {
+  "listed": "$0.4 per second",
+  "text": "For every second of video you generate you will be charged $0.20 without audio or $0.40 with audio for 720p or 1080p. At 4k, you will be charged $0.40 per second without audio, or $0.60 with audio. For example, 8 second video at 1080p with audio on will cost $3.20"
+ },
+ "google/gemini-omni-flash/v1.2/edit": {
+  "listed": "$0.0273 per second",
+  "text": "Billing is calculated per second of the edited output video, by resolution. For 360p, your request will cost $0.0273 per second; for 720p, $0.0819 per second; for 1080p, $0.1229 per second; and for 4K, $0.2457 per second. Editing a 10-second clip at 720p costs about $0.82, or about $1.23 at 1080p. You will also be charged for input tokens at a rate of $1.50 per million tokens (tokens of text / image / video)."
+ },
+ "google/gemini-omni-flash/v1.2/extend": {
+  "listed": "$0.0273 per second",
+  "text": "Billing is calculated per second of newly generated video, by resolution; the input video is not billed. For 360p, your request will cost $0.0273 per second; for 720p, $0.0819 per second; for 1080p, $0.1229 per second; and for 4K, $0.2457 per second. Extending a video by 8 seconds at 720p costs about $0.66, or about $0.98 at 1080p. You will also be charged for input tokens at a rate of $1.50 per million tokens (tokens of text / image / video)."
+ },
+ "google/gemini-omni-flash/v1.2/image-to-video": {
+  "listed": "$0.0273 per second",
+  "text": "Billing is calculated per second of output video, by resolution. For 360p, your request will cost $0.0273 per second; for 720p, $0.0819 per second; for 1080p, $0.1229 per second; and for 4K, $0.2457 per second. Native audio is included, and the input images are not billed. A 10-second 720p clip costs about $0.82, and the same clip at 1080p costs about $1.23. You will also be charged for input tokens at a rate of $1.50 per million tokens (tokens of text / image / video)."
+ },
+ "google/gemini-omni-flash/v1.2/reference-to-video": {
+  "listed": "$0.0273 per second",
+  "text": "Billing is calculated per second of output video, by resolution. For 360p, your request will cost $0.0273 per second; for 720p, $0.0819 per second; for 1080p, $0.1229 per second; and for 4K, $0.2457 per second. Native output audio is included. Input text, reference images, and reference videos contribute billable input tokens; text and thought output tokens are also charged in addition to video generation. A 10-second 720p clip costs about $0.82 for video generation, and the same clip at 1080p costs about $1.23, plus token charges."
+ },
+ "google/gemini-omni-flash/v1.2/text-to-video": {
+  "listed": "$0.0273 per second",
+  "text": "Billing is calculated per second of output video, by resolution. For 360p, your request will cost $0.0273 per second; for 720p, $0.0819 per second; for 1080p, $0.1229 per second; and for 4K, $0.2457 per second. Native audio is included. A 10-second 720p clip costs about $0.82, and the same clip at 1080p costs about $1.23. You will also be charged for input tokens at a rate of $1.50 per million tokens (tokens of text / image / video)."
+ },
+ "google/nano-banana-3": {
+  "listed": "$1 per unit",
+  "text": "Billing is based on token usage at $1 per unit. Input text and image tokens cost $1.764 per million tokens; output text and reasoning tokens cost $8.823 per million tokens; output image tokens cost $35.294 per million tokens. Total cost varies with the input, resolution, reasoning, and generated cutouts."
+ },
+ "google/nano-banana-3/edit": {
+  "listed": "$1 per unit",
+  "text": "Text/thinking tokens (per 1M): $1.764 input, $8.823 output. Image tokens (per 1M): $1.764 input, $35.294 output. Changing the resolution parameter significantly affects cost; by default we use 1K."
+ },
+ "kling/v4/flash/image-to-video": {
+  "listed": "$0.094 per second",
+  "text": "Video costs $0.094 per second at 720p."
+ },
+ "kling/v4/flash/reference-to-video": {
+  "listed": "$0.094 per second",
+  "text": "Video costs $0.094 per second at 720p. With video references, it costs $0.063 per second, billed on the output duration plus the greater of the input video duration and the output duration."
+ },
+ "kling/v4/flash/text-to-video": {
+  "listed": "$0.094 per second",
+  "text": "Video costs $0.094 per second at 720p."
+ },
+ "kling/v4/flash/video-to-video": {
+  "listed": "$0.094 per second",
+  "text": "Video costs $0.063 per second at 720p, billed on the output duration plus the greater of the input video duration and the output duration."
+ },
+ "kling/v4/image-to-video": {
+  "listed": "$0.157 per second",
+  "text": "Each second of output costs $0.157 at 720p, $0.235 at 1080p, or $0.549 at 4K. HDR adds $0.047 per output second at 1080p or $0.078 per output second at 4K. For example, a 5-second 4K video costs $2.745 in SDR or $3.135 in HDR."
+ },
+ "kling/v4/reference-to-video": {
+  "listed": "$0.157 per second",
+  "text": "Without video input, each second of output costs $0.157 at 720p, $0.235 at 1080p, or $0.549 at 4K. With video references or video elements, the rate is $0.094 per billable second at 720p, $0.141 at 1080p, or $0.329 at 4K. Billable seconds equal the input plus output duration, with a minimum of twice the output duration. HDR adds $0.047 per output second at 1080p or $0.078 per output second at 4K."
+ },
+ "kling/v4/text-to-video": {
+  "listed": "$0.157 per second",
+  "text": "Each second of output costs $0.157 at 720p, $0.235 at 1080p, or $0.549 at 4K. HDR adds $0.047 per output second at 1080p or $0.078 per output second at 4K. For example, a 5-second 4K video costs $2.745 in SDR or $3.135 in HDR."
+ },
+ "kling/v4/video-to-video/edit": {
+  "listed": "$0.157 per second",
+  "text": "The rate is $0.094 per billable second at 720p, $0.141 at 1080p, or $0.329 at 4K. Billable seconds equal the input plus output duration, with a minimum of twice the output duration. HDR adds $0.047 per output second at 1080p or $0.078 per output second at 4K."
+ },
+ "lightricks/ltx-2.5/image-to-video/fast": {
+  "listed": "$0.01 per unit",
+  "text": "Billing is calculated per second of video generated: $0.09 at 720p, $0.13 at 1080p, $0.19 at 1440p, and $0.30 at 4K. Native audio is included at every resolution. For example, a 10-second video at 1080p costs $1.30."
+ },
+ "lightricks/ltx-2.5/layout-to-render": {
+  "listed": "$0.15 per unit",
+  "text": "Billing is based on the shorter side of the output video. Each second costs $0.15 up to 720 px, $0.20 from 721 to 1080 px, or $0.30 from 1081 to 1920 px. A 5-second video costs $0.75, $1.00, or $1.50, respectively. Fractional seconds are billed proportionally."
+ },
+ "lightricks/ltx-2.5/text-to-video/fast": {
+  "listed": "$0.01 per unit",
+  "text": "Billing is calculated per second of video generated: $0.09 at 720p, $0.13 at 1080p, $0.19 at 1440p, and $0.30 at 4K. Native audio is included at every resolution. For example, a 10-second video at 1080p costs $1.30."
+ },
+ "luma/agent/ray/v3.2/reframe": {
+  "listed": "$0.03 per second",
+  "text": "Reframe is billed per started source second: $0.06/s at 540p, $0.12/s at 720p and $0.36/s at 1080p. A 5s source will cost $0.30 for 540p, $0.60 for 720p and $1.80 for 1080p. A 10s source costs $0.60 at 540p, $1.20 at 720p and $3.60 at 1080p. For $1 you can reframe approximately 3 five-second clips (540p)."
+ },
+ "luma/agent/ray/v3.2/video-to-video": {
+  "listed": "$0.03 per second",
+  "text": "For 5s video your request will cost $0.72 for 540p, $1.08 for 720p and $2.16 for 1080p. For 10s, $1.44 at 540p, $2.16 at 720p and $4.32 at 1080p. HDR (720p/1080p only) costs $2.16/$4.32 at 5s and $4.32/$8.64 at 10s; HDR + EXR costs $3.24/$6.48 at 5s and $6.48/$12.96 at 10s (540p not available in HDR). For $1 you can run this model approximately 1 time (540p/5s)."
+ },
+ "meshy/v7.5/image-to-3d": {
+  "listed": "$0.8 per unit",
+  "text": "A base model without textures costs $0.80. Adding 2K or 4K textures brings the total to $1.20, or $1.40 with 8K textures. Optional Ultra geometry adds $0.20, low-poly generation adds $0.40, auto-rigging adds $0.20 (requires remeshing, `should_remesh: true`), and animation adds $0.12 per action. A model with 2K textures, low-poly generation, auto-rigging, and one animation costs $1.92."
+ },
+ "minimax/h3-max/image-to-video": {
+  "listed": "$0.05 per second",
+  "text": "Billing is calculated per second of generated video. Video costs $0.05 per second at 480p, $0.08 per second at 768p and $0.16 per second at 1080p. A 5-second video at 768p costs $0.40."
+ },
+ "minimax/h3-max/recast": {
+  "listed": "$0.05 per unit",
+  "text": "Your request will cost $0.085 per second of output video at 768p or $0.17 per second at 1080p (5 s minimum), plus $0.022 per 1,000 input video tokens after the first 4,096 free. One second of input video is about 6,750 tokens, and each recast shot counts as at least 2.5 s. Reference images are included at no additional charge. A 10 s single-shot video costs about $2.25 at 768p or $3.10 at 1080p."
+ },
+ "minimax/h3-max/reference-to-video": {
+  "listed": "$0.05 per second",
+  "text": "Billing uses the requested output duration at $0.05 per second for 480p, $0.08 for 768p, and $0.16 for 1080p. Each request includes 4,096 reference tokens, shared across all reference images, videos, and audio clips; additional usage costs $0.02 per 1,000 tokens, prorated. Square reference images, including 1024 × 1024 and 2048 × 2048 uploads, contribute 1,024 tokens each. With no video or audio references, the first four square images add no reference charge, and each additional square image adds $0.02048 (about $0.02). First, middle, and end frame images (image_url, middle_image_url, end_image_url) also count toward reference tokens. Each adds the output canvas’s token count, (output width ÷ 32) × (output height ÷ 32): 576 tokens for a square 768p output, about 1,008 for 16:9 768p. For example, a 5-second 768p output costs $0.40 with up to four square reference images, or $0.42048 with five. See the pricing details below for other image shapes, video references, and audio references."
+ },
+ "minimax/h3-max/text-to-video": {
+  "listed": "$0.05 per second",
+  "text": "Billing is calculated per second of generated video. Video costs $0.05 per second at 480p, $0.08 per second at 768p and $0.16 per second at 1080p. A 5-second video at 768p costs $0.40."
+ },
+ "minimax/h3/image-to-video": {
+  "listed": "$0.05 per second",
+  "text": "Video costs $0.05 per second at 480p, $0.06 per second at 768p, $0.13 per second at 2K and $0.16 per second at 4K."
+ },
+ "minimax/h3/reference-to-video": {
+  "listed": "$0.05 per second",
+  "text": "Video costs $0.05 per second at 480p, $0.06 per second at 768p, $0.13 per second at 2K and $0.16 per second at 4K; the first 5 reference images are free and each additional image costs $0.08."
+ },
+ "minimax/h3/text-to-video": {
+  "listed": "$0.05 per second",
+  "text": "Video costs $0.05 per second at 480p, $0.06 per second at 768p, $0.13 per second at 2K and $0.16 per second at 4K."
+ },
+ "openai/gpt-image-2.6/flare/edit": {
+  "listed": "$1 per unit",
+  "text": "Text tokens (per 1M): $5.00 input, $1.25 cached, $10.00 output. Image tokens (per 1M): $8.00 input, $2.00 cached, $30.00 output. Changing the quality parameter significantly affects cost; by default we use high. Adjust it to your preference. See the description at the bottom of this page for more details on how much canonical image sizes cost. Total cost is rounded up to the closest hundredth of a cent ($0.0001.)"
+ },
+ "openai/gpt-image-2.6/flare/text-to-image": {
+  "listed": "$1 per unit",
+  "text": "Text tokens (per 1M): $5.00 input, $1.25 cached, $10.00 output. Image tokens (per 1M): $8.00 input, $2.00 cached, $30.00 output. Changing the quality parameter significantly affects cost; by default we use high. Adjust it to your preference. See the description at the bottom of this page for more details on how much canonical image sizes cost. Total cost is rounded up to the closest hundredth of a cent ($0.0001.)"
+ },
+ "openai/gpt-image-2.6/sunburst/edit": {
+  "listed": "$1 per unit",
+  "text": "Text tokens (per 1M): $5.00 input, $1.25 cached, $10.00 output. Image tokens (per 1M): $8.00 input, $2.00 cached, $30.00 output. Changing the quality parameter significantly affects cost; by default we use high. Adjust it to your preference. See the description at the bottom of this page for more details on how much canonical image sizes cost. Total cost is rounded up to the closest hundredth of a cent ($0.0001.)"
+ },
+ "openai/gpt-image-2.6/sunburst/text-to-image": {
+  "listed": "$1 per unit",
+  "text": "Text tokens (per 1M): $5.00 input, $1.25 cached, $10.00 output. Image tokens (per 1M): $8.00 input, $2.00 cached, $30.00 output. Changing the quality parameter significantly affects cost; by default we use high. Adjust it to your preference. See the description at the bottom of this page for more details on how much canonical image sizes cost. Total cost is rounded up to the closest hundredth of a cent ($0.0001.)"
+ },
+ "speridlabs/iris360-pro": {
+  "listed": "$0.006 per unit",
+  "text": "Each panorama costs $0.006 per unit. The number of units depends on output width and the number of reference photos. With no photos, 2048 px costs $0.06, 3200 px costs $0.186, 4096 px costs $0.324, and 8192 px costs $0.348. At 4096 px, one photo brings the total to $0.402. At 8192 px, 10 photos bring it to $1.14."
+ },
+ "topaz/interpolate/video": {
+  "listed": "$0.01 per unit",
+  "text": "For a 10-second 30→60 fps job, Apollo or Chronos costs $0.20 at 1080p or $0.60 at 4K; Aion costs $0.40 or $1.50. Slow motion bills the input frames: with Slowdown Factor 4, the same 1080p job costs $0.60 with Apollo, $0.90 with Chronos, or $2.90 with Aion."
+ },
+ "topaz/upscale/video/generative": {
+  "listed": "$0.01 per unit",
+  "text": "Pricing uses the selected model, output resolution, frame rate, and duration. At 30 fps, 10 seconds costs $1.20 up to 1080p or $2.60 at 4K with Starlight 2.7 (default), Starlight Precise 2.6, Starlight Fast 3, HQ, Mini, or Sharp; Starlight Fast 2 costs $0.60 up to 1080p or $1.30 at 4K. At 60 fps, the same 10-second examples cost $2.40/$5.10, or $1.20/$2.60 for Fast 2. Starlight 2.7 and Fast 3 need at least 10 frames."
+ },
+ "topaz/upscale/video/precision": {
+  "listed": "$0.01 per unit",
+  "text": "Your request will cost $0.10 per 10 seconds of output at 720p, $0.20 at 1080p, and $0.50 at 4K with the precision models (Proteus, Artemis, Iris, Dione, Theia, Gaia HQ/CG, and Rhea). Proteus Natural (2x only) costs the same. Gaia 2 (2x, animation) costs $0.10 at 720p or 1080p and $0.30 at 4K. A 1-minute upscale with the standard precision models costs $0.40 at 720p, $0.80 at 1080p, and $2.90 at 4K. Non-integer factors are billed at the next upscale step (1x up to 1.2, 2x up to 2.4, 4x above). These examples assume 30 fps; the final cost depends on source size, upscale factor, duration and frame rate."
+ },
+ "tripo3d/h3.1/image-to-3d": {
+  "listed": "$0.01 per credit",
+  "text": "Your request will cost $0.20 (without textures), $0.30 (with standard textures), or $0.40 (with HD textures), plus an additional $0.20 for detailed geometry and $0.05 for quad mesh if selected."
+ },
+ "tripo3d/h3.1/multiview-to-3d": {
+  "listed": "$0.01 per credit",
+  "text": "Your request will cost $0.20 (without textures), $0.30 (with standard textures), or $0.40 (with HD textures), plus an additional $0.20 for detailed geometry and $0.05 for quad mesh if selected."
+ },
+ "tripo3d/h3.1/text-to-3d": {
+  "listed": "$0.01 per credit",
+  "text": "Your request will cost $0.10 (without textures), $0.20 (with standard textures), or $0.30 (with HD textures), plus an additional $0.20 for detailed geometry and $0.05 for quad mesh if selected."
+ },
+ "tripo3d/p2/image-to-3d": {
+  "listed": "$0.01 per credit",
+  "text": "Billing is calculated per generated 3D model. Each request costs $1.00 without textures, $1.10 with fast or standard textures, $1.20 with detailed textures, or $1.30 with extreme textures. PBR enables textures and uses the selected texture rate. Quad topology adds no extra charge. For example, 10 models with standard textures cost $11.00. To generate without textures, set both texture and pbr to false."
+ },
+ "veed/fabric-2.0": {
+  "listed": "$0.1 per second"
+ }
 }

@@ -8,9 +8,11 @@ from types import SimpleNamespace
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
+import pytest
+
 from studio.budget.reconcile import RouteBill, bills_text
 from studio.config import get_settings
-from studio.registry import prices
+from studio.registry import drift, prices
 from studio.registry.lint import PRICE_MAX_AGE_DAYS, lint
 from studio.registry.loader import Registry, load_registry
 from studio.registry.schema import ModelSpec, ProviderSpec
@@ -116,10 +118,26 @@ GPUS = {"gpus": [{"id": "NVIDIA RTX PRO 6000 Blackwell Server Edition", "name": 
                  {"id": "NVIDIA A40", "name": "A40", "price": {"secure": 0.4}}]}
 
 
+def page(*entries: tuple[str, str | None], rows: str = "") -> str:
+    """A fal model page, as far as the check reads it: a stream of data rows, pushed in pieces that end anywhere.
+    `entries` are the models in it, each with its price text as the stream writes it (None: the entry has no such field)."""
+    models = [{"id": e, "title": "Toy", **({} if text is None else {"pricingInfoOverride": text})} for e, text in entries]
+    data = f'1:"$Sreact.fragment"\n{rows}c:["$","main",null,{json.dumps({"models": models}, separators=(",", ":"))}]\n'
+    pieces = [json.dumps([1, data[i:i + 50]], separators=(",", ":")) for i in range(0, len(data), 50)]
+    return "<html><script>(self.__next_f=self.__next_f||[]).push([0])</script>" + "".join(
+        f"<script>self.__next_f.push({piece})</script>" for piece in pieces) + "</html>"
+
+
+PAGES: dict[str, tuple[int, Any]] = {}  # endpoint -> what its page answers; the others have no price text
+
+
 def feeds(calls: list[tuple[str, dict[str, str]]]):
     async def fetch(url: str, headers: dict[str, str]) -> tuple[int, Any]:
         calls.append((url, headers))
         parts = urlsplit(url)
+        if url.startswith(drift.FalSource.PAGE):
+            endpoint = url.removeprefix(drift.FalSource.PAGE)
+            return PAGES.get(endpoint, (200, page((endpoint, None))))
         if url.startswith(prices.FalFeed.URL):
             ids = parse_qs(parts.query)["endpoint_id"][0].split(",")
             return 200, {"prices": [{"endpoint_id": e, "unit_price": FAL[e][0], "unit": FAL[e][1], "currency": "USD"}
@@ -175,7 +193,7 @@ async def test_a_line_to_check_by_hand_needs_a_look_only_when_something_is_new(t
     first = await check(update=True)
     assert first.needs_a_look and first.updated == ["fal"]
     assert json.loads((tmp_path / "fal.json").read_text()) == {
-        "toy/gone": "not listed", "toy/pixels": "$0.012 per megapixel"}
+        "toy/gone": {"listed": "not listed"}, "toy/pixels": {"listed": "$0.012 per megapixel"}}
 
     # listed the same since, and checked lately: nothing to look at
     same = await check()
@@ -201,6 +219,101 @@ async def test_a_line_to_check_by_hand_needs_a_look_only_when_something_is_new(t
         assert report.needs_a_look and [x.problem for x in report.check if not x.settled] == [problem]
 
 
+LONG = "Each image costs ≈ $0.02 at 1K and $0.05 at 4K."
+
+
+@pytest.mark.parametrize(("answer", "text"), [
+    # bold and line breaks are left out: they can change without the price
+    ((200, page(("toy/a", "**$0.10** per second at **720p**.\n\n**$0.20** at 4K. "))), "$0.10 per second at 720p. $0.20 at 4K."),
+    # the page lists its sibling models too, before it or after it
+    ((200, page(("toy/a/edit", "$$9 per second"), ("toy/a", "$$0.10 per second"), ("toy/b", "$$8 per second"))), "$0.10 per second"),
+    ((200, page(("toy/a", None), ("toy/b", "$$8 per second"))), None),
+    ((200, page(("toy/a", "$undefined"))), None),
+    ((200, page(("toy/a", ""))), None),
+    # a long text is a row of its own, measured in bytes, with the next row right behind it
+    ((200, page(("toy/a", "$2b"), rows=f"12b:T{len(LONG.encode()):x},{LONG}2b:T{len(LONG.encode()) + 5:x},Now: {LONG}")),
+     f"Now: {LONG}"),
+])
+async def test_the_price_text_is_read_from_the_models_own_entry_on_its_page(answer, text):
+    async def fetch(url: str, headers: dict[str, str]) -> tuple[int, Any]:
+        assert (url, headers) == ("https://fal.ai/models/toy/a", {})
+        return answer
+
+    assert await prices.FalFeed().text("toy/a", fetch) == text
+
+
+@pytest.mark.parametrize("answer", [
+    (503, "<html>busy</html>"), (0, {"error": "ConnectTimeout"}),
+    (200, "<html>Are you a robot?</html>"), (200, page(("toy/b", "$$8 per second"))),  # nothing about this model
+    (200, page(("toy/a", "$$0.10 per second"))[:200]),  # cut off
+    (200, page(("toy/a", "$2b"))),  # its long text isn't there
+])
+async def test_a_page_that_says_nothing_about_the_model_is_not_a_model_without_a_price_text(answer):
+    async def fetch(url: str, headers: dict[str, str]) -> tuple[int, Any]:
+        return answer
+
+    with pytest.raises(drift.Unavailable):
+        await prices.FalFeed().text("toy/a", fetch)
+
+
+async def test_a_changed_price_text_needs_a_look(tmp_path, monkeypatch):
+    def registry(verified: date) -> Registry:
+        dated = {"verified": verified.isoformat()}
+        return Registry(hash="t", providers={"fal": provider("fal")}, models={s.id: s for s in [
+            # listed per megapixel but priced per image: always checked by hand
+            model("pixels", [route("pixels@fal", "fal", "toy/pixels", {"basis": "per_image", "rates": [{"usd": 0.03}], **dated})]),
+            # the listed price is the standard tier's, so it says nothing about the pro one
+            model("tiers", [route("tiers@fal", "fal", "toy/standard/t2v", {"basis": "per_output_second", "rates": [
+                {"when": {"tier": "standard"}, "usd": 0.126}, {"when": {"tier": "pro"}, "usd": 0.168}], **dated})], TIER)]})
+
+    async def check(verified: date = NEW, **kw) -> prices.PriceReport:
+        return await prices.run(registry(verified), feeds([]), SimpleNamespace(fal_key="k"), tmp_path, **kw)
+
+    def says(endpoint: str, text: str | None) -> None:
+        monkeypatch.setitem(PAGES, endpoint, (200, page((endpoint, text), ("toy/other", "$$7 per image"))))
+
+    def news(report: prices.PriceReport) -> list[str]:
+        return [x.what for x in report.check if not x.settled]
+
+    says("toy/pixels", "**$0.03** per image, **$0.06** at 4K.")
+    says("toy/standard/t2v", "**$0.126** per second, **$0.168** for pro.")
+    first = await check(update=True)
+    assert news(first) == ["pixels@fal (toy/pixels)", "tiers@fal (toy/standard/t2v)"]  # no text saved until now
+    assert json.loads((tmp_path / "fal.json").read_text(encoding="utf-8")) == {
+        "toy/pixels": {"listed": "$0.012 per megapixel", "text": "$0.03 per image, $0.06 at 4K."},
+        "toy/standard/t2v": {"listed": "$0.126 per second", "text": "$0.126 per second, $0.168 for pro."}}
+    same = await check()
+    assert not same.needs_a_look and same.matched == 1 and [x.what for x in same.check] == ["pixels@fal (toy/pixels)"]
+
+    # another price for one tier, which the listed price doesn't show: only that line, with both texts
+    with monkeypatch.context() as m:
+        m.setitem(PAGES, "toy/pixels", (200, page(("toy/pixels", "**$0.03** per image, **$0.09** at 4K."))))
+        report = await check()
+        assert report.needs_a_look and news(report) == ["pixels@fal (toy/pixels)"]
+        assert (f"- `pixels@fal (toy/pixels)`: fal lists $0.012 per megapixel; the route is priced per image; its price text "
+                f"changed since the last hand check (checked {NEW})\n"
+                "  - was: $0.03 per image, $0.06 at 4K.\n"
+                "  - now: $0.03 per image, $0.09 at 4K.\n") in prices.render(report)
+    # the same where the listed price still matches the YAML
+    with monkeypatch.context() as m:
+        m.setitem(PAGES, "toy/standard/t2v", (200, page(("toy/standard/t2v", "**$0.126** per second, **$0.21** for pro."))))
+        report = await check()
+        assert news(report) == ["tiers@fal (toy/standard/t2v)"] and report.matched == 1
+        assert "  - now: $0.126 per second, $0.21 for pro.\n" in prices.render(report)
+    # a text that's gone is a change too
+    with monkeypatch.context() as m:
+        m.setitem(PAGES, "toy/pixels", (200, page(("toy/pixels", None))))
+        assert news(await check()) == ["pixels@fal (toy/pixels)"]
+
+    # a page that couldn't be read is neither a change nor a reason to forget the saved text
+    saved = (tmp_path / "fal.json").read_bytes()
+    with monkeypatch.context() as m:
+        m.setitem(PAGES, "toy/pixels", (503, "busy"))
+        report = await check(update=True)
+        assert not report.needs_a_look and not report.updated and (tmp_path / "fal.json").read_bytes() == saved
+        assert report.unchecked == ["fal's price text for toy/pixels: its page returned 503"]
+
+
 async def test_feeds_that_need_a_key_are_skipped_and_one_unknown_id_doesnt_sink_a_batch(tmp_path):
     reg = Registry(models={s.id: s for s in SPECS}, providers=PROVIDERS, hash="t")
     report = await prices.run(reg, feeds([]), SimpleNamespace(fal_key="", runpod_api_key=""), tmp_path,
@@ -224,10 +337,16 @@ async def test_feeds_that_need_a_key_are_skipped_and_one_unknown_id_doesnt_sink_
 async def test_the_real_registry_runs_through_the_check():
     """Every enabled route on a real provider is either compared or listed for a person (fixture feeds)."""
     reg = load_registry(get_settings().resolve_registry_dir())
+    saved = get_settings().resolve_registry_dir() / "provider-prices"
+    known = prices.load_baseline(saved, "fal")
 
     async def fetch(url: str, headers: dict[str, str]) -> tuple[int, Any]:
         if url.startswith(prices.FalFeed.URL):
             return 200, {"prices": []}
+        if url.startswith(drift.FalSource.PAGE):
+            endpoint = url.removeprefix(drift.FalSource.PAGE)
+            text = known.get(endpoint, {}).get("text")
+            return 200, page((endpoint, "$" + text if text and text.startswith("$") else text))
         listed = {"seedance-2.6": {"720p": ("11.3", "6.8"), "1080p": ("12.4", "7.4"), "4k": ("5", "3.1")},
                   "seedance-2.6-flash": {"720p": ("7.4", "4.5"), "1080p": ("8.2", "5")}}  # without, with a video input
         catalog = {"apis": [{"api_id": f"bytedance/{m}/{does}", "display_pricing": {"components": [{
@@ -236,9 +355,9 @@ async def test_the_real_registry_runs_through_the_check():
             for m, tiers in listed.items() for does in ("text-to-video", "image-to-video", "reference-to-video")]}
         return 200, {prices.PikaFeed.URL: catalog, prices.RUNPOD_GPUS: GPUS}[url]
 
-    saved = get_settings().resolve_registry_dir() / "provider-prices"
     report = await prices.run(reg, fetch, SimpleNamespace(fal_key="k", runpod_api_key="k"), saved)
     assert not [x for x in report.changed + report.check if "@pika" in x.what]
+    assert not report.unchecked and not [x.what for x in report.check if x.texts]
     assert all("not in fal's price list" in x.problem for x in report.check if "@fal" in x.what)
     hand = {line.split(":")[0] for line in report.by_hand}
     assert {"google", "elevenlabs", "runway", "worldlabs", "topview"} <= hand

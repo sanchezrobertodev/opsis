@@ -356,9 +356,10 @@ billed (generation Mixed or Live, or Claude Live), Claude shows the estimate and
   test-restores the newest dump.
 - **Prices go stale.** Each price in `registry/` carries the date it was verified, and the registry lint warns once
   that date is more than 30 days old. The weekly provider check (`uv run python scripts/fetch_provider_schemas.py`,
-  free) also compares the prices with fal's pricing API, Pika's price list and RunPod's GPU catalog,
-  and lists the rest to check by hand; it reports and never edits the YAML. fal (with an admin key) and your RunPod
-  endpoint report their bills, which correct the charges; Google, ElevenLabs and Replicate stay estimates.
+  free) also compares the prices with fal's pricing API, Pika's price list and RunPod's GPU catalog, says when the
+  price text on a fal model page changed, and lists the rest to check by hand; it reports and never edits the YAML.
+  fal (with an admin key) and your RunPod endpoint report their bills, which correct the charges; Google, ElevenLabs
+  and Replicate stay estimates.
 - **Hosted models need your own accounts** and cost money. The local routes are the ones that are free and open
   end to end.
 

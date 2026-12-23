@@ -180,11 +180,12 @@ class FalSource(Source):
     """fal publishes a queue OpenAPI per endpoint; anyone can read it."""
 
     checks_output = True
+    PAGE = "https://fal.ai/models/"  # + the endpoint; the price check reads its price text from the same download
     # the page's data is JSON inside a script's string, so its quotes are escaped
     NOTICE = re.compile(r'\\"kind\\":\\"deprecation\\".*?\\"message\\":\\"(.*?)\\"')
 
     async def ending(self, target: Target, fetch: Fetch) -> str | None:
-        status, page = await fetch(f"https://fal.ai/models/{target.endpoint}", {})
+        status, page = await fetch(self.PAGE + target.endpoint, {})
         found = self.NOTICE.search(page) if status == 200 and isinstance(page, str) else None
         return found.group(1) if found else None
 
