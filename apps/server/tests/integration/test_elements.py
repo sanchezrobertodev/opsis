@@ -163,10 +163,10 @@ async def test_compile_preview_resolves_mentions_like_a_real_run(client):
 
 
 async def test_a_character_keeps_a_voice(client):
-    r = await client.post("/elements", json={"name": "Nova Reyes", "voice": {"params": {"voice_id": "XrExE9yKIg1WjnnlVkGX"}}})
+    r = await client.post("/elements", json={"name": "Nova Reyes", "voice": {"params": {"voice_id": "QtY3JBOUKEB5xzrRfOKc"}}})
     assert r.status_code == 201, r.text
     e = r.json()
-    assert e["voice"] == {"model_id": "eleven-v4", "params": {"voice_id": "XrExE9yKIg1WjnnlVkGX"}}
+    assert e["voice"] == {"model_id": "eleven-v4", "params": {"voice_id": "QtY3JBOUKEB5xzrRfOKc"}}
     bad = await client.patch(f"/elements/{e['id']}", json={"voice": {"params": {"voice_id": "nobody", "tier": "ultra"}}})
     assert bad.status_code == 422 and "tier" in bad.text  # voice ids are open (cloned voices); other params aren't
     not_tts = await client.patch(f"/elements/{e['id']}", json={"voice": {"model_id": "veo-3.1", "params": {}}})

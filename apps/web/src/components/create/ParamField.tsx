@@ -66,7 +66,7 @@ export function ParamField({
         <Field label={label} htmlFor={id} hint={param.help ?? undefined}>
           <Select
             id={id}
-            value={String(value ?? "")}
+            value={param.replaced?.[String(value)] ?? String(value ?? "")}
             options={[...(optional ? [{ value: "", label: "Not set" }] : []),
                       ...options.map((o) => ({ value: String(o), label: show(o) }))]}
             onChange={(v) => onChange(v === "" ? undefined : options.find((o) => String(o) === v) ?? v)}

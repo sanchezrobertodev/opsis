@@ -1997,11 +1997,6 @@ export interface components {
             /** Styles */
             styles: components["schemas"]["StyleOut"][];
             /**
-             * Voices
-             * @description Voices of the default narration model
-             */
-            voices: components["schemas"]["Option"][];
-            /**
              * Defaults
              * @description Episode settings a new channel starts from
              */
@@ -2872,6 +2867,13 @@ export interface components {
              * @default false
              */
             open: boolean;
+            /**
+             * Replaced
+             * @default {}
+             */
+            replaced: {
+                [key: string]: string;
+            };
             /** Comfy Choices */
             comfy_choices?: string | null;
         };
@@ -3593,13 +3595,6 @@ export interface components {
              * @enum {string}
              */
             speed: "slow" | "normal" | "fast";
-        };
-        /** Option */
-        Option: {
-            /** Id */
-            id: string;
-            /** Label */
-            label: string;
         };
         /**
          * PathsParam

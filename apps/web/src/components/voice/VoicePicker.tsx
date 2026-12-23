@@ -25,11 +25,14 @@ export function useVoices(modelId = VOICE_MODEL): [string, string][] {
 
 /** Pick a voice and hear it. Built-in voices play a ready-made clip (`public/voices/<id>.mp3`); others get a sample
  * made once (the same request returns the same take after that). */
-export function VoicePicker({ value, onChange, label = "Voice", allowNone, noneLabel = "No voice set", modelId = VOICE_MODEL }: {
-  value: string | null | undefined; onChange: (voiceId: string | null) => void; label?: string;
+export function VoicePicker({ value: saved, onChange, label = "Voice", hint, allowNone, noneLabel = "No voice set", modelId = VOICE_MODEL }: {
+  value: string | null | undefined; onChange: (voiceId: string | null) => void; label?: string; hint?: string;
   allowNone?: boolean; noneLabel?: string; modelId?: string;
 }) {
   const voices = useVoices(modelId);
+  const param = useModel(modelId).data?.parameters.find((p) => p.name === "voice_id");
+  // a voice saved before it was retired shows as the one that speaks now
+  const value = (param?.type === "enum" && saved && param.replaced?.[saved]) || saved;
   const [sampleOf, setSampleOf] = useState<{ voice: string; generation: string } | null>(null);
   const [playing, setPlaying] = useState(false);
   const audio = useRef<HTMLAudioElement>(null);
@@ -74,7 +77,7 @@ export function VoicePicker({ value, onChange, label = "Voice", allowNone, noneL
   }
 
   return (
-    <Field label={label}>
+    <Field label={label} hint={hint}>
       <div className="flex items-center gap-2">
         <select value={value ?? ""} aria-label={label} onChange={(e) => {
                   // a new source stops the old sound without a pause event, which left the button stuck on Stop

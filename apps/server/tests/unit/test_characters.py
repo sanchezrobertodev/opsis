@@ -266,7 +266,7 @@ def edit(root: Path, name: str, change) -> None:
         ),
         (
             "starters.yaml",
-            lambda s: s.replace("voice_id: IKne3meq5aSn9XLyUdCD", "voice_id: nobody"),
+            lambda s: s.replace("voice_id: jSuBIjxMKhqIfb0wCK1F", "voice_id: nobody"),
             "starter kai-mendes: 'nobody' isn't one of eleven-v4's voices",
         ),
         ("starters.yaml", lambda s: s.replace("id: pip", "id: bramble"), "duplicate ids ['bramble']"),

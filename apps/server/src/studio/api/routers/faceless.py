@@ -22,17 +22,11 @@ from studio.faceless.catalog import get_catalog
 from studio.faceless.writer import suggest_topics
 from studio.llm.client import LLMError, LLMUnavailable
 from studio.pipelines.recipes.faceless import FacelessInput
-from studio.registry.loader import get_registry
 
 router = APIRouter(prefix="/faceless", tags=["faceless"])
 
 # Episode fields a channel may preset; the topic, script and title belong to each episode.
 DEFAULT_FIELDS = sorted(set(FacelessInput.model_fields) - {"topic", "script", "title", "channel_id", "theme", "style"})
-
-
-class Option(BaseModel):
-    id: str
-    label: str
 
 
 class ThemeOut(BaseModel):
@@ -53,22 +47,18 @@ class StyleOut(BaseModel):
 class CatalogOut(BaseModel):
     themes: list[ThemeOut]
     styles: list[StyleOut]
-    voices: list[Option] = Field(description="Voices of the default narration model")
     defaults: dict[str, Any] = Field(description="Episode settings a new channel starts from")
 
 
 @router.get("/catalog", response_model=CatalogOut)
 async def catalog() -> CatalogOut:
     cat = get_catalog()
-    voice = get_registry().model(FacelessInput.model_fields["voice_model"].default)
-    param = voice.param("voice_id") if voice else None
-    voices = [Option(id=str(o), label=param.labels.get(str(o), str(o))) for o in getattr(param, "options", [])]
     defaults = FacelessInput(topic="x").model_dump(mode="json", include=set(DEFAULT_FIELDS))
     return CatalogOut(
         themes=[ThemeOut(id=t.id, label=t.label, summary=t.summary, voice_id=t.voice_id) for t in cat.themes],
         styles=[StyleOut(id=s.id, label=s.label, summary=s.summary, prompt=s.prompt,
                          caption=s.caption.model_dump()) for s in cat.styles],
-        voices=voices, defaults=defaults)
+        defaults=defaults)
 
 
 # ---------------------------------------------------------------- topic ideas
