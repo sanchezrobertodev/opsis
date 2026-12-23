@@ -98,6 +98,14 @@ class Recipe(ABC):
         return None
 
 
+def asked_model(reg: Registry, saved: str, model_id: str) -> str:
+    """The id to make a step's take with. Recipes plan with the model there is; when it took over from a removed one
+    that the run's input (`saved`, as JSON) names, that one's id, so the settings saved for it are fitted to the new
+    model (`registry/virtual.py:resolve`) instead of refused."""
+    spec = reg.model(model_id)
+    return next((old for old in (spec.replaces if spec else []) if old not in reg.models and f'"{old}"' in saved), model_id)
+
+
 def ok(settled: Settled, key: str) -> dict[str, Any] | None:
     """A settled step's output if it succeeded."""
     out = settled.get(key)
