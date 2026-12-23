@@ -78,6 +78,8 @@ def _from_price(reg: Registry, spec: ModelSpec, env: RoutingEnv | None = None) -
             provider = reg.providers.get(route.provider)
             if provider and provider.kind == "local" and not only_local and not here:
                 continue  # a free local route for a model that also runs elsewhere counts once it can run here
+            if env is not None and not only_local and env.blocked(route, mode.id):
+                continue  # your endpoint's volume doesn't have its files, so another provider makes it
             try:
                 usd = float(estimate(route.pricing, params, STAND_IN_PROMPT, media=media, mode=mode.id).usd)
             except ValueError:
@@ -99,6 +101,12 @@ def _gone(spec: ModelSpec) -> bool:
     """Shut down, or its providers have retired every route it had: no longer offered."""
     real = [r for r in spec.routes if r.provider != MOCK_PROVIDER and r.enabled]
     return spec.status == "shutdown" or (bool(real) and all(r.retired(_today()) for r in real))
+
+
+def _not_held(reg: Registry, spec: ModelSpec, env: RoutingEnv) -> bool:
+    """It runs only on your own cloud endpoint, whose volume doesn't have its files, and no engine here can run it."""
+    cloud = [r for r in spec.routes if r.enabled and (p := reg.providers.get(r.provider)) and p.kind not in ("mock", "local")]
+    return bool(cloud) and all(env.blocked(r, m) for r in cloud for m in r.modes) and not _local_ready(reg, spec, env)
 
 
 # Where a model runs, from its routes' provider kinds; the picker groups by it. The most "yours" wins.
@@ -150,7 +158,7 @@ async def get_registry_summary(
     env = await routing_env(session, reg)
     models = []
     for spec in sorted(reg.models.values(), key=lambda m: (m.output_type != "video", m.name)):
-        if _gone(spec):
+        if _gone(spec) or _not_held(reg, spec, env):
             continue
         models.append(ModelSummary(
             id=spec.id, name=spec.name, kind=spec.kind, family=spec.family, vendor=spec.vendor,

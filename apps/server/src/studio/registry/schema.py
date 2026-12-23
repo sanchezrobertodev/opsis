@@ -449,6 +449,7 @@ class ProviderSpec(_Strict):
     # Self-hosted endpoints (our own RunPod workers): the Settings attribute holding the endpoint id, and
     # serverless GPU prices (USD/hour, matched by substring of the GPU name the worker reports).
     endpoint_setting: str | None = None
+    models_setting: str | None = None  # Settings attribute listing the model ids its volume holds (empty: all)
     gpu_usd_per_hour: dict[str, float] = {}
     gpu_verified: date | None = None  # when gpu_usd_per_hour was last checked against RunPod's catalog
     idle_seconds: float = 0  # a worker stays billed this long after its job (RunPod's idle timeout)
@@ -467,6 +468,11 @@ class ProviderSpec(_Strict):
         """True when every setting in `key_setting` has a value (providers without one are always configured)."""
         names = [self.key_setting] if isinstance(self.key_setting, str) else (self.key_setting or [])
         return all(getattr(settings, n, "") for n in names)
+
+    def holds(self, model_id: str, settings: Any) -> bool:
+        """False when `models_setting` lists the models its volume has files for and this isn't one."""
+        listed = [m.strip() for m in getattr(settings, self.models_setting or "", "").split(",") if m.strip()]
+        return not listed or model_id in listed
 
 
 # ---------------------------------------------------------------- presets (effects gallery)

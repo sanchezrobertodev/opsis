@@ -53,14 +53,21 @@ async def local_reachability(reg: Registry) -> dict[str, bool]:
 
 
 async def local_blockers(reg: Registry, reach: dict[str, bool]) -> dict[tuple[str, str], str]:
-    """(route id, mode) -> why a running local engine can't run it (too little GPU memory, missing model files)."""
+    """(route id, mode) -> why an engine of yours can't run it: a running local one with too little GPU memory or missing
+    model files, or a cloud endpoint whose volume doesn't have the model (the provider's `models_setting`)."""
     from studio.providers.factory import get_adapter
 
+    settings = get_settings()
     out: dict[tuple[str, str], str] = {}
     for spec in reg.models.values():
         for route in spec.routes:
             provider = reg.providers.get(route.provider)
-            if provider is None or provider.kind != "local" or not reach.get(provider.id) or not route.enabled:
+            if provider is None or not route.enabled:
+                continue
+            if not provider.holds(spec.id, settings):
+                why = f"{provider.name} doesn't have this model's files ({(provider.models_setting or '').upper()})"
+                out.update({(route.id, mode): why for mode in route.modes})
+            if provider.kind != "local" or not reach.get(provider.id):
                 continue
             adapter = get_adapter(provider.adapter)
             for mode in route.modes:
@@ -70,6 +77,6 @@ async def local_blockers(reg: Registry, reach: dict[str, bool]) -> dict[tuple[st
 
 
 async def local_state(reg: Registry) -> tuple[dict[str, bool], dict[tuple[str, str], str]]:
-    """Which local engines are up, and which of their routes they can't run: what routing needs about them."""
+    """Which engines of yours are up, and which of their routes they can't run: what routing needs about them."""
     reach = await local_reachability(reg)
     return reach, await local_blockers(reg, reach)

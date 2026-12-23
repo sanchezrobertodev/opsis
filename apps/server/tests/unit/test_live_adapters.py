@@ -530,6 +530,9 @@ async def test_runpod_hosts_inputs_on_fal_or_inlines_small_images(runpod_key, tm
 # ---------------------------------------------------------------- our own RunPod ComfyUI endpoints (wan-core)
 
 
+ENDPOINT = "https://api.runpod.io/v2/serverless/ep1"
+
+
 @pytest.fixture
 def wan_core(runpod_key, tmp_path, monkeypatch):
     """A RunPodComfyAdapter with a one-node template and a provider spec priced per GPU hour."""
@@ -558,6 +561,7 @@ def wan_core(runpod_key, tmp_path, monkeypatch):
 async def test_runpod_comfy_sends_the_rendered_workflow_and_prices_run_time(wan_core, tmp_path):
     import base64
 
+    respx.get(ENDPOINT).respond(200, json={"workers": {"min": 0, "max": 1}})
     submit = respx.post(f"{RP}/ep1/run").respond(200, json={"id": "j1", "status": "IN_QUEUE"})
     video = base64.b64encode(b"mp4-bytes").decode()
     done = {"status": "COMPLETED", "executionTime": 100_000, "output": {
@@ -613,6 +617,7 @@ async def test_runpod_comfy_gives_big_results_an_upload_slot_and_ingests_from_it
     monkeypatch.setattr(get_settings(), "fal_key", "fal-key")
     initiate = respx.post(url__startswith="https://rest.fal.ai/storage/upload/initiate").respond(200, json={
         "upload_url": "https://v3b.fal.media/files/up/slot0?signature=s", "file_url": "https://v3b.fal.media/files/up/o.mp4"})
+    respx.get(ENDPOINT).respond(200, json={"workers": {"min": 0, "max": 1}})
     submit = respx.post(f"{RP}/ep1/run").respond(200, json={"id": "j5", "status": "IN_QUEUE"})
     res = await wan_core.submit(route(endpoint="t"), "t", {"prompt": "a fox"}, client_ref="abcdef123456")
 
@@ -641,6 +646,7 @@ async def test_runpod_comfy_gives_big_results_an_upload_slot_and_ingests_from_it
 
 @respx.mock
 async def test_runpod_comfy_submits_without_slots_when_fal_cant_make_them(wan_core, monkeypatch):
+    respx.get(ENDPOINT).respond(200, json={"workers": {"min": 0, "max": 1}})
     submit = respx.post(f"{RP}/ep1/run").respond(200, json={"id": "j6", "status": "IN_QUEUE"})
     await wan_core.submit(route(endpoint="t"), "t", {"prompt": "x"}, client_ref="c1")  # no FAL_KEY: no slots
     assert "uploads" not in json.loads(submit.calls.last.request.content)["input"]
@@ -650,6 +656,20 @@ async def test_runpod_comfy_submits_without_slots_when_fal_cant_make_them(wan_co
     res = await wan_core.submit(route(endpoint="t"), "t", {"prompt": "x"}, client_ref="c2")
     assert res.job_id == "ep1::j6" and res.raw["upload_slots"] == 0
     assert "uploads" not in json.loads(submit.calls.last.request.content)["input"]
+
+
+@respx.mock
+async def test_runpod_comfy_never_queues_on_a_paused_endpoint(wan_core):
+    settings = respx.get(ENDPOINT).respond(200, json={"workers": {"min": 0, "max": 0}})
+    submit = respx.post(f"{RP}/ep1/run").respond(200, json={"id": "j7", "status": "IN_QUEUE"})
+    with pytest.raises(ProviderError, match="is paused") as paused:
+        await wan_core.submit(route(endpoint="t"), "t", {"prompt": "x"}, client_ref="c")
+    assert paused.value.error_class == ErrorClass.route_unavailable and not submit.called  # another provider can take it
+
+    # settings that can't be read (a key for this endpoint only, RunPod's API down) don't hold a job back
+    settings.side_effect = [httpx.Response(403, json={"error": "no"}), httpx.ConnectError("down")]
+    for _ in range(2):
+        assert (await wan_core.submit(route(endpoint="t"), "t", {"prompt": "x"}, client_ref="c")).job_id == "ep1::j7"
 
 
 # ---------------------------------------------------------------- World Labs (Marble)
