@@ -104,6 +104,8 @@ def resolve(reg: Registry, spec: ModelSpec, mode_id: str, params: dict[str, Any]
     if spec.kind != "virtual" or spec.virtual is None:
         if asked in (None, spec.id):
             return Resolved(spec, mode_id, dict(params), direction)
+        if spec.mode(mode_id) is None:
+            raise RequestError([f"{asked} was replaced by {spec.name}, which has no {mode_id!r} mode; pick another model"])
         out, warnings = _fit(spec, mode_id, params, set(params))
         return Resolved(spec, mode_id, out, direction, [f"{asked} was replaced by {spec.name}", *warnings])
     v = spec.virtual
