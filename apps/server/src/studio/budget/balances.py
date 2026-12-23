@@ -43,7 +43,7 @@ PROVIDERS: dict[str, tuple[str, str, str]] = {
     "pika": ("Pika", "https://dev.pika.art/billing", "pika_api_key"),
     "topview": ("Topview API Platform", "https://platform.topview.ai/", "topview_api_key"),
     "anthropic": ("Anthropic (Claude)", "https://platform.claude.com/settings/billing", "anthropic_api_key"),
-    "google": ("Google (Gemini, Veo)", "https://console.cloud.google.com/billing", "gemini_api_key"),
+    "google": ("Google (Gemini)", "https://console.cloud.google.com/billing", "gemini_api_key"),
     "replicate": ("Replicate", "https://replicate.com/account/billing", "replicate_api_token"),
     "worldlabs": ("World Labs", "https://platform.worldlabs.ai/", "worldlabs_api_key"),
     "codex": ("Codex (your ChatGPT plan)", "https://developers.openai.com/codex/pricing", "codex_bin"),

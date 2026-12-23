@@ -41,7 +41,7 @@ class KeySpec:
 # Settings attribute -> what Settings shows. The same keys as .env.example, in its order.
 KEYS: dict[str, KeySpec] = {
     "fal_key": KeySpec("fal.ai", "https://fal.ai/dashboard/keys", "Most hosted models; also hosts files for RunPod."),
-    "gemini_api_key": KeySpec("Google Gemini API", "https://aistudio.google.com/apikey", "Gemini, Veo, Nano Banana."),
+    "gemini_api_key": KeySpec("Google Gemini API", "https://aistudio.google.com/apikey", "Nano Banana (Gemini's pictures)."),
     "runway_api_key": KeySpec("Runway", "https://dev.runwayml.com/", "Runway's video models."),
     "replicate_api_token": KeySpec("Replicate", "https://replicate.com/account/api-tokens", "Models hosted on Replicate."),
     "anthropic_api_key": KeySpec("Anthropic (Claude)", "https://platform.claude.com/settings/keys",
