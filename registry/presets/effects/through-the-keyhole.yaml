@@ -2,7 +2,7 @@ id: through-the-keyhole
 name: Through the keyhole
 category: effects
 summary: Push through a keyhole into the scene behind it.
-model_id: wan-2.2-5b
+model_id: ltx-2.5
 mode: t2v
 fields:
   - key: scene
@@ -10,7 +10,7 @@ fields:
     placeholder: a candlelit library where an old man reads
 prompt: >-
   The camera pushes through a small brass keyhole into {scene}
-params: {duration: 5, quality: standard}
+params: {duration: 6}
 direction:
   camera_moves: [{id: through_object_in, speed: normal}]
-tags: [free, transition]
+tags: [transition]

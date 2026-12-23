@@ -64,7 +64,7 @@ routes:
     pricing:
       basis: formula
       formula: "0.8 + (0.4 if should_texture else 0) + (0.2 if enable_rigging else 0) + (0.12 if enable_rigging and enable_animation else 0)"
-      verified: 2026-10-07
+      verified: 2026-12-23
       source: https://fal.ai/models/meshy/v7.1/image-to-3d
     timeout_s: 1800
     output:

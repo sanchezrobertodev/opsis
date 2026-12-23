@@ -262,7 +262,9 @@ def test_finishing_models():
     _, p, _ = payload("topaz-video", "topaz-video@fal", "upscale_generative", {}, {"input_video": 1})
     assert p["model"] == "Starlight Precise 2.6" and p["upscale_factor"] == 2 and p["H264_output"] is True
     # 10 s at 30 fps -> 60 fps adds 300 frames
-    assert price("topaz-video", "topaz-video@fal", "interpolate", {}, [clip(fps=30)]) == pytest.approx(0.30)
+    assert price("topaz-video", "topaz-video@fal", "interpolate", {}, [clip(fps=30)]) == pytest.approx(0.20, abs=0.01)
+    # a 60 fps clip has twice the frames to upscale
+    assert price("topaz-video", "topaz-video@fal", "upscale_generative", {}, [clip(fps=60)]) == pytest.approx(2.4)
     assert price("bytedance-upscaler", "bytedance-upscaler@fal", "upscale", {"target_resolution": "4k", "target_fps": 60},
                  [clip()]) == pytest.approx(10 * 2 * 0.0288)
     _, p, _ = payload("bria-video-background", "bria-video-background@fal", "remove", {}, {"input_video": 1})

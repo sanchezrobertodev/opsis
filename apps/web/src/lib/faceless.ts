@@ -4,7 +4,6 @@ import type { Schemas } from "@opsis/api-client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, unwrap } from "./api";
 
-export type FacelessCatalog = Schemas["CatalogOut"];
 export type FacelessStyle = Schemas["StyleOut"];
 export type Channel = Schemas["ChannelOut"];
 export type TopicIdea = Schemas["TopicOut"];

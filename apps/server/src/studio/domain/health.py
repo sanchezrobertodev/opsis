@@ -37,7 +37,7 @@ async def record_success(session: AsyncSession, route_id: str, provider: str, la
     row.open_until = None
     row.last_success_at = datetime.now(UTC)
     if latency_ms is not None:
-        # cheap running estimate; P1 replaces this with real percentiles over attempts
+        # a cheap running estimate, not a real percentile
         row.p50_latency_ms = latency_ms if row.p50_latency_ms is None else (row.p50_latency_ms * 3 + latency_ms) // 4
 
 

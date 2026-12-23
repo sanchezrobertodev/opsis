@@ -100,7 +100,7 @@ routes:
         - {when: {model: marble-1.0-draft, mode: [multi_image_to_world, video_to_world]}, usd: 0.20}
         - {when: {model: marble-1.1, mode: [multi_image_to_world, video_to_world]}, usd: 1.28}
         - {when: {model: marble-1.1-plus, mode: [multi_image_to_world, video_to_world]}, usd: 2.48}
-      verified: 2026-10-07
+      verified: 2026-12-23
       source: https://docs.worldlabs.ai/api/pricing
     timeout_s: 1800
     eta: "60 if model == 'marble-1.0-draft' else 300"

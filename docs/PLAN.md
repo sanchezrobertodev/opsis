@@ -94,8 +94,8 @@ Browser (Next.js :3000) ──REST──► FastAPI (:8400) ──procrastinate 
 - **Server:**
   - One Python package, `studio`, with `api` and `worker` entrypoints, on Python 3.12 + uv.
   - Libraries: FastAPI, Pydantic v2, SQLAlchemy 2 (asyncpg), Alembic, **procrastinate** (Postgres-based queue, so
-    no Redis; works on Windows), httpx, sse-starlette, plus fal-client, google-genai, runwayml, elevenlabs,
-    replicate and anthropic.
+    no Redis; works on Windows), httpx, sse-starlette, plus fal-client, google-genai and anthropic (the other
+    providers are called over plain HTTP).
   - Windows specifics: the worker uses a SelectorEventLoop, and ffmpeg calls go through `subprocess.run` in a thread.
 - **Storage (local-first):**
   - `LocalDiskStorage` writes under `data/media/u/{user}/a/{asset}/…` (original, thumbnail, poster, filmstrip,
@@ -118,7 +118,7 @@ apps/server/src/studio/           api/ (routers, mcp_tools), worker/ (tasks), db
                                   runpod, runpod_comfy, comfy_local, local_tools, codex, mock), director/, llm/,
                                   pipelines/ (engine, recipes/), media/, storage/, budget/, cinema/, faceless/,
                                   jutsu3d/, characters/, ops/ (backups), keys.py
-packages/api-client/              generated TS types + typed hooks
+packages/api-client/              generated TS types and client
 registry/{models,providers,director,presets,templates,styles,characters,faceless}/   the catalog (Pydantic-validated)
 workflows/comfy/*.json + *.map.yaml                   ComfyUI API workflows + node-injection maps
 compose.yaml                      everything in containers (db, migrate, API, worker, web)
@@ -133,9 +133,8 @@ CLAUDE.md                         conventions + "how to add a model" checklist
 1. **Model registry** (YAML, one file per model; Pydantic schema in `registry/schema.py`).
    - Entry kinds:
      - `model`: a real model.
-     - `virtual`: a studio layer over base models, e.g. Cinema Studio wraps Seedance 2.5 / Kling Omni / Veo and
-       adds director params.
-     - `recipe`: appears in the model picker but starts a pipeline run.
+     - `virtual`: a studio layer over base models, e.g. Cinema Studio wraps Seedance, Kling and Veo and adds
+       director params.
    - Each entry lists modes with media slots (role, kinds, min/max, duration limits), typed params (enum, int,
      float, bool, seed, text, json, paths, with `visible_if` and ui hints), aspect ratios, durations, status, license
      tier, element strategy and camera support.
@@ -154,14 +153,14 @@ CLAUDE.md                         conventions + "how to add a model" checklist
      requested duration, aspect and fps, simulates queue/progress, and injects failures via prompt tags.
    - `PROVIDER_MODE=mock|mixed|live` controls which routes are eligible; `mixed` uses `LIVE_ROUTE_ALLOWLIST`.
    - `LLM_MODE=mock` returns fixtures.
-3. **Job lifecycle.** States: `draft → (awaiting_confirmation | blocked_budget) → queued → submitting →
+3. **Job lifecycle.** States: `draft → queued (or blocked_budget) → submitting →
    in_progress → ingesting → succeeded | failed | canceled | unknown`.
    - One `transition()` writes the status, a `job_events` row and `pg_notify` in a single transaction.
    - Tasks:
      - `gen.submit`: route selection, per-provider slot limits, budget reservation, staging inputs, submit.
      - `gen.poll`: one status call per run, then re-defers itself with backoff and jitter.
      - `gen.ingest`: idempotent download → disk, assets + lineage, ledger charge.
-     - `asset.derive`: ffprobe, poster, thumbnail, filmstrip, proxy, waveform.
+     - `asset.derive`: ffprobe, poster, thumbnail, filmstrip, proxy.
      - `maint.reap`: re-queues orphaned jobs.
    - Error classes:
      - Transient errors: retry.
@@ -189,10 +188,10 @@ CLAUDE.md                         conventions + "how to add a model" checklist
    - Optional Claude enhancement is cached. The compiled prompt is stored on the job for reproducibility and shown
      in a "Compiled" tab; a raw mode bypasses the director.
 6. **Pipeline engine** (~500 lines on procrastinate; no Temporal).
-   - Recipes are Python builders (`llm`, `generate`, `local`, `checkpoint`, `map` nodes).
+   - Recipes are Python planners (`llm`, `generate`, `local`, `checkpoint` steps).
    - Steps persist in `pipeline_runs/steps` with stable keys (e.g. `clip[b07]`) and input hashes, so an edited
      script only regenerates the changed blocks.
-   - Checkpoints: approve, edit, pick_one, pick_many, mask, budget.
+   - Checkpoints: approve or edit a script or lyrics, check a mask, pick a take or thumbnail, accept a length.
    - Pipelines never write project documents directly. They produce *takes*, which the user or an explicit step
      selects.
    - Recipes (`pipelines/recipes/`): sequence, compare, keyframe, faceless, vlog, music_video, talking_shot,
@@ -295,12 +294,11 @@ merges into `main` as one release. CLAUDE.md describes what the code does now; g
 ## Verification
 - **Unit tests:** state-machine table, pricing (hypothesis: never negative, monotonic in duration), param mapping,
   routing/failover, pipeline engine (DAG expansion, stale invalidation, resume after crash using procrastinate's
-  in-memory connector), director dialect golden snapshots (syrupy).
+  in-memory connector), director dialect golden snapshots.
 - **Contract tests:** generated from each registry entry's `examples` (payload validates against snapshotted provider
   schemas, constraints respected, estimate within the expected range). Registry lint: unique ids, known providers,
   `shutdown` models (e.g. Sora 2) have no enabled routes, every mode has a route.
-- **Adapter tests:** vcrpy/respx cassettes per provider (submit → queued → running → done, plus 429, moderation, 400)
-  with secrets scrubbed.
+- **Adapter tests:** faked HTTP answers per provider (submit → queued → running → done, plus 429, moderation, 400).
 - **E2E at $0:** Playwright flows for every studio against mock providers and mock LLM, with real ffmpeg on mock
   clips and ffprobe assertions on duration and audio.
 - **Live smoke:** `scripts/smoke_live.py --cap 3.00 --confirm-spend` runs the cheapest `smoke: true` example per

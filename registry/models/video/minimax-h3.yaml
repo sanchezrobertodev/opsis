@@ -84,7 +84,7 @@ routes:
         - {when: {resolution: "768p"}, usd: 0.06}
         - {when: {resolution: "2k"}, usd: 0.13}
         - {when: {resolution: "4k"}, usd: 0.16}
-      verified: 2026-10-13
+      verified: 2026-12-23
       source: https://fal.ai/models/minimax/h3/text-to-video
     timeout_s: 1800
     output: {path: video.url, kind: video}

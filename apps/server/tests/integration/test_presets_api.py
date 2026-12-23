@@ -24,8 +24,8 @@ async def test_gallery_lists_presets_with_what_they_need(client):
     crash = by_id["crash-zoom-reveal"]
     assert crash["model_name"] == "Kling 4.0" and crash["inputs"][0]["role"] == "start_image"
     assert crash["moves"][0]["label"] == "Crash zoom in" and crash["live_price_usd"] > 0
-    local = by_id["through-the-keyhole"]
-    assert local["local"] is True and local["live_price_usd"] is None
+    # none needs a GPU of your own: each has a hosted price, and the mock stands in for all of them
+    assert [p["id"] for p in r.json() if p["local"] or not p["live_price_usd"]] == []
 
 
 async def test_render_then_generate(client):

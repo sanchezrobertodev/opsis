@@ -44,6 +44,7 @@ from studio.registry.loader import get_registry_holder
 from studio.worker.app import app as queue_app
 
 log = logging.getLogger("studio.api")
+logging.getLogger("httpx").setLevel(logging.WARNING)  # the MCP server turns INFO on: a line per ComfyUI check otherwise
 
 
 async def _watch_registry() -> None:

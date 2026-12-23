@@ -54,7 +54,7 @@ routes:
     pricing:
       basis: formula
       formula: "0.20 + (0.12 if enable_animation else 0)"
-      verified: 2026-10-09
+      verified: 2026-12-23
       source: "fal billing events 2026-10-09 ($0.20 a rig); https://fal.ai/models/fal-ai/meshy/rigging (+$0.12 a clip)"
     timeout_s: 1800
     output:

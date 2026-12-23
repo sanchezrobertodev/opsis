@@ -55,7 +55,7 @@ routes:
       quantity: "ceil(min(input_audio_seconds, input_video_seconds) if sync_mode == 'cut_off' else input_audio_seconds)"
       rates:
         - {usd: 0.1333}
-      verified: 2026-10-07
+      verified: 2026-12-23
       source: https://fal.ai/models/fal-ai/sync-lipsync/v3
     timeout_s: 1800
     output: {path: video.url, kind: video}

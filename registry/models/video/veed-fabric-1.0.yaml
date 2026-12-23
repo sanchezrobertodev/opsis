@@ -37,7 +37,7 @@ routes:
       rates:
         - {when: {resolution: "480p"}, usd: 0.08}
         - {when: {resolution: "720p"}, usd: 0.15}
-      verified: 2026-10-07
+      verified: 2026-12-23
       source: https://fal.ai/models/veed/fabric-1.0
     timeout_s: 1800
     output: {path: video.url, kind: video}
