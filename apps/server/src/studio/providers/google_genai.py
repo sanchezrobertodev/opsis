@@ -58,7 +58,11 @@ class GoogleGenAIAdapter(ProviderAdapter):
     def client(self) -> Any:
         key = get_settings().gemini_api_key
         if self._client is None or self._client_key not in (None, key):  # a key saved in Settings since
-            self._client = genai.Client(api_key=require_key("Google Gemini API", key))
+            # our own httpx client, or the SDK picks httpx2, whose errors aren't httpx.HTTPError (a dropped picture would
+            # be drawn and billed again), or aiohttp where it's installed, which resends by itself. v1beta: what these
+            # calls were checked on (SDK 3 moved its default to v1)
+            self._client = genai.Client(api_key=require_key("Google Gemini API", key), http_options=types.HttpOptions(
+                api_version="v1beta", httpx_async_client=httpx.AsyncClient(timeout=None, follow_redirects=True)))
             self._client_key = key
         return self._client
 

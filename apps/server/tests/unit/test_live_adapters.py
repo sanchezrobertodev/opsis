@@ -256,14 +256,17 @@ async def test_fal_errors(keys):
     assert exc.value.error_class == ErrorClass.route_unavailable
 
 
-@respx.mock
-@pytest.mark.parametrize("error, ambiguous", [
-    (httpx.ConnectError("refused"), False),        # never reached fal: safe to try again
+DROPPED = pytest.mark.parametrize("error, ambiguous", [
+    (httpx.ConnectError("refused"), False),        # never reached the provider: safe to try again
     (httpx.ConnectTimeout("slow dns"), False),
-    (httpx.ReadTimeout("t"), True),                # sent, no answer: fal may have queued it
+    (httpx.ReadTimeout("t"), True),                # sent, no answer: the provider may have queued it
     (httpx.RemoteProtocolError("server disconnected"), True),
     (httpx.ReadError("reset"), True),
 ])
+
+
+@respx.mock
+@DROPPED
 async def test_a_dropped_submit_is_never_sent_twice(keys, error, ambiguous):
     submit = respx.post(f"{FQ}/fal-ai/x").mock(side_effect=error)
     with pytest.raises(AmbiguousSubmitError if ambiguous else ProviderError) as exc:
@@ -393,6 +396,20 @@ async def test_nano_banana_keeps_a_set_seed(tmp_path):
     a.store.root = tmp_path / "results"
     await a.submit(rt, "gemini-3-pro-image", {"prompt": "ramen", "num_images": 2, "seed": 42}, client_ref="c")
     assert [g["config"].seed for g in fake.generated] == [42, 43]  # one per picture, so the two still differ
+
+
+@respx.mock
+@DROPPED
+async def test_a_dropped_google_call_is_never_sent_twice(keys, tmp_path, error, ambiguous):
+    """On the SDK's real client, so an upgrade that changes its HTTP library or resends on its own fails here."""
+    call = respx.post("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-image:generateContent")
+    call.mock(side_effect=error)
+    a = GoogleGenAIAdapter()
+    a.store.root = tmp_path / "results"
+    with pytest.raises(ProviderError) as exc:
+        await a.submit(route(kind="image", path="images"), "gemini-3.1-flash-image", {"prompt": "x"}, client_ref="c")
+    assert call.call_count == 1
+    assert exc.value.error_class == ErrorClass.transient and isinstance(exc.value, AmbiguousSubmitError) is ambiguous
 
 
 async def test_a_google_gateway_error_on_submit_is_never_resent(tmp_path):
