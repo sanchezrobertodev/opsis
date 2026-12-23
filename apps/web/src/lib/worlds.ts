@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type Asset, unwrap } from "./api";
 import { newObject, type SceneDoc } from "./jutsu3d";
 
-/** What a Marble world came with: its 360 panorama and its collision mesh (same generation, other outputs). */
+/** What a world came with: its 360 panorama and its collision mesh (same generation, other outputs). */
 export type WorldParts = { pano: Asset | null; collider: Asset | null };
 
 export function useWorldParts(splat: Asset | null | undefined) {

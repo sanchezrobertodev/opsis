@@ -1,37 +1,34 @@
 # yaml-language-server: $schema=../../schema/model.schema.json
-# Field names and prices verified 2026-10-07 against fal's OpenAPI and model page (fal-ai/wan-vace-14b/depth).
 id: wan-vace-depth
 name: Wan VACE depth
 family: wan
 vendor: alibaba
 description: >-
   A video that follows a depth video's shapes and motion (a 3D blocking render, white near the camera), styled by
-  the prompt and reference pictures. Wan 2.1 VACE 14B, on fal or your own RunPod endpoint (up to 5 s, one reference).
+  the prompt and a reference picture. Wan 2.1 VACE 14B on your own RunPod endpoint or ComfyUI, up to 5 s.
 output_type: video
 status: active
-license_tier: commercial_api
+license_tier: open_permissive   # Apache 2.0 (Wan 2.1 VACE)
 tags: [depth, control, vace, 3d-blocking]
 prompt: {max_chars: 2000, dialect: wan}
 
 parameters:
   - {name: resolution, type: enum, options: ["480p", "580p", "720p"], default: "720p", ui: segmented}
-  - {name: aspect_ratio, label: Aspect, type: enum, options: [auto, "16:9", "1:1", "9:16"], default: auto,
-     help: "auto follows the depth video."}
 
 modes:
   - id: depth_video
     label: Depth video to video
     ops: [depth_to_video]
     medias:
-      - {role: control_video, kinds: [video], label: Depth video, required: true, max_duration_s: 10}
-      - {role: image_references, kinds: [image], label: Reference pictures, max: 3}
+      - {role: control_video, kinds: [video], label: Depth video, required: true, max_duration_s: 5}
+      - {role: image_references, kinds: [image], label: Reference picture, max: 1}
       - {role: start_image, kinds: [image], label: First frame}
 
 elements: {strategy: refs_native, ref_role: image_references}
 
 routes:
-  # On our wan-core endpoint, which holds the VACE weights for Object swap: up to 5 s of depth (81 frames at 16 fps)
-  # and one reference picture; an opening frame replaces the depth's first frame.
+  # On our wan-core endpoint, which holds the VACE weights for Object swap: 81 frames at 16 fps, sized like the depth;
+  # an opening frame replaces its first frame.
   - &wan_core
     id: wan-vace-depth@wan_core
     provider: runpod_wan_core
@@ -40,12 +37,8 @@ routes:
     # width/height from the depth's aspect at the resolution's pixel budget; length from its duration at 16 fps
     transform: studio.providers.transforms.comfy:vace_depth
     map:
-      params: {resolution: {to: null}, aspect_ratio: {to: null}}
+      params: {resolution: {to: null}}
       media: {control_video: input_video, image_references: image_references, start_image: start_image}
-    constraints:
-      aspect_ratio: {options: [auto]}  # the output keeps the depth's shape
-      media.control_video: {max_seconds: 5}
-      media.image_references: {max: 1}  # VACE takes one reference picture
     # Billed per GPU second on an RTX PRO 6000 ($3.69/h): run time as wan-vace's masked edit (same weights, steps and
     # sizes), plus the 60 s idle tail and ~150 s to load the model on a cold worker: a ceiling, corrected to RunPod's
     # bill.
@@ -69,32 +62,6 @@ routes:
     pricing: {basis: per_request, rates: [{usd: 0}], verified: 2026-12-10, source: your own GPU}
     eta: "2 * ((60 if resolution == '480p' else 100 if resolution == '580p' else 160) * min(control_video_seconds * 16 + 1, 81) / 81)"
     output: {path: outputs, kind: video}
-
-  - id: wan-vace-depth@fal
-    provider: fal
-    # fal retires its Wan 2.2 endpoints (VACE too) on 2027-01-04 08:00 UTC; Wan 2.7 can't load Wan 2.2 LoRAs. When this
-    # route goes, set the depth slot's max_duration_s to 5 and image_references' max to 1 (wan-core's limits).
-    sunset: 2027-01-04
-    modes:
-      # the depth video is used as given (rendered depth, not estimated), at its own length and frame rate
-      depth_video: {endpoint: fal-ai/wan-vace-14b/depth,
-                    fixed: {preprocess: false, match_input_num_frames: true, match_input_frames_per_second: true}}
-    map:
-      params: {resolution: resolution, aspect_ratio: aspect_ratio}
-      media: {control_video: video_url, image_references: "ref_image_urls[]", start_image: first_frame_url}
-    pricing:
-      # fal bills video seconds counted at 16 frames per second
-      basis: per_output_second
-      quantity: input_video_frames / 16
-      rates:
-        - {when: {resolution: "480p"}, usd: 0.04}
-        - {when: {resolution: "580p"}, usd: 0.06}
-        - {when: {resolution: "720p"}, usd: 0.08}
-      verified: 2026-10-07
-      source: https://fal.ai/models/fal-ai/wan-vace-14b/depth
-    timeout_s: 1800
-    output: {path: video.url, kind: video}
-    notes: The Wan 2.2 version (fal-ai/wan-22-vace-fun-a14b/depth) takes the same fields at $0.05-0.10 per second.
 
 examples:
   - name: depth_smoke

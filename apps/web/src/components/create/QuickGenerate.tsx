@@ -26,8 +26,9 @@ export function useModelsFor(op: string): ModelSummary[] {
  * confirm a spend over the threshold, start. Tools use it where the full Create form would be too much
  * (a 3D model from a picture, a world, a panorama).
  */
-export function QuickGenerate({ op, media: initialMedia = {}, promptPlaceholder, submitLabel, onStarted, onCancel }: {
+export function QuickGenerate({ op, startOn, media: initialMedia = {}, promptPlaceholder, submitLabel, onStarted, onCancel }: {
   op: string;
+  startOn?: string; // the model picked first
   media?: Record<string, SlotAsset[]>;
   promptPlaceholder?: string;
   submitLabel: string;
@@ -36,7 +37,7 @@ export function QuickGenerate({ op, media: initialMedia = {}, promptPlaceholder,
 }) {
   const models = useModelsFor(op);
   const ids = { model: useId(), prompt: useId() };
-  const [modelId, setModelId] = useState<string>();
+  const [modelId, setModelId] = useState(startOn);
   const current = models.find((m) => m.id === modelId) ?? models.find((m) => m.id === defaultModel(models));
   const { data: model } = useModel(current?.id);
   const modes = model?.modes.filter((m) => modeMatches(m, [op])) ?? [];

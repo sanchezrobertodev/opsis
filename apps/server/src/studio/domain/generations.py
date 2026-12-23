@@ -283,7 +283,7 @@ async def plan(session: AsyncSession, user_id: uuid.UUID, body: CreateRequest, r
                                                      mention.names)
             params = {**params, shots_param.name: compiled_shots}
         else:
-            # Modes without a prompt (Act-Two, Wan Animate) get no compiled text either: a prompt left over from
+            # Modes without a prompt (Act-Two, PixVerse Swap) get no compiled text either: a prompt left over from
             # another model must not reach the provider.
             compiled = compile_prompt(spec, "" if promptless else mention.prompt,
                                       None if promptless else direction, names=mention.names)

@@ -209,13 +209,11 @@ def test_kling_avatar_bills_whole_seconds():
         8 * 0.0562)
 
 
-def test_wan_animate_bills_per_input_frame():
-    endpoint, p, _ = payload("wan-2.2-animate", "wan-2.2-animate@fal", "replace", {"steps": 12},
-                             {"character_image": 1, "driving_video": 1})
-    assert endpoint == "fal-ai/wan/v2.2-14b/animate/replace"
-    assert p["num_inference_steps"] == 12 and p["image_url"] == IMG and p["video_url"] == IMG and "prompt" not in p
-    media = [MediaRef("character_image", "c", "image"), clip("driving_video", 5, fps=60)]
-    assert price("wan-2.2-animate", "wan-2.2-animate@fal", "move", {"resolution": "720p"}, media) == pytest.approx(1.50)
+def test_iris360_counts_each_photo():
+    endpoint, p, _ = payload("iris360-pro", "iris360-pro@fal", "photos_to_panorama", {"size": 8192}, {"image_references": 2})
+    assert endpoint == "speridlabs/iris360-pro" and p["image_urls"] == [IMG, IMG] and p["width"] == 8192
+    photos = [MediaRef("image_references", str(n), "image") for n in range(10)]
+    assert price("iris360-pro", "iris360-pro@fal", "photos_to_panorama", {"size": 8192}, photos) == pytest.approx(1.148)
 
 
 def test_finishing_models():

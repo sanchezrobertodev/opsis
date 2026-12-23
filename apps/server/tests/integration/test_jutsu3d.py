@@ -163,7 +163,7 @@ async def test_the_depth_pass_drives_a_depth_model_from_a_redrawn_opening_frame(
     est = await client.post("/pipelines/estimate", json={"recipe": "jutsu3d", "input": {
         "project_id": p["id"], "path": "depth", "model_id": "wan-vace-depth", "prompt": "x",
         "depth_asset_id": depth["id"], "params": {"resolution": "480p"}}})
-    assert est.status_code == 200 and est.json()["live_estimate_usd"] == pytest.approx(12 / 16 * 0.04, abs=0.01)
+    assert est.status_code == 200 and est.json()["live_estimate_usd"] == pytest.approx(0.228, abs=0.01)  # our endpoint, a cold start included
 
     run = await start(client, "jutsu3d", project_id=p["id"], path="depth", model_id="wan-vace-depth",
                       prompt="A misty forest path at dawn", depth_asset_id=depth["id"],

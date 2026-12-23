@@ -23,6 +23,10 @@
    ],
    "default": "auto"
   },
+  "bounding_boxes": {
+   "type": "array<object<EditBoundingBox>>|null",
+   "maxItems": 32
+  },
   "enable_prompt_expansion": {
    "type": "boolean"
   },

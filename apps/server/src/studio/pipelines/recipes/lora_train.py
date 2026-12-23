@@ -1,7 +1,7 @@
 """Train a character's identity (Soul ID): zip the character's photos, train a LoRA on them with the trainer picked
-(Wan 2.2's by default, or FLUX 3 Klein's), store it on the character's Element next to the ones it has for other LoRA
-bases, and draw one portrait with it. From then on, @mentioning the character on a model with the `lora` element
-strategy and the same base loads the LoRA and writes its trigger word into the prompt."""
+(FLUX 3 Klein's by default), store it on the character's Element next to the ones it has for other LoRA bases, and
+draw one portrait with it. From then on, @mentioning the character on a model with the `lora` element strategy and the
+same base loads the LoRA and writes its trigger word into the prompt."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from studio.pipelines.recipes.common import mode_with_op, text_mode, with_param
 from studio.registry.loader import Registry
 from studio.registry.schema import IntParam, Mode, ModelSpec
 
-TRAINER = "wan-2.2-lora-trainer"  # the default, so runs stored before there was a choice train as they did
+TRAINER = "flux-3-klein-lora-trainer"
 MIN_PHOTOS, MAX_PHOTOS = 10, 80
 
 
@@ -29,7 +29,6 @@ class LoraTrainInput(BaseModel):
                                                        "decides which models load the identity")
     trigger: str | None = Field(None, description="A made-up lowercase word the LoRA learns as this character; one is made from the name when left out")
     steps: int = Field(1000, ge=100, le=3000, description="Within the trainer's own range")
-    face_crop: bool = False
     preview: bool = True
 
     @field_validator("photos")
@@ -67,11 +66,8 @@ def preview_model(base: str | None, reg: Registry) -> tuple[ModelSpec, Mode] | N
 
 
 def train_params(spec: ModelSpec, mode: Mode, inp: LoraTrainInput) -> dict[str, Any]:
-    """What the trainer takes of the input: a param it doesn't have (FLUX has no face crop) is left out."""
-    params: dict[str, Any] = {}
-    for name, value in (("trigger_phrase", inp.trigger), ("steps", inp.steps), ("face_crop", inp.face_crop)):
-        params = with_param(spec, mode.id, params, name, value)
-    return params
+    params = with_param(spec, mode.id, {}, "trigger_phrase", inp.trigger)
+    return with_param(spec, mode.id, params, "steps", inp.steps)
 
 
 def portrait_params(spec: ModelSpec, mode: Mode) -> dict[str, Any]:

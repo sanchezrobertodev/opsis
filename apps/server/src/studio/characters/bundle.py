@@ -59,8 +59,8 @@ class BundleVoice(BaseModel):
 
 
 class BundleIdentity(BaseModel):
-    """A trained identity: its trigger word, how long it trained and its LoRA files (`high`: the high-noise expert's,
-    on two-expert models)."""
+    """A trained identity: its trigger word, how long it trained and its LoRA file (`high`: the second one of a Wan
+    2.2 identity, which no model here loads any more)."""
 
     model_config = ConfigDict(extra="forbid")
     trigger: str = Field(

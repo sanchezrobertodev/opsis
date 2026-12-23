@@ -11,7 +11,8 @@ family: marble
 vendor: worldlabs
 description: >-
   An explorable 3D world (Gaussian splats) from a description, a picture, several pictures or a short video of a
-  place, with its 360 panorama and a collision mesh. Walk a camera through it in World Creation to make frames and camera-move references.
+  place, with its 360 panorama and a collision mesh. Walk a camera
+  through it in World Creation to make frames and camera-move references. World Labs ends it on January 8, 2027.
 output_type: 3d
 status: active
 license_tier: commercial_api

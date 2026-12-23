@@ -61,11 +61,11 @@ models and RunPod, Higgsfield's live model catalog).
 |---|---|---|---|
 | **Create Video** | t2v, i2v, first/last frame, multi-ref, multi-shot, extend; batch and compare across models | Veo 3.1, Omni 1.1, Kling 3.0/Omni/Turbo, Seedance 2.0/2.5, H3, Wan 3.0, HappyHorse, LTX-2.5, Grok 1.5, Gen-4.5, Ray 3.2, PixVerse V6, Vidu Q3 | Wan 2.2 A14B + Lightning, LTX-2.5 |
 | **Motion Control** (camera) | 65-move camera library (DoP list: crash zoom, dolly zoom, bullet time, FPV, 360 orbit…), stack up to 3 moves, Mix; draw-to-video trajectories | Moves compiled per model dialect; DoP via Higgsfield API (optional) | Wan Fun Camera, Uni3C (copy camera from a ref video), Wan-Move/ATI, LTX camera LoRAs |
-| **Motion Transfer** | character image + 3–30 s driving clip; orientation and background-source controls; driving-clip library | Kling Motion Control 3.0, Seedance 2.5 omni-ref with a video ref, Runway Act-Two, Genjutsu (optional) | Wan Animate / Animate-2 (move and mix), SCAIL |
+| **Motion Transfer** | character image + 3–30 s driving clip; orientation and background-source controls; driving-clip library | Kling Motion Control 3.0, Seedance 2.5 omni-ref with a video ref, Runway Act-Two, Genjutsu (optional) | Wan Animate-2, SCAIL |
 | **Object Swap** | click-to-segment (SAM) → mask track → swap using ref images; object removal | Kling 3.0 Omni Edit, Seedance 2.5 edit + refs, Runway Aleph 2.0, Omni edit; SAM 3 on fal | Wan VACE + mask + ref, Wan Animate "mix", ROSE/VOID |
 | **Edit Video** | instruction edits, restyle, relight/regrade, extend, reframe, upscale, FPS boost, background removal, video-to-audio | Kling Omni Edit, Aleph 2.0, Luma Modify, FLUX 3 Video Edit, Seedance edit/extend, Omni conversational edit, Topaz/ByteDance upscale | VACE, JoyAI-Video-Edit, SeedVR2/FlashVSR, RIFE |
 | **Character Creation** | Elements library (character/location/prop/voice/style), trait builder (Soul Cast / AI Influencer style), character sheets, `@mentions` that attach refs automatically, optional LoRA ("Soul ID") | Nano Banana 2/Pro, Seedream 5, GPT Image 2.5, FLUX.2/3; fal LoRA trainers; ElevenLabs voice clone | Qwen-Image-Edit-2511; ai-toolkit / musubi-tuner on a RunPod pod |
-| **World Creation** | location Elements, 360 panoramas, explorable Gaussian-splat worlds, multi-angle location shots, camera path → frames and camera-ref video | Nano Banana/Seedream (panoramas, angles), World Labs Marble API (splats) | HY-World 2.0 / WorldMirror (pod), panorama LoRAs |
+| **World Creation** | location Elements, 360 panoramas, explorable Gaussian-splat worlds, multi-angle location shots, camera path → frames and camera-ref video | Iris360 Pro (panoramas), Nano Banana/Seedream (angles), World Labs Marble API (splats, until it ends on 2027-01-08) | HY-World 2.0 / WorldMirror (pod), panorama LoRAs |
 | **Faceless Studio** | channel (style, voice and characters persisted) → topic/script → style anchor → asset roster → script and block plan → clips or narrated stills → voiceover → music → ffmpeg assembly → captions → thumbnail | Claude (script and plan), budget video tier (Seedance Mini, Kling Turbo, Omni Flash, Veo Lite), ElevenLabs v4 + music | Wan 2.2/LTX clips; Kokoro/Chatterbox, ACE-Step |
 | **Cinema Studio** | project → scenes → shots storyboard; director panel (body, lens, focal, aperture, genre, era, tempo, emotion, lighting, palette, moves); hero-frame grid → animate; multi-shot; extend/edit; AI Director chat; timeline export | Seedance 2.5 by default (as Cinema Studio 4.0 does), Kling 3.0 multi-shot, Veo 3.1; stills via Nano Banana Pro / Seedream | Wan 2.2 + VACE |
 | **3D Jutsu** | in-browser 3D blocking (primitives, mannequins, GLB, lights, cameras, timeline) → render beauty/depth passes → "angles" img2img → animate, or depth video → v2v | Seedream 5 / Nano Banana (angles), Tripo/Meshy/Hunyuan3D v3 (image→3D), any i2v or first/last-frame model | Wan VACE / Fun Control (depth), TRELLIS.2 |
@@ -311,7 +311,7 @@ merges into `main` as one release. CLAUDE.md describes what the code does now; g
 - P1: fal.ai, Google Gemini API, Anthropic, Runway (and optionally Replicate).
 - P4: ElevenLabs.
 - P3: RunPod.
-- Optional: OpenRouter, Higgsfield API (DoP, Genjutsu, Soul), World Labs (Marble), Kling direct, BytePlus.
+- Optional: OpenRouter, Higgsfield API (DoP, Genjutsu, Soul), World Labs (Marble, ends 2027-01-08), Kling direct, BytePlus.
 
 ## Risks and mitigations
 - **Provider churn** (Sora-style shutdowns, promo pricing): registry routes with `status` and `verified` prices;

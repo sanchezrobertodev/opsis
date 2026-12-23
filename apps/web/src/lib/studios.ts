@@ -59,7 +59,7 @@ export const STUDIOS: Studio[] = [
     slug: "motion-transfer", name: "Motion transfer", href: "/motion-transfer", icon: PersonStanding,
     group: "studios",
     summary: "Make a character image perform a reference clip, or put your character into it. Kling Motion " +
-      "Control, Wan Animate and Runway Act-Two, with a library of the movement clips you've used.",
+      "Control, Wan Animate-2 and Runway Act-Two, with a library of the movement clips you've used.",
   },
   {
     slug: "swap", name: "Object swap", href: "/swap", icon: Replace, group: "studios",

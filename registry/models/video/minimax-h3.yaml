@@ -10,6 +10,7 @@ description: >-
   Native sound and dialogue are included. The default five-second 480p take costs $0.25 on fal.
 output_type: video
 status: active
+replaces: [wan-2.2-lora]
 license_tier: commercial_api
 tags: [cinematic, budget, audio, references, first-last-frame]
 prompt: {max_chars: 50000, dialect: default, supports_negative: false, dialogue: true}

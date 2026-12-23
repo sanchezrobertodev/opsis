@@ -11,6 +11,7 @@ description: >-
   character. The lora_train recipe runs it from a character's pictures.
 output_type: lora
 status: active
+replaces: [wan-2.2-lora-trainer]
 license_tier: commercial_api
 tags: [characters, identity, training]
 
