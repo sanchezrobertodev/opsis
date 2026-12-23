@@ -1,10 +1,11 @@
-"""The wan-core worker's result packing (infra/runpod/wan-core/handler.py): inline base64 or the job's upload slots."""
+"""The wan-core worker (infra/runpod/wan-core/handler.py): its model files, and its results inline or in upload slots."""
 
 from __future__ import annotations
 
 import base64
 import importlib.util
 import sys
+import threading
 import types
 from pathlib import Path
 
@@ -87,3 +88,55 @@ def test_without_a_slot_the_inline_limit_still_holds(handler, tmp_path, monkeypa
     monkeypatch.setattr(handler, "MAX_OUTPUT_MB", 0.002)
     with pytest.raises(ValueError, match="render a shorter or smaller clip"):
         handler.encode_outputs([found(tmp_path, "a.mp4", 5000)], None)
+
+
+GRAPH = {"1": {"class_type": "UNETLoader", "inputs": {"unet_name": "big.safetensors", "weight_dtype": "default"}},
+         "2": {"class_type": "VAELoader", "inputs": {"vae_name": "tiny.safetensors"}}}
+
+
+@pytest.fixture
+def volume(handler, tmp_path, monkeypatch):
+    """A Global Volume with three model files, two of which the graph names, and the worker's empty disk."""
+    monkeypatch.setattr(handler, "MODELS", tmp_path / "volume")
+    monkeypatch.setattr(handler, "COMFY_DIR", tmp_path / "comfyui")
+    monkeypatch.setattr(handler, "COPY_READERS", 4)
+    files = {"diffusion_models/big.safetensors": bytes(range(256)) * 41 + b"end", "vae/tiny.safetensors": b"ab",
+             "vae/unused.safetensors": b"zz"}
+    for name, data in files.items():
+        (tmp_path / "volume" / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / "volume" / name).write_bytes(data)
+    return files
+
+
+def test_a_graphs_model_files_are_copied_whole_and_only_once(handler, volume):
+    handler.copy_models(GRAPH)
+    disk = handler.COMFY_DIR / "models"
+    copied = {p.relative_to(disk).as_posix(): p.read_bytes() for p in disk.rglob("*") if p.is_file()}
+    assert copied == {name: data for name, data in volume.items() if "unused" not in name}  # and no .part left
+
+    (handler.MODELS / "vae/tiny.safetensors").write_bytes(b"changed")
+    handler.copy_models(GRAPH)  # the next take on this worker reads what's there
+    assert (disk / "vae/tiny.safetensors").read_bytes() == b"ab"
+
+
+def test_a_file_that_stops_short_is_never_left_as_a_model(handler, volume, monkeypatch):
+    size = len(volume["diffusion_models/big.safetensors"])
+    real = Path.stat
+
+    def longer(self, **kw):  # the listing says more than the file gives
+        st = real(self, **kw)
+        return types.SimpleNamespace(st_size=st.st_size + 100, st_mode=st.st_mode) if self.name == "big.safetensors" else st
+
+    monkeypatch.setattr(Path, "stat", longer)
+    with pytest.raises(OSError, match=f"copied {size} of {size + 100}"):
+        handler.copy_models(GRAPH)
+    assert not list((handler.COMFY_DIR / "models" / "diffusion_models").iterdir())
+
+
+def test_a_take_canceled_while_its_models_copy_is_never_queued(handler, volume, monkeypatch):
+    canceled = threading.Event()
+    monkeypatch.setattr(handler, "copy_models", lambda workflow: canceled.set())  # RunPod's cancel comes in meanwhile
+    monkeypatch.setattr(handler, "wait_for_comfy", lambda: None)
+    monkeypatch.setattr(handler, "comfy", lambda *a, **k: pytest.fail("a canceled take isn't queued"))
+    out = handler.run_workflow({"workflow": GRAPH}, "job", canceled)
+    assert "canceled" in out["error"]
