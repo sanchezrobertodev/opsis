@@ -34,6 +34,8 @@ class ModeSummary(ApiModel):
     id: str
     label: str
     ops: list[str]
+    animates: bool = Field(False, description="Animates a start frame with nothing else but a prompt: what stories, "
+                                              "films and sequences need")
 
 
 class ModelSummary(ApiModel):

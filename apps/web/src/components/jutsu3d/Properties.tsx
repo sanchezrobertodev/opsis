@@ -3,8 +3,8 @@
 import { Copy, Trash2 } from "lucide-react";
 import { type MutableRefObject, useState } from "react";
 import {
-  duplicateObject, ENVIRONMENT_DEFAULT, JOINTS, KIND_LABEL, LIGHTS, patchObject, POSES, removeObject, type SceneDoc, type SceneObject,
-  useScene, type Vec3,
+  duplicateObject, ENVIRONMENT_DEFAULT, JOINTS, KIND_LABEL, LIGHTS, MAX_NAME, patchObject, POSES, removeObject, type SceneDoc,
+  type SceneObject, useScene, type Vec3,
 } from "@/lib/jutsu3d";
 import { Button, Field, Segmented, Slider } from "@/components/ui/controls";
 import { AnimationEditor } from "./AnimationEditor";
@@ -62,7 +62,7 @@ export function Properties({ doc, object, onPose, handleRef, projectId }: {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex items-center gap-2">
-        <input value={o.name} onChange={(e) => patchObject(o.id, { name: e.target.value })} aria-label="Name"
+        <input value={o.name} maxLength={MAX_NAME} onChange={(e) => patchObject(o.id, { name: e.target.value })} aria-label="Name"
                className="type-title min-w-0 flex-1 bg-transparent text-base outline-none" />
         <Button size="sm" tone="ghost" aria-label="Duplicate" onClick={() => duplicateObject(o.id)}><Copy className="size-4" aria-hidden /></Button>
         <Button size="sm" tone="ghost" aria-label="Delete" onClick={() => removeObject(o.id)}><Trash2 className="size-4" aria-hidden /></Button>

@@ -646,6 +646,9 @@ async def test_the_estimate_and_the_spend_split_by_shot(client, in_memory_queue)
     lone = (await client.post("/pipelines/estimate", json={"recipe": "cinema_takes", "input": {
         **body, "shots": [{**body["shots"][0], "direction": {}}]}})).json()
     assert live["sone"] > lone["live_by_key"]["sone"]  # its lines are voiced and the takes lip-synced
+    feature = (await client.post("/pipelines/estimate", json={"recipe": "cinema_takes", "input": {
+        **body, "takes": 1, "shots": [{"key": f"shot{n}", "prompt": "Waves", "duration": 5} for n in range(60)]}})).json()
+    assert len(feature["by_key"]) == 60  # a whole film is priced at once, shot by shot
 
     run = await start(client, "cinema_takes", **{**body, "takes": 1})
     await drain(in_memory_queue)

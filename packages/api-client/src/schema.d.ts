@@ -3459,6 +3459,12 @@ export interface components {
             label: string;
             /** Ops */
             ops: string[];
+            /**
+             * Animates
+             * @description Animates a start frame with nothing else but a prompt: what stories, films and sequences need
+             * @default false
+             */
+            animates: boolean;
         };
         /** ModelDetail */
         ModelDetail: {

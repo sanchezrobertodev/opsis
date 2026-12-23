@@ -81,7 +81,7 @@ export function CutTab({ projectId, title, doc, update, takes, launch, runs }: {
     ...d, scenes: d.scenes.map((sc) => ({ ...sc, shots: sc.shots.map((s) => (s.id === id ? { ...s, ...p } : s)) })) }));
   const patchSound = (id: string, p: Partial<AudioClip>) => setCut((c) => ({ ...c, audio: c.audio.map((a) => (a.id === id ? { ...a, ...p } : a)) }));
   const addSound = useCallback((track: Track, asset: Asset) => {
-    const clip: AudioClip = { id: newCutId("a"), track, asset_id: asset.id, label: asset.title ?? "", start: playhead / FPS,
+    const clip: AudioClip = { id: newCutId("a"), track, asset_id: asset.id, label: (asset.title ?? "").slice(0, 120), start: playhead / FPS,
                               trim_in: 0, length: null, volume: track === "music" ? 0.6 : 1, fade_in: track === "music" ? 1 : 0,
                               fade_out: track === "music" ? 2 : 0 };
     update((d) => ({ ...d, cut: { ...cutOf(d), items: itemsOf(sequence(d, takeAssets).entries),
@@ -182,7 +182,8 @@ export function CutTab({ projectId, title, doc, update, takes, launch, runs }: {
             <p className="text-xs text-muted">
               {latest.status === "succeeded"
                 ? `Exported, ${timecode(Number(latest.output?.duration_ms ?? 0) / 1000)}. `
-                : latest.status === "failed" ? <span className="text-fault">{latest.error} </span> : "Exporting… "}
+                : latest.status === "failed" ? <span className="text-fault">{latest.error} </span>
+                : latest.status === "canceled" ? "Export canceled. " : "Exporting… "}
               <Link href={`/runs/${latest.id}`} className="text-chalk underline">Open the export</Link>
             </p>
           )}

@@ -26,6 +26,7 @@ const PREFERRED: Record<string, string> = {
 };
 const PATH_LABEL: Record<Path, string> = { angles: "Angles", depth: "Depth", real: "Real" };
 const FRAME_MODEL = "nano-banana-3"; // the jutsu3d recipe's own default
+const MAX_ANGLES = 8; // as many stills as the recipe takes
 
 /**
  * Make the blocked scene real. Angles: stills at the camera's keys are redrawn as finished frames and animated
@@ -49,13 +50,14 @@ export function MakeReal({ doc, handleRef, projectId }: {
   const start = useStartRun();
   const ids = { prompt: useId(), model: useId(), image: useId() };
 
-  const keys = renderTimes(doc, "stills");
+  const everyKey = renderTimes(doc, "stills");
+  const keys = everyKey.slice(0, MAX_ANGLES);
   const ready = inputs?.path === path ? inputs : null;
   const stillCount = path === "angles" ? keys.length : opening ? 1 : 0;
   const op = path === "depth" ? "depth_to_video" : path === "real" ? "render_to_real" : stillCount > 1 ? "flf2v" : "i2v";
   const real = realParams(doc.timeline.duration, doc.timeline.fps);
   const models = (registry?.models ?? []).filter((m) => m.output_type === "video" && m.kind !== "virtual"
-    && m.modes.some((x) => x.ops.includes(op)));
+    && m.modes.some((x) => (op === "i2v" ? x.animates : x.ops.includes(op))));
   const modelId = models.some((m) => m.id === chosen) ? chosen! : defaultModel(models, PREFERRED[op]);
   const { data: model } = useModel(modelId);
   // a long timeline is rendered only as far as the model will go
@@ -84,7 +86,7 @@ export function MakeReal({ doc, handleRef, projectId }: {
     try {
       const v = project.version;
       if (path === "angles") {
-        const made = await renderScene(handleRef.current, doc, projectId, v, ["beauty"], "stills", setRendering);
+        const made = await renderScene(handleRef.current, doc, projectId, v, ["beauty"], "stills", setRendering, keys);
         setInputs({ path, stills: made.map((m) => m.asset), film: null, version: v });
       } else {
         const filmDoc = cut ? { ...doc, timeline: { ...doc.timeline, duration: longest } } : doc;
@@ -129,7 +131,7 @@ export function MakeReal({ doc, handleRef, projectId }: {
                  onChange={(p) => { setPath(p); setConfirm(null); }} render={(p) => PATH_LABEL[p]} />
       <p className="text-2xs leading-relaxed text-faint">
         {path === "angles"
-          ? `${keys.length} still${keys.length > 1 ? "s" : ""} at the shot camera's keys, each redrawn as a finished frame, then animated ${keys.length > 1 ? "from one to the next" : "from it"}. Key the camera at more moments for more angles.`
+          ? `${keys.length} still${keys.length > 1 ? "s" : ""} at ${everyKey.length > MAX_ANGLES ? `the first ${MAX_ANGLES} of the shot camera's ${everyKey.length} keys` : "the shot camera's keys"}, each redrawn as a finished frame, then animated ${keys.length > 1 ? "from one to the next" : "from it"}.${keys.length < MAX_ANGLES ? " Key the camera at more moments for more angles." : ""}`
           : (path === "depth" ? "The depth pass of the whole timeline steers the model, so motion and shapes follow your blocking exactly"
             : "The picture pass of the whole timeline is re-rendered as live action, keeping its framing and motion")
             + (cut ? `; the model makes the first ${longest.toFixed(0)} s.` : ".")}
@@ -209,7 +211,7 @@ function SceneRuns({ projectId }: { projectId: string }) {
                                                      r.status === "failed" ? "text-fault" : "text-muted")}>
             {["running", "waiting"].includes(r.status) && <LoaderCircle className="size-3 animate-spin text-tungsten" aria-hidden />}
             {r.status === "failed" ? `Failed: ${r.error ?? "see the steps"}` : r.status === "succeeded" ? r.title
-              : `${r.steps_done} of ${r.steps_total} steps`}
+              : r.status === "canceled" ? `Canceled: ${r.title}` : `${r.steps_done} of ${r.steps_total} steps`}
           </Link>
         </li>
       ))}

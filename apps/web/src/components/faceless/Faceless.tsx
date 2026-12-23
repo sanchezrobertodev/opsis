@@ -83,7 +83,7 @@ export function Faceless() {
   }
 
   const imageModels = (registry?.models ?? []).filter((m) => m.output_type === "image" && m.modes.some((x) => x.ops.includes("t2i")));
-  const videoModels = (registry?.models ?? []).filter((m) => m.output_type === "video" && m.modes.some((x) => x.ops.includes("i2v")));
+  const videoModels = (registry?.models ?? []).filter((m) => m.output_type === "video" && m.modes.some((x) => x.animates));
 
   const ready = s && themeInfo && (writeOwn ? script.trim().length > 20 : topic.trim().length > 2);
   const body: RunCreate | null = useMemo(() => {
