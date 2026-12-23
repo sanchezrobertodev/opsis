@@ -473,6 +473,13 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
   catalog; providers without a price list are listed with their `verified` dates. It never writes the YAML: fix the
   price and move `verified`. The registry lint warns when a route's `verified` or a provider's `gpu_verified` is over
   `lint.PRICE_MAX_AGE_DAYS` (30) old.
+- Some fal prices always need a person: fal lists them in a unit the route can't be compared by (per "unit", per
+  credit) or as a base rate that isn't one of the route's. Every such "check by hand" line is in the report, but it
+  makes the script exit 1 (on the server, raises the alert) only when there's something new to look at: the provider
+  lists another price or unit than at the last hand check (`registry/provider-prices/<provider>.json`; an endpoint
+  that isn't in it counts as new), or the route's `verified` is past the lint's limit. After a hand check, fix the
+  YAML, move `verified`, run with `--update`, which saves the prices listed now along with the schema baselines (fal's
+  list needs `FAL_KEY`), and commit both.
 
 ## Self-hosting on a Linux server
 - `infra/server/` (README there) is an example deployment:

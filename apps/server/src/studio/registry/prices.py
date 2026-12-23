@@ -12,19 +12,26 @@ input). A listed price is compared with the route's YAML:
 Our RunPod endpoint's `gpu_usd_per_hour` is compared with RunPod's GPU catalog (serverless USD per GPU-hour).
 Providers without a price list are listed with each route's `verified` date. Only price lists are read: nothing here
 costs anything, and nothing writes the YAML (a person fixes it and moves `verified`).
+
+A "check by hand" line is settled, and doesn't fail the weekly check, while the provider lists what it did at the last
+hand check (`registry/provider-prices/<provider>.json`, saved with `--update`) and the route's `verified` isn't past the
+lint's age limit.
 """
 
 from __future__ import annotations
 
 import itertools
+import json
 import math
 import re
 from dataclasses import dataclass, field
 from datetime import date
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
 
 from studio.registry import drift
+from studio.registry.lint import PRICE_MAX_AGE_DAYS, overdue
 from studio.registry.loader import Registry
 from studio.registry.mapping import endpoint_for
 from studio.registry.schema import EnumParam, ModelSpec, Route
@@ -199,6 +206,7 @@ class Line:
     what: str  # a route id, or a provider and GPU
     problem: str
     verified: date | None
+    settled: bool = False  # a person checked it lately, and the provider still lists what it did then
 
 
 @dataclass
@@ -208,10 +216,11 @@ class PriceReport:
     unchecked: list[str] = field(default_factory=list)  # couldn't read the prices this time, and why
     by_hand: list[str] = field(default_factory=list)  # providers without a price list, with their routes' dates
     matched: int = 0
+    updated: list[str] = field(default_factory=list)  # providers whose listed prices were saved
 
     @property
     def needs_a_look(self) -> bool:
-        return bool(self.changed or self.check)
+        return bool(self.changed) or not all(x.settled for x in self.check)
 
 
 def _endpoints(spec: ModelSpec, template: str) -> list[tuple[str, dict[str, Any]]]:
@@ -225,7 +234,19 @@ def _endpoints(spec: ModelSpec, template: str) -> list[tuple[str, dict[str, Any]
     return [(endpoint_for(template, dict(c)), dict(c)) for c in itertools.product(*choices)]
 
 
-async def run(reg: Registry, fetch: drift.Fetch, settings: Any, *, providers: set[str] | None = None) -> PriceReport:
+def load_baseline(root: Path, provider: str) -> dict[str, str]:
+    """What a provider listed for each endpoint at the last hand check: {endpoint: "$0.005 per unit"}."""
+    path = root / f"{provider}.json"
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+
+
+def save_baseline(root: Path, provider: str, listed: dict[str, str]) -> None:
+    root.mkdir(parents=True, exist_ok=True)
+    (root / f"{provider}.json").write_text(json.dumps(listed, indent=1) + "\n", encoding="utf-8", newline="\n")
+
+
+async def run(reg: Registry, fetch: drift.Fetch, settings: Any, root: Path, *, providers: set[str] | None = None,
+              update: bool = False) -> PriceReport:
     report = PriceReport()
     adapter = {pid: p.adapter for pid, p in reg.providers.items()}
     uses: dict[str, dict[str, list[tuple[ModelSpec, Route, dict[str, Any]]]]] = {}
@@ -257,11 +278,16 @@ async def run(reg: Registry, fetch: drift.Fetch, settings: Any, *, providers: se
         except drift.Unavailable as exc:
             report.unchecked.append(f"{pid}: {exc}")
             continue
+        now = {e: "; ".join(sorted(p.label for p in listed.get(e, []))) or "not listed" for e in sorted(endpoints)}
+        known = load_baseline(root, pid)
         for endpoint, routes in sorted(endpoints.items()):
+            was = known.get(endpoint)
+            news = f"; it was {was} at the last hand check" if was and was != now[endpoint] else ""
             for spec, route, opts in routes:
-                where = f"{route.id} ({endpoint})"
+                where, verified = f"{route.id} ({endpoint})", route.pricing.verified
+                settled = was == now[endpoint] and not overdue(verified)
                 if not listed.get(endpoint):
-                    report.check.append(Line(where, f"not in {pid}'s price list", route.pricing.verified))
+                    report.check.append(Line(where, f"not in {pid}'s price list{news}", verified, settled))
                 for p in listed.get(endpoint, []):
                     if (named := options(spec, route, p.spec)) is None:
                         continue
@@ -269,7 +295,10 @@ async def run(reg: Registry, fetch: drift.Fetch, settings: Any, *, providers: se
                     if found is None:
                         report.matched += 1
                     else:
-                        getattr(report, found[0]).append(Line(where, found[1], route.pricing.verified))
+                        getattr(report, found[0]).append(Line(where, found[1] + news, verified, settled))
+        if update and now != known:
+            save_baseline(root, pid, now)
+            report.updated.append(pid)
 
     await _gpus(reg, fetch, settings, report, providers)
     for pid, routes in sorted(hand.items()):
@@ -315,10 +344,18 @@ def render(report: PriceReport) -> str:
         if rows:
             lines.extend([f"## {title}", "", *[f"- {r}" for r in rows], ""])
 
-    section("Prices that changed", [f"`{x.what}`: {x.problem} (checked {x.verified})" for x in report.changed])
-    section("Check by hand", [f"`{x.what}`: {x.problem} (checked {x.verified})" for x in report.check])
+    def rows(found: list[Line]) -> list[str]:
+        return [f"`{x.what}`: {x.problem} (checked {x.verified})" for x in found]
+
+    section("Prices that changed", rows(report.changed))
+    section(f"Check by hand: a new listed price, or last checked over {PRICE_MAX_AGE_DAYS} days ago",
+            rows([x for x in report.check if not x.settled]))
+    section("Checked by hand: nothing new since", rows([x for x in report.check if x.settled]))
     section("Couldn't check", report.unchecked)
     section("No price list: check by hand (route, last checked)", report.by_hand)
     if report.needs_a_look:
-        lines.append("Fix the route's YAML and move its `verified` date; this check never writes it.")
+        lines.append("Fix the route's YAML and move its `verified` date (this check never writes it), then run the check "
+                     "with --update to save the prices listed now.")
+    if report.updated:
+        lines.append(f"Saved the prices {' and '.join(report.updated)} list now in registry/provider-prices/.")
     return "\n".join(lines).rstrip() + "\n"

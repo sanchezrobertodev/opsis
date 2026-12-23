@@ -174,7 +174,7 @@ def lint(reg: Registry) -> tuple[list[str], list[str]]:
             if route.provider != "mock":
                 if route.pricing.verified is None:
                     errors.append(f"{rwhere}: pricing needs a `verified` date")
-                elif route.enabled and not _free(route) and (age := _age(route.pricing.verified)) is not None:
+                elif route.enabled and not _free(route) and (age := overdue(route.pricing.verified)) is not None:
                     warnings.append(f"{rwhere}: price last checked {route.pricing.verified} ({age} days ago)")
                 if spec.status == "shutdown" and route.enabled:
                     errors.append(f"{rwhere}: shut-down model must not have enabled routes")
@@ -189,7 +189,7 @@ def lint(reg: Registry) -> tuple[list[str], list[str]]:
         if provider.gpu_usd_per_hour:
             if provider.gpu_verified is None:
                 warnings.append(f"provider {provider.id}: gpu_usd_per_hour has no `gpu_verified` date")
-            elif (age := _age(provider.gpu_verified)) is not None:
+            elif (age := overdue(provider.gpu_verified)) is not None:
                 warnings.append(f"provider {provider.id}: GPU prices last checked {provider.gpu_verified} ({age} days ago)")
 
     return errors, warnings
@@ -206,7 +206,7 @@ def lint_dialects(reg: Registry, lib: DirectorLibrary) -> list[str]:
             if d not in used]
 
 
-def _age(verified: date) -> int | None:
+def overdue(verified: date) -> int | None:
     """Days since a price was checked, when that's past PRICE_MAX_AGE_DAYS."""
     days = (date.today() - verified).days
     return days if days > PRICE_MAX_AGE_DAYS else None

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import date, timedelta
 from types import SimpleNamespace
 from typing import Any
@@ -127,11 +128,11 @@ def feeds(calls: list[tuple[str, dict[str, str]]]):
     return fetch
 
 
-async def test_the_price_check_compares_each_route_with_its_providers_list():
+async def test_the_price_check_compares_each_route_with_its_providers_list(tmp_path):
     reg = Registry(models={s.id: s for s in SPECS}, providers=PROVIDERS, hash="t")
     calls: list[tuple[str, dict[str, str]]] = []
     settings = SimpleNamespace(fal_key="fal-secret", runpod_api_key="rp-secret")
-    report = await prices.run(reg, feeds(calls), settings)
+    report = await prices.run(reg, feeds(calls), settings, tmp_path)
 
     changed = {x.what: x.problem for x in report.changed}
     check = {x.what: x.problem for x in report.check}
@@ -159,10 +160,53 @@ async def test_the_price_check_compares_each_route_with_its_providers_list():
     assert "secret" not in text
 
 
-async def test_feeds_that_need_a_key_are_skipped_and_one_unknown_id_doesnt_sink_a_batch():
+async def test_a_line_to_check_by_hand_needs_a_look_only_when_something_is_new(tmp_path, monkeypatch):
+    def registry(verified: date) -> Registry:
+        per_image = {"basis": "per_image", "rates": [{"usd": 0.03}], "verified": verified.isoformat()}
+        return Registry(models={mid: model(mid, [route(f"{mid}@fal", "fal", f"toy/{mid}", per_image)])
+                                for mid in ("pixels", "gone")}, providers={"fal": provider("fal")}, hash="t")
+
+    async def check(verified: date = NEW, **kw) -> prices.PriceReport:
+        report = await prices.run(registry(verified), feeds([]), SimpleNamespace(fal_key="k"), tmp_path, **kw)
+        assert len(report.check) == 2 and all(x.what in prices.render(report) for x in report.check)  # always listed
+        return report
+
+    # nobody has checked these listed prices yet; --update saves them
+    first = await check(update=True)
+    assert first.needs_a_look and first.updated == ["fal"]
+    assert json.loads((tmp_path / "fal.json").read_text()) == {
+        "toy/gone": "not listed", "toy/pixels": "$0.012 per megapixel"}
+
+    # listed the same since, and checked lately: nothing to look at
+    same = await check()
+    assert not same.needs_a_look and "Nothing changed." in prices.render(same)
+    # the same list, but the hand check is older than the lint allows
+    assert (await check(OLD)).needs_a_look
+
+    # another price, another unit, an endpoint that leaves the list or joins it: only that line needs a look
+    for endpoint, listing, problem in [
+        ("toy/pixels", (0.015, "megapixels"), "fal lists $0.015 per megapixel; the route is priced per image; "
+                                              "it was $0.012 per megapixel at the last hand check"),
+        ("toy/pixels", (0.012, "units"), "fal lists $0.012 per unit; the route is priced per image; "
+                                         "it was $0.012 per megapixel at the last hand check"),
+        ("toy/pixels", None, "not in fal's price list; it was $0.012 per megapixel at the last hand check"),
+        ("toy/gone", (1, "units"), "fal lists $1 per unit; the route is priced per image; "
+                                   "it was not listed at the last hand check")]:
+        with monkeypatch.context() as m:
+            if listing:
+                m.setitem(FAL, endpoint, listing)
+            else:
+                m.delitem(FAL, endpoint)
+            report = await check()
+        assert report.needs_a_look and [x.problem for x in report.check if not x.settled] == [problem]
+
+
+async def test_feeds_that_need_a_key_are_skipped_and_one_unknown_id_doesnt_sink_a_batch(tmp_path):
     reg = Registry(models={s.id: s for s in SPECS}, providers=PROVIDERS, hash="t")
-    report = await prices.run(reg, feeds([]), SimpleNamespace(fal_key="", runpod_api_key=""), providers={"fal"})
+    report = await prices.run(reg, feeds([]), SimpleNamespace(fal_key="", runpod_api_key=""), tmp_path,
+                              providers={"fal"}, update=True)
     assert report.unchecked == ["fal: needs FAL_KEY to read its prices"] and not report.by_hand
+    assert not report.updated and not list(tmp_path.iterdir())  # prices that weren't read never replace saved ones
 
     async def picky(url: str, headers: dict[str, str]) -> tuple[int, Any]:
         ids = parse_qs(urlsplit(url).query)["endpoint_id"][0].split(",")
@@ -192,7 +236,8 @@ async def test_the_real_registry_runs_through_the_check():
             for m, tiers in listed.items() for does in ("text-to-video", "image-to-video", "reference-to-video")]}
         return 200, {prices.PikaFeed.URL: catalog, prices.RUNPOD_GPUS: GPUS}[url]
 
-    report = await prices.run(reg, fetch, SimpleNamespace(fal_key="k", runpod_api_key="k"))
+    saved = get_settings().resolve_registry_dir() / "provider-prices"
+    report = await prices.run(reg, fetch, SimpleNamespace(fal_key="k", runpod_api_key="k"), saved)
     assert not [x for x in report.changed + report.check if "@pika" in x.what]
     assert all("not in fal's price list" in x.problem for x in report.check if "@fal" in x.what)
     hand = {line.split(":")[0] for line in report.by_hand}
