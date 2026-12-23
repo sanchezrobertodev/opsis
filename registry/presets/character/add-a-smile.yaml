@@ -2,7 +2,7 @@ id: add-a-smile
 name: Add a smile
 summary: A natural, warm smile on a portrait, keeping the person recognizable.
 category: character
-model_id: nano-banana-2
+model_id: nano-banana-3
 mode: edit
 inputs:
   - {role: image_references, label: A portrait}

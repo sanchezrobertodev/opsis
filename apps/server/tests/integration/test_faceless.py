@@ -490,7 +490,7 @@ async def test_a_reference_sheet_is_drawn_from_the_characters_pictures_and_attac
         drawn = await s.get(Generation, uuid.UUID(steps_of(done)["sheet"]["generation_id"]))
         assert drawn is not None and drawn.mode == "edit"
         assert [m["asset_id"] for m in drawn.request["media"]] == pictures  # from its own pictures
-        spec = get_registry().models["nano-banana-2"]
+        spec = get_registry().models["nano-banana-3"]
         res = await resolve_mentions(s, get_settings().owner_user_id, spec, "edit", f"@{griffin['slug']} lands", [])
     assert [m["asset_id"] for m in res.media] == [pictures[0], sheet]
 

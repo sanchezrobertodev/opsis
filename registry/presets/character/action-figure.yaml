@@ -2,7 +2,7 @@ id: action-figure
 name: Action figure
 summary: You as a boxed collectible figure, with accessories and packaging.
 category: character
-model_id: nano-banana-2
+model_id: nano-banana-3
 mode: edit
 inputs:
   - {role: image_references, label: Your photo}

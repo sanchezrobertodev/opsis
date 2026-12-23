@@ -2,7 +2,7 @@ id: product-packshot
 name: Product packshot
 category: product
 summary: A plain product photo turned into an ad-ready packshot, on a set you describe.
-model_id: nano-banana-2
+model_id: nano-banana-3
 mode: edit
 inputs:
   - {role: image_references, label: A photo of the product}

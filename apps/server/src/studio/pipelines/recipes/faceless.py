@@ -74,7 +74,7 @@ class FacelessInput(BaseModel):
     notes: str = Field("", max_length=1000, description="Guidance for the writer")
     voice_model: str = "eleven-v4"
     voice: dict[str, Any] = Field(default_factory=dict, description="Voice model params, e.g. voice_id and tier")
-    image_model: str = "nano-banana-2"
+    image_model: str = "nano-banana-3"
     image_params: dict[str, Any] = {}
     video_model: str = "kling-3.0"
     video_params: dict[str, Any] = {}

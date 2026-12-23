@@ -1,5 +1,5 @@
 {
- "endpoint": "openai/gpt-image-2.5/sunburst/text-to-image",
+ "endpoint": "openai/gpt-image-2.6/flare/edit",
  "variant": null,
  "input": {
   "background": {
@@ -15,6 +15,18 @@
    "type": "boolean",
    "default": true
   },
+  "frame_count": {
+   "type": "integer",
+   "default": 9,
+   "minimum": 2,
+   "maximum": 16
+  },
+  "frame_duration_ms": {
+   "type": "integer",
+   "default": 200,
+   "minimum": 20,
+   "maximum": 2000
+  },
   "image_size": {
    "type": "object<ImageSize>|string",
    "enum": [
@@ -26,7 +38,17 @@
     "landscape_16_9",
     "auto"
    ],
-   "default": "landscape_4_3"
+   "default": "auto"
+  },
+  "image_urls": {
+   "type": "array<string>",
+   "maxItems": 16
+  },
+  "markup_image_url": {
+   "type": "null|string"
+  },
+  "mask_url": {
+   "type": "null|string"
   },
   "num_images": {
    "type": "integer",
@@ -44,7 +66,8 @@
    "enum": [
     "jpeg",
     "png",
-    "webp"
+    "webp",
+    "gif"
    ],
    "default": "png"
   },
@@ -63,11 +86,21 @@
    ],
    "default": "high"
   },
+  "reasoning_effort": {
+   "type": "string",
+   "enum": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "default": "high"
+  },
   "sync_mode": {
    "type": "boolean"
   }
  },
  "required": [
+  "image_urls",
   "prompt"
  ],
  "output": [

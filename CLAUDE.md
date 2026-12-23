@@ -487,7 +487,7 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
 - The server's caption fonts are open stand-ins (`infra/server/fonts.conf`).
 
 ## Providers without a model
-- `codex` (GPT Image 2.5 `@codex`, `CODEX_BIN`): `codex exec --json -s read-only` signed in with a ChatGPT plan, so
+- `codex` (GPT Image 2.6 `@codex`, `CODEX_BIN`): `codex exec --json -s read-only` signed in with a ChatGPT plan, so
   pictures come from the plan's allowance ($0, about 90 s each). The agent never writes: Codex keeps what its image
   tool draws in `$CODEX_HOME/generated_images/<session id>/` (the `thread.started` event), which the adapter crops to
   the asked shape and clears. No picture (a refusal, the usage limit) fails as `route_unavailable`, so fal takes over.

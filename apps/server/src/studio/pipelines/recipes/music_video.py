@@ -67,7 +67,7 @@ class MusicVideoInput(BaseModel):
     resolution: Literal["720p", "1080p"] = "1080p"
     max_shots: int = Field(24, ge=4, le=40)
     transcribe_model: str = "scribe-v2"
-    image_model: str = "nano-banana-2"
+    image_model: str = "nano-banana-3"
     video_model: str = "ltx-2.5"
     captions: bool = True
     caption_style: str = "editorial-motion-graphics"

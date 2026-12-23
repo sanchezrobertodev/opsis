@@ -121,9 +121,9 @@ def test_the_estimate_counts_the_shots_a_short_clip_model_is_cut_into():
 async def test_models_that_cant_do_their_part_are_refused(client, tmp_path):
     song = await a_song(client, tmp_path, seconds=4.0)
     r = await client.post("/pipelines", json={"recipe": "music_video", "input": {
-        "song": song["id"], "transcribe_model": "eleven-v4", "video_model": "nano-banana-2"}})
+        "song": song["id"], "transcribe_model": "eleven-v4", "video_model": "nano-banana-3"}})
     assert r.status_code == 422
-    assert "can't hear the lyrics" in r.text and "Nano Banana 2 can't animate a picture" in r.text
+    assert "can't hear the lyrics" in r.text and "Nano Banana 3 can't animate a picture" in r.text
 
 
 async def test_a_saved_character_stars_in_the_music_video(client, in_memory_queue, tmp_path):

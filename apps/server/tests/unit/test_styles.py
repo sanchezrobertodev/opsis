@@ -102,7 +102,7 @@ def test_the_style_comes_right_after_the_prompt():
     d = ShotDirection(style="watercolor-chronicle", shot_size="wide", lighting="golden_hour")
     sentence = f"{WATERCOLOR[0].upper()}{WATERCOLOR[1:]}."
     # sentences: veo, runway, the image models and the default
-    for model_id in ("veo-3.1", "runway-gen-4.5", "nano-banana-2", "flux-2-klein-4b", "luma-ray-3.2"):
+    for model_id in ("veo-3.1", "runway-gen-4.5", "nano-banana-3", "flux-2-klein-4b", "luma-ray-3.2"):
         c = compiled(model_id, d)
         assert c.prompt.startswith(f"A lighthouse keeper climbs the stairs. {sentence} Wide shot."), model_id
         assert not c.warnings

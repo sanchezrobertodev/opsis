@@ -135,7 +135,11 @@ class FalAdapter(ProviderAdapter):
                                   error_message="fal.ai returned no output (content filtered)")
             return PollResult(status="failed", error_class=ErrorClass.internal,
                               error_message=f"fal.ai returned no output at {route.output.path!r}")
-        return PollResult(status="succeeded", progress=1.0, outputs=outputs, usage=status.metrics or {},
+        usage = dict(status.metrics or {})
+        reported = (result.get("usage") or {}).get("cost") if isinstance(result, dict) else None
+        if isinstance(reported, int | float):  # what this request cost at fal's list price (Nano Banana 3)
+            usage["cost_usd"] = reported
+        return PollResult(status="succeeded", progress=1.0, outputs=outputs, usage=usage,
                           raw={"result_keys": sorted(result) if isinstance(result, dict) else None})
 
     async def cancel(self, route: Route, job_id: str) -> bool:

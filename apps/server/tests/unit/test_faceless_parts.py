@@ -51,7 +51,7 @@ def test_fit_duration_picks_the_shortest_covering_value():
     assert fit_duration(veo, "i2v", 5.1) == 6 and fit_duration(veo, "i2v", 30) == 8
     music = REG.model("eleven-music")
     assert fit_duration(music, "music", 42.3) == 45 and fit_duration(music, "music", 3) == 10
-    assert fit_duration(REG.model("nano-banana-2"), "t2i", 5) is None
+    assert fit_duration(REG.model("nano-banana-3"), "t2i", 5) is None
     assert mode_with_op(REG.model("eleven-v4"), "tts").id == "tts"
 
 
@@ -75,9 +75,9 @@ def test_visual_prompt_carries_recurring_looks_and_the_style():
 def test_validation_names_what_is_wrong():
     r = FacelessRecipe()
     errors = r.validate(FacelessInput(topic="", theme="sci-fi", image_model="eleven-v4", format="motion",
-                                      video_model="nano-banana-2"), REG)
+                                      video_model="nano-banana-3"), REG)
     assert "unknown theme 'sci-fi'" in errors and "give a topic or paste a script" in errors
-    assert "Eleven v4 can't make images from text" in errors and "Nano Banana 2 can't animate a still" in errors
+    assert "Eleven v4 can't make images from text" in errors and "Nano Banana 3 can't animate a still" in errors
 
 
 def test_timeline_frame_sizes_and_ken_burns():

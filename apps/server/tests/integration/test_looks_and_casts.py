@@ -26,7 +26,7 @@ async def client(db, in_memory_queue):
         yield c
 
 
-async def generate(client, prompt: str, model_id: str = "nano-banana-2", mode: str = "edit", **body) -> dict:
+async def generate(client, prompt: str, model_id: str = "nano-banana-3", mode: str = "edit", **body) -> dict:
     """The request a take sends (made, not run: nothing drains the queue here)."""
     r = await client.post("/generations", json={"model_id": model_id, "mode": mode, "prompt": prompt, **body})
     assert r.status_code == 201, r.text

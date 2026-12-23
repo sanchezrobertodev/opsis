@@ -12,7 +12,7 @@ REG = load_registry(get_settings().resolve_registry_dir())
 
 
 def test_a_free_route_counts_only_once_it_is_set_up(monkeypatch):
-    spec = REG.models["gpt-image-2.5"]  # fal (paid) and Codex (the ChatGPT plan's allowance, $0)
+    spec = REG.models["gpt-image-2.6"]  # fal (paid) and Codex (the ChatGPT plan's allowance, $0)
     s = get_settings()
     monkeypatch.setattr(s, "fal_key", "k")
     monkeypatch.setattr(s, "codex_bin", "")
@@ -27,7 +27,7 @@ def test_a_free_route_counts_only_once_it_is_set_up(monkeypatch):
 def test_a_free_route_whose_runner_is_down_doesnt_make_the_model_look_free(monkeypatch):
     from studio.registry.routing import RoutingEnv
 
-    spec = REG.models["gpt-image-2.5"]
+    spec = REG.models["gpt-image-2.6"]
     s = get_settings()
     monkeypatch.setattr(s, "fal_key", "k")
     monkeypatch.setattr(s, "codex_bin", "codex")
@@ -38,7 +38,7 @@ def test_a_free_route_whose_runner_is_down_doesnt_make_the_model_look_free(monke
 
 
 def test_a_model_whose_routes_were_all_retired_is_no_longer_offered():
-    spec = REG.models["gpt-image-2.5"].model_copy(deep=True)
+    spec = REG.models["gpt-image-2.6"].model_copy(deep=True)
     assert not _gone(spec)
     fal, codex = (next(r for r in spec.routes if r.provider == p) for p in ("fal", "codex"))
     fal.sunset = date(2026, 1, 1)

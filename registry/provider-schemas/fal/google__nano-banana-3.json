@@ -1,5 +1,5 @@
 {
- "endpoint": "fal-ai/nano-banana-2",
+ "endpoint": "google/nano-banana-3",
  "variant": null,
  "input": {
   "aspect_ratio": {
@@ -23,8 +23,14 @@
    ],
    "default": "auto"
   },
-  "context": {
-   "type": "array<object<GeminiDocumentPart>|object<GeminiImagePart>|object<GeminiSignaturePart>|object<GeminiTextPart>|object<GeminiVideoPart>>"
+  "background": {
+   "type": "string",
+   "enum": [
+    "auto",
+    "transparent",
+    "opaque"
+   ],
+   "default": "auto"
   },
   "enable_image_search": {
    "type": "boolean"
@@ -32,20 +38,9 @@
   "enable_web_search": {
    "type": "boolean"
   },
-  "history": {
-   "type": "array<object<GeminiVideoMessage>>"
-  },
-  "include_thoughts": {
-   "type": "boolean|null"
-  },
   "limit_generations": {
    "type": "boolean",
    "default": true
-  },
-  "max_output_tokens": {
-   "type": "integer|null",
-   "minimum": 1,
-   "maximum": 32768
   },
   "num_images": {
    "type": "integer",
@@ -68,15 +63,12 @@
   "resolution": {
    "type": "string",
    "enum": [
-    "0.5K",
     "1K",
     "2K",
-    "4K"
+    "4K",
+    "8K"
    ],
    "default": "1K"
-  },
-  "return_history": {
-   "type": "boolean"
   },
   "safety_tolerance": {
    "type": "string",
@@ -100,32 +92,23 @@
    "type": "string",
    "default": ""
   },
-  "temperature": {
-   "type": "null|number",
-   "minimum": 0,
-   "maximum": 2
-  },
   "thinking_level": {
    "type": "null|string",
    "enum": [
     "minimal",
+    "medium",
     "high"
-   ]
-  },
-  "top_p": {
-   "type": "null|number",
-   "minimum": 0,
-   "maximum": 1
+   ],
+   "default": "medium"
   }
  },
  "required": [
   "prompt"
  ],
  "output": [
-  "conversations",
   "description",
-  "grounding_metadata",
-  "images"
+  "images",
+  "usage"
  ],
  "deprecated": false
 }

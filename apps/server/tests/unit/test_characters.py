@@ -367,7 +367,7 @@ async def test_a_long_description_reaches_a_mention_in_whole_phrases():
         voice={},
         lora={},
     )
-    spec = get_registry().model("nano-banana-2")
+    spec = get_registry().model("nano-banana-3")
     prompt = (
         await resolve_mentions(Answers([nova], []), uuid.uuid4(), spec, "t2i", "@nova waves", [])
     ).prompt

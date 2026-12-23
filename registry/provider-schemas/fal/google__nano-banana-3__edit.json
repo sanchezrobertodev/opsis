@@ -1,5 +1,5 @@
 {
- "endpoint": "fal-ai/nano-banana-2/edit",
+ "endpoint": "google/nano-banana-3/edit",
  "variant": null,
  "input": {
   "aspect_ratio": {
@@ -23,11 +23,14 @@
    ],
    "default": "auto"
   },
-  "audio_url": {
-   "type": "null|string"
-  },
-  "context": {
-   "type": "array<object<GeminiDocumentPart>|object<GeminiImagePart>|object<GeminiSignaturePart>|object<GeminiTextPart>|object<GeminiVideoPart>>"
+  "background": {
+   "type": "string",
+   "enum": [
+    "auto",
+    "transparent",
+    "opaque"
+   ],
+   "default": "auto"
   },
   "enable_image_search": {
    "type": "boolean"
@@ -35,23 +38,26 @@
   "enable_web_search": {
    "type": "boolean"
   },
-  "history": {
-   "type": "array<object<GeminiVideoMessage>>"
+  "image_size": {
+   "type": "null|object<ImageSize>|string",
+   "enum": [
+    "square_hd",
+    "square",
+    "portrait_4_3",
+    "portrait_16_9",
+    "landscape_4_3",
+    "landscape_16_9"
+   ]
   },
   "image_urls": {
    "type": "array<string>"
-  },
-  "include_thoughts": {
-   "type": "boolean|null"
   },
   "limit_generations": {
    "type": "boolean",
    "default": true
   },
-  "max_output_tokens": {
-   "type": "integer|null",
-   "minimum": 1,
-   "maximum": 32768
+  "mask_url": {
+   "type": "null|string"
   },
   "num_images": {
    "type": "integer",
@@ -77,15 +83,12 @@
   "resolution": {
    "type": "string",
    "enum": [
-    "0.5K",
     "1K",
     "2K",
-    "4K"
+    "4K",
+    "8K"
    ],
    "default": "1K"
-  },
-  "return_history": {
-   "type": "boolean"
   },
   "safety_tolerance": {
    "type": "string",
@@ -109,22 +112,14 @@
    "type": "string",
    "default": ""
   },
-  "temperature": {
-   "type": "null|number",
-   "minimum": 0,
-   "maximum": 2
-  },
   "thinking_level": {
    "type": "null|string",
    "enum": [
     "minimal",
+    "medium",
     "high"
-   ]
-  },
-  "top_p": {
-   "type": "null|number",
-   "minimum": 0,
-   "maximum": 1
+   ],
+   "default": "medium"
   },
   "video_url": {
    "type": "null|string"
@@ -134,10 +129,9 @@
   "prompt"
  ],
  "output": [
-  "conversations",
   "description",
-  "grounding_metadata",
-  "images"
+  "images",
+  "usage"
  ],
  "deprecated": false
 }
