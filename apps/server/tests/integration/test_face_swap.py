@@ -64,14 +64,8 @@ async def test_a_clip_gets_a_saved_characters_face(client, in_memory_queue):
         ("input_video", clip["id"]), ("character_image", maya["images"][0]["asset"]["id"])]
 
 
-async def test_whole_person_and_recast_models_and_their_limits(client, in_memory_queue):
+async def test_recast_and_its_limits(client, in_memory_queue):
     clip, face = await upload(client, CLIP, "video/mp4"), await upload(client, PICTURE, "image/png")
-    run = await start(client, "face_swap", video_asset_id=clip["id"], face_asset_id=face["id"], consent=True,
-                      swap_model="wan-2.2-animate")
-    await drain(in_memory_queue)
-    gen = await _swap_generation(client, run["id"])
-    assert gen.mode == "replace" and {m["role"] for m in gen.request["media"]} == {"driving_video", "character_image"}
-
     # H3 Recast takes clips of 5-30 s: a 3 s one is turned away before anything is spent
     short = await client.post("/pipelines", json={"recipe": "face_swap", "input": {
         "video_asset_id": clip["id"], "face_asset_id": face["id"], "consent": True,

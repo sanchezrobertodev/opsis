@@ -67,7 +67,7 @@ class MusicVideoInput(BaseModel):
     resolution: Literal["720p", "1080p"] = "1080p"
     max_shots: int = Field(24, ge=4, le=40)
     transcribe_model: str = "scribe-v2"
-    image_model: str = "nano-banana-2"
+    image_model: str = "nano-banana-3"
     video_model: str = "ltx-2.5"
     captions: bool = True
     caption_style: str = "editorial-motion-graphics"
@@ -280,7 +280,15 @@ class MusicVideoRecipe(Recipe):
 
     async def resolve(self, session: AsyncSession, user_id: uuid.UUID, inp: MusicVideoInput,
                       reg: Registry) -> MusicVideoInput:
-        """An uploaded song is measured here, so the estimate prices its real length."""
+        """An uploaded song is measured here, so the estimate prices its real length. A starring character must exist
+        and have a picture: checked before anything is paid for, not after the song is written, sung or transcribed."""
+        if inp.character:
+            from studio.domain.generations import GenerationRequestError
+            from studio.pipelines.llm_ops import find_star  # local: llm_ops imports the recipes
+
+            problem = (await find_star(session, user_id, inp.character))[1]
+            if problem is not None:
+                raise GenerationRequestError([problem])
         if inp.song is None:
             return inp
         ms = (await session.execute(select(Asset.duration_ms).where(

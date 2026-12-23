@@ -1,15 +1,15 @@
 # yaml-language-server: $schema=../../schema/model.schema.json
-# Verified 2026-12-12 against fal's per-endpoint OpenAPI (blackforestlabs/flux-3.1/text-to-image, /edit-image): the
-# same inputs as FLUX 3 at 37-54% of its price.
+# Verified 2026-12-12 against fal's per-endpoint OpenAPI (blackforestlabs/flux-3.1/text-to-image, /edit-image).
 id: flux-3.1
 name: FLUX 3.1
 family: flux
 vendor: black-forest-labs
-description: Black Forest Labs' flagship image model, the 3.1 update of FLUX 3. Crisp detail and faithful prompt following, up to 4K, with reference edits.
+description: Black Forest Labs' flagship image model. Crisp detail and faithful prompt following, up to 4K, with reference edits.
 output_type: image
 status: active
 license_tier: commercial_api
 tags: [keyframes, edit, references, 4k]
+replaces: [flux-3]
 prompt: {max_chars: 3000, dialect: flux}
 aspect_ratios: ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "21:9", "4:5", "5:4"]
 

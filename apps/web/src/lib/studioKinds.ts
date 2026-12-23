@@ -29,7 +29,7 @@ export const EDIT_OPS: EditOp[] = [
 
 export const KINDS: Record<StudioKind, { output: "video" | "image"; ops: string[]; preferred: string }> = {
   video: { output: "video", ops: ["t2v", "i2v", "flf2v", "multi_ref", "multi_shot"], preferred: "veo-3.1" },
-  image: { output: "image", ops: ["t2i", "i2i", "multi_ref"], preferred: "nano-banana-2" },
+  image: { output: "image", ops: ["t2i", "i2i", "multi_ref"], preferred: "nano-banana-3" },
   edit: { output: "video", ops: EDIT_OPS.map((o) => o.op), preferred: "video-tools" },
   motion: { output: "video", ops: ["motion_transfer"], preferred: "kling-3.0-motion-control" },
 };
@@ -38,9 +38,14 @@ export function modeMatches(mode: { ops: string[] }, ops: string[]) {
   return mode.ops.some((o) => ops.includes(o));
 }
 
+/** The model a saved id runs on: that one, or the one that took over when it was removed. */
+export function modelFor(models: ModelSummary[], id: string) {
+  return models.find((m) => m.id === id) ?? models.find((m) => m.replaces?.includes(id));
+}
+
 /** Models with at least one mode doing one of `ops`, for this studio's output type. */
 export function modelsFor(models: ModelSummary[], kind: StudioKind, ops: string[] = KINDS[kind].ops) {
   return models.filter(
-    (m) => m.output_type === KINDS[kind].output && m.status !== "shutdown" && m.modes.some((mode) => modeMatches(mode, ops)),
+    (m) => m.output_type === KINDS[kind].output && m.modes.some((mode) => modeMatches(mode, ops)),
   );
 }

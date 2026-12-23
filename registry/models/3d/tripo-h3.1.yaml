@@ -76,7 +76,7 @@ routes:
         (0.1 if mode == 'text_to_3d' else 0.2)
         + ((0.2 if texture_quality == 'detailed' else 0.1) if texture or pbr else 0)
         + (0.2 if geometry_quality == 'detailed' else 0)
-      verified: 2026-11-01
+      verified: 2026-12-23
       source: https://fal.ai/models/tripo3d/h3.1/image-to-3d
     timeout_s: 1800
     output: {path: "model_urls.glb.url | model_mesh.url", kind: model3d}

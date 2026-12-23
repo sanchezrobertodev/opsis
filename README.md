@@ -74,7 +74,7 @@ Across every studio:
 - **Mock first.** By default every hosted and RunPod model answers with a labelled test clip, so the app works
   without a GPU or keys. Local models run for real once ComfyUI is up and has their files.
 - **Characters stay themselves.** A saved character's pictures attach to any prompt that mentions them; models that
-  take a LoRA load the identity trained for them instead (Wan 2.2's or FLUX 3 Klein's). A look (`@maya:winter`)
+  take a LoRA load the identity trained for them instead (FLUX 3 Klein's). A look (`@maya:winter`)
   attaches that outfit's pictures first, and a cast (`@crew`) shares the reference slots among its characters. Claude
   can check a take against their pictures and say what differs. A character exports as a zip (pictures, looks,
   profile, voice and identities) that another studio can import.
@@ -137,7 +137,8 @@ docker compose up --build
 ```
 
 Open http://localhost:3000. ComfyUI stays on your machine, next to the GPU: the containers reach it at
-`host.docker.internal:8188` (set `OPSIS_COMFYUI_URL` for another address; on Linux start ComfyUI with `--listen`).
+`host.docker.internal:8188` (set `OPSIS_COMFYUI_URL` for another address, or leave it empty to turn local models off;
+on Linux start ComfyUI with `--listen`).
 Media is kept in `./data` and the database is the same one `pnpm db:up` starts, so you can switch between this and
 `pnpm dev` (not both at once: they use the same ports). `OPSIS_WEB_PORT`, `OPSIS_API_PORT` and `OPSIS_DB_PORT`
 change the ports; rebuild after changing the API's, since the web app is built for it.
@@ -191,11 +192,13 @@ it.
 | LTX-2.5 | Text, a picture, or a first and last frame to video, with sound | 24 GB |
 | Wan Animate-2 | Motion transfer | 24 GB |
 | Wan VACE masked edit | Masked edits (Object swap) | 24 GB |
+| Wan VACE depth | A 3D scene's depth pass to video (3D blocking) | 24 GB |
 
-The memory figures and run times are estimates, apart from Wan 2.2 5B and FLUX.2 klein: the bigger graphs were tuned
-on RunPod's 96 GB card and haven't been measured on a consumer one. Weights larger than the card are streamed from
-system RAM, which is slower, so 64 GB of RAM helps. LTX-2.5 and Animate-2 use int8 files made for the comfy-kitchen
-kernels that ComfyUI 0.34's CUDA 13 build (the portable download) turns on. LTX-2.5's files are gated: accept the
+Opsis leaves a model out on a card smaller than its figure, except Wan 2.2 5B, FLUX.2 klein and Qwen3-TTS, which any
+card may try. The memory figures and run times are estimates, apart from Wan 2.2 5B and FLUX.2 klein: the bigger graphs
+were tuned on RunPod's 96 GB card and haven't been measured on a consumer one. Weights larger than the card are
+streamed from system RAM, which is slower, so 64 GB of RAM helps. LTX-2.5 and Animate-2 use int8 files made for the
+comfy-kitchen kernels that ComfyUI 0.34's CUDA 13 build (the portable download) turns on. LTX-2.5's files are gated: accept the
 license at [huggingface.co/Lightricks/LTX-2.5](https://huggingface.co/Lightricks/LTX-2.5) and set `HF_TOKEN` first,
 in the shell that starts `pnpm dev` or `setup_local.py` (a line in `.env` reaches only the compose containers).
 Every file, its folder and its source are listed in
@@ -257,11 +260,11 @@ endpoint and a network volume for the 180 GB of model files (about $14 a month);
    **Settings > General**.
 
 To try one paid route at a time, use `PROVIDER_MODE=mixed` with only that route allowed, for example
-`LIVE_ROUTE_ALLOWLIST=kling-3.0@fal`. The price line under Takes names the provider a take will run on, and
+`LIVE_ROUTE_ALLOWLIST=kling-4.0@fal`. The price line under Takes names the provider a take will run on, and
 Settings shows where the money went, by feature and by model.
 
-When a model has more than one provider (Seedance 2.5 on Replicate, Pika or fal; Veo 3.1 on fal or Runway; GPT Image
-2.5 on Codex or fal), the Create form shows a **Provider** select. **Auto (cheapest)**, the default, runs each take on
+When a model has more than one provider (Seedance 2.6 on Replicate, Pika or fal; Veo 3.1 on fal or Runway; GPT Image
+2.6 on Codex or fal), the Create form shows a **Provider** select. **Auto (cheapest)**, the default, runs each take on
 the cheapest provider that can and falls back to the next if it fails. A provider you pick runs every take, including
 "another take" from a take's card, and never falls back. Each option shows its price, and one that can't run the take
 says why (no key, mock mode, ComfyUI isn't running).
@@ -271,7 +274,7 @@ says why (no key, mock mode, ComfyUI isn't running).
 <details>
 <summary><b>GPT Image through your ChatGPT plan</b> (optional)</summary>
 
-GPT Image 2.5 can draw from a ChatGPT plan's allowance through the
+GPT Image 2.6 can draw from a ChatGPT plan's allowance through the
 [Codex CLI](https://developers.openai.com/codex/cli) instead of being billed per picture on fal. These steps are
 for a desktop setup; on the Linux server see
 [infra/server/README.md](infra/server/README.md#gpt-image-through-your-chatgpt-plan) instead.
@@ -281,7 +284,7 @@ for a desktop setup; on the Linux server see
 2. In **Settings > Providers**, press **Sign in with ChatGPT** on the Codex row: open the link it shows and enter the
    code, with the ChatGPT account whose plan should pay. (`codex login` in a terminal works too.) An API-key sign-in
    bills per picture, which defeats the purpose.
-3. The Codex row then shows **Ready**, and the model picker lists GPT Image 2.5 as Free.
+3. The Codex row then shows **Ready**, and the model picker lists GPT Image 2.6 as Free.
 
 It follows the Mock / Mixed / Live switch like any provider. It is slow (about 90 s a picture), and Codex picks the
 size, so pictures are cropped to the shape you asked for. A picture Codex can't draw (the plan's usage limit, a

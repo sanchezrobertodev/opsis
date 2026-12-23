@@ -65,6 +65,9 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
 3. Run `uv run pytest apps/server/tests/contract -k <id>` and the registry lint (`uv run python scripts/lint_registry.py`).
 4. Optional live check: `uv run python scripts/smoke_live.py --routes <route-id> --cap 0.50 --confirm-spend`.
 5. Run `pnpm gen` if the API schema changed.
+6. When it takes over from a model, delete the old one's YAML and list its id under `replaces`: films, channels, presets
+   and runs that name it then use the new model, their params fitted to it. Keep the same mode ids where you can. A
+   route's `sunset` (its last day) takes it out of routing, and a model with no route left out of the pickers.
 
 - **A deployment's own models** go in `data/registry/` (`USER_REGISTRY_DIR`; `models/<type>/`, `presets/`,
   `templates/`, `providers/`, laid out like `registry/`) and their ComfyUI graphs in `data/workflows/comfy/`
@@ -79,15 +82,18 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
 ## Registry expressions and mapping (generic features; use these before writing code)
 - Price `quantity`/`formula` and route `eta` see the params, `mode`, `duration`, `input_video_seconds`,
   `input_video_frames`, `input_audio_seconds`, `input_images`, and `<role>_seconds` per input (e.g.
-  `driving_video_seconds`; missing inputs count as 0), and `input_video_aspect` (long over short side of the first
-  clip, 16:9 if unknown; for outputs that keep the clip's shape). Functions: `max`, `min`, `round`, `ceil`. Rates can
-  match on `mode` too (`when: {mode: video_edit, resolution: "720p"}`; the most specific match wins).
+  `driving_video_seconds`; missing inputs count as 0), and of the first clip `input_video_aspect` (long over short
+  side, 16:9 if unknown) and `input_video_short` (its short side in px, 720 if unknown), for outputs that keep the
+  clip's shape or size. Functions: `max`, `min`, `round`, `ceil`. Rates can match on `mode` too
+  (`when: {mode: video_edit, resolution: "720p"}`; the most specific match wins).
 - Endpoints can template params: `fal-ai/kling-video/v3/{tier}/motion-control` (map the param `to: null`).
 - A media field ending in `[]` is always sent as a list (`media: {input_video: "video_urls[]"}`).
 - Adapters that learn the real charge return `usage.cost_usd` (RunPod `output.cost`, Runway credits x $0.01);
   ingest charges that instead of the estimate.
 - Studios that share the Create form (Create video/image, Edit video, Motion transfer) pick models and modes
   by op tags; see `apps/web/src/lib/studioKinds.ts`. Tag a new model's modes and it shows up in the right studio.
+  Pickers that animate a picture list models by a mode's `animates` in the registry summary (`start_frame_mode`), not
+  by the `i2v` tag, which modes that also need a drawn path or a clip carry too.
 - `type: paths` params are motion paths drawn on the start frame (`[{points: [[x, y], ...]}]`, 0-1 of the frame
   cropped to the output aspect; one point = pin). The Create form shows the editor under the start frame
   (`MotionPathsField`); a route transform converts them (Wan-Move: `transforms/comfy.py:wan_move_tracks`).
@@ -114,14 +120,14 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
   `registry/virtual.py:resolve` swaps the request for the engine's before mentions, compiling, routing and pricing.
   Shared params are fitted (durations rounded, unknown values dropped with a warning); `virtual.director` params
   become shot direction. Generations store the base model and `request.via` names the studio.
-- Rules can limit input length while they apply: `max_input_seconds: {input_audio: 30}` (OmniHuman at 1080p). A route
+- Rules can limit input length while they apply: `max_input_seconds: {video_references: 30}` (Kling 4.0). A route
   can too, for itself: `constraints: {media.input_audio: {max_seconds: 11.8}}` (local InfiniteTalk), so longer inputs
   route elsewhere, and for its prompt: `constraints: {prompt: {max_chars: 1000}}` (Veo on Runway; the compiled prompt,
   counted in UTF-16 units).
 - An output can be decoded on our side when the answer isn't a file: `output: {path: rle, kind: mask_video, decode:
   studio.media.rle:mask_video}` (SAM 3 video's per-frame run-length masks become the matte clip at ingest). Mark
   `unpublished: true` when a provider returns a field its published schema doesn't list (the drift check skips it).
-- Media slots can require `min_side` (px, both sides) and `min_fps` for pictures and clips (Kling O3 Edit: 720, 23 fps), so a
+- Media slots can require `min_side` (px, both sides) and `min_fps` for pictures and clips (Kling 4.0's edit: 700, 23.9 fps), so a
   clip a provider would refuse is turned away before submit with a clear message.
 - Slots can also set `max_pixels` (width × height), `min_aspect` and `max_aspect` (width / height, inclusive).
   These limits require known dimensions and reject oversized or out-of-shape inputs before submission.
@@ -132,10 +138,10 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
   sung over its seconds and the song is as long as its sections together (it sets `duration`). Eleven Music's `song`
   mode parks them as `_song`; `transforms/music.py:song_plan` sends them as the composition plan (music_v2_5 chunks,
   the prompt as global styles) and drops the prompt and length, which a plan can't take.
-- `prompt.dialogue: true` marks models that speak lines written in their prompt (Veo 3.1, Seedance 2.5, Kling 3.0);
+- `prompt.dialogue: true` marks models that speak lines written in their prompt;
   the director writes `direction.dialogue` into their prompt dialect and warns on other models.
 - `elements: {voice_role: audio_references, voice_token: "Audio {n}"}` marks models that speak in a voice from a
-  recording (MiniMax H3 and H3 Max reference, Seedance 2.5 omni): a mentioned character's voice sample attaches to that
+  recording (MiniMax H3 and H3 Max reference, Seedance 2.6 omni): a mentioned character's voice sample attaches to that
   slot within its limits (and a rule's `max_input_seconds`), and the mention reads "Nova (Image 1; voice Audio 1)".
   The model summary's `voices` flag says so to the web.
 
@@ -218,8 +224,9 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
   `element_assets` rows with that `look` (slug `[a-z0-9][a-z0-9-]{0,23}`, `director/elements.py:LOOK_SLUG`). Routes:
   `PUT`/`DELETE /elements/{id}/looks/{slug}` (deleting takes its pictures off the character; the assets stay), `look`
   on `POST /elements/{id}/images`, and `PATCH /elements/{id}/images/{asset_id}` `{look, view, primary}` (`primary`
-  puts it first among the main pictures, or among its look's). Adding a look's picture or a grid sheet never makes it
-  the primary picture or the cover. Only characters have looks.
+  puts it first among the main pictures, or among its look's: the picker's "Make first"; the first main picture is
+  also the cover). Adding a look's picture or a grid sheet never makes it the primary picture or the cover. Only
+  characters have looks.
 - Mentions: `MENTION` and `mentions()` read handles only; `resolve_mentions` uses `MENTION_LOOK` (`@maya:winter`, a
   colon right before a letter or digit, so "@maya: she says" stays plain). A plain mention attaches only main pictures
   (no `look`, never the `expressions`/`poses` sheets, `UNATTACHED_VIEWS`); `@maya:winter` attaches the look's first,
@@ -300,8 +307,8 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
   `eleven-v4.voice_id`) is picked from that param's options and labels, filled in when the registry loads; the
   Character vlog asks for the voice this way, and a saved character's own `voice` speaks when a run names none. The `vlog` and `music_video` recipes take `character` (a
   handle) as well as `character_image`: each frame prompt mentions `@handle`, so the character's pictures attach
-  through the usual mention resolution, and the first Claude step checks the character exists and has a picture (the
-  vlog also takes their name). Rendering
+  through the usual mention resolution. The character must exist and have a picture: the music video checks when it's
+  priced or started (`resolve()`), the vlog in its first Claude step, which also takes their name. Rendering
   (`POST /templates/{id}/render`, `registry/presets.py:render_template`) returns a `RunCreate`; the page estimates and
   starts it like any run. The lint checks the recipe exists, blanks match fields, and a sample input passes the
   recipe's `Input` model and `validate()` (unknown models, wrong lipsync modes).
@@ -325,7 +332,8 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
   modes by what they need, never by model id.
 - Built-in: `sequence` (last-frame chaining + ffmpeg join; also how any model "extends"), `compare` (fan-out +
   pick checkpoint, up to 6 takes: several models, or one model in several styles with each entry's `direction` and
-  `label`), `keyframe` (render a start frame from @character refs, then animate; for Kling), `faceless`
+  `label`), `keyframe` (render a start frame from @character refs, then animate; for models without reference
+  images), `faceless`
   (script -> approve -> block plan -> narration + stills or clips -> music -> assembly -> captions -> thumbnail),
   `object_swap` (track a SAM mask -> edit with 1-3 models -> composite through the matte -> pick),
   `talking_shot` (a picture, a saved character or a clip + script -> TTS -> lipsync on 1-3 models -> pick; or
@@ -452,6 +460,8 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
   ElevenLabs, World Labs from the OpenAPI block in its public docs pages; Replicate with its key) and reports gone or
   deprecated endpoints, fields a route sends that the endpoint doesn't take, required fields it never sends, choices
   the endpoint rejects (after the model's own rules), and changes since the baselines in `registry/provider-schemas/`.
+  fal announces an endpoint's end only on its model page, so those are read too: give the route a `sunset` with that
+  date and the notice is settled.
   It compares top-level fields only: of a nested one (Marble's `world_prompt`) it sees just the type, i.e. which
   prompt kinds exist, not the fields inside them. The contract tests check every route against those baselines offline. After a reviewed change, fix the
   YAML and run with `--update` (`--provider` limits it).
@@ -482,7 +492,7 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
 - The server's caption fonts are open stand-ins (`infra/server/fonts.conf`).
 
 ## Providers without a model
-- `codex` (GPT Image 2.5 `@codex`, `CODEX_BIN`): `codex exec --json -s read-only` signed in with a ChatGPT plan, so
+- `codex` (GPT Image 2.6 `@codex`, `CODEX_BIN`): `codex exec --json -s read-only` signed in with a ChatGPT plan, so
   pictures come from the plan's allowance ($0, about 90 s each). The agent never writes: Codex keeps what its image
   tool draws in `$CODEX_HOME/generated_images/<session id>/` (the `thread.started` event), which the adapter crops to
   the asked shape and clears. No picture (a refusal, the usage limit) fails as `route_unavailable`, so fal takes over.
@@ -513,8 +523,8 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
   against the local ComfyUI 0.34 (same version) before pushing: `/prompt` validates them without the models.
   Workflows: LTX-2.5 (`ltx-2.5`, t2v/i2v/flf2v with sound, the open default since 2026-10-10; two stages via
   its x2 latent upscaler), Wan 2.2 14B Fast (i2v only), Fun Camera, Wan-Move, VACE masked edit (`wan-vace`, `object_replace`, so Object
-  swap uses it with the tracked matte), VACE depth (`wan-vace-depth`, Jutsu 3D's depth pass once fal's retires on
-  2027-01-04: up to 5 s, one reference, an opening frame kept as frame 1), Animate-2 (`wan-animate-2`, motion transfer) and Uni3C camera copy
+  swap uses it with the tracked matte), VACE depth (`wan-vace-depth`, 3D blocking's
+  depth pass: up to 5 s, one reference, an opening frame kept as frame 1), Animate-2 (`wan-animate-2`, motion transfer) and Uni3C camera copy
   (`wan-uni3c`, high-noise expert only). Clip inputs are re-timed to 16 fps before upload (route `media_fps`, hosted
   afresh, not from the per-asset upload cache), so 81 frames cover 5 s of any clip; clip-driven ones size the output
   from the clip (`transforms/comfy.py:wan_clip_size`). New weights go in `models.yaml` with exact sizes; the
@@ -531,17 +541,18 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
   string) and sent as a multipart upload.
 - Voice cloning (`POST /elements/clone-voice`: name, 1-5 recordings or clips, consent): an ElevenLabs instant clone
   kept as a `voice` Element (`voice.params.voice_id`, and the server-only `cloned_voice_id`); mock mode, or mixed without an
-  `@elevenlabs` route allowlisted, makes a stand-in id. Deleting it frees the account's
-  voice slot. `voice_id` params are `open: true` enums (an `EnumParam` that also takes unlisted values), so a cloned
-  id works anywhere; the web's `useVoices` and template voice fields list your cloned voices first.
+  `@elevenlabs` route allowlisted, makes a stand-in id. Deleting it frees the account's voice slot and takes the voice
+  off the characters and channels that spoke with it (`_forget_voice`). `voice_id` params are `open: true` enums (an
+  `EnumParam` that also takes unlisted values), so a cloned id works anywhere; the web's `useVoices` and template voice
+  fields list your cloned voices first.
 - `revoice` recipe ("Change the voice" template): a clip's sound (`extract_audio`) or a recording -> the voice changer
   -> for a clip, `replace_audio` puts the new voice under its picture. `Recipe.resolve()` (async, before the estimate
   and storing a run's input) measures the clip so the estimate prices it.
 - Dubbing (`eleven-dubbing`, op `dub`, "Dub a video" template, `dub` recipe = revoice's steps with the dubbing model):
   ElevenLabs' projects API (`dubbing/project`), the adapter's one async call: submit starts a project with its target
   language, poll follows that language until its FLAC is ready, download re-reads it for a fresh link (signed for an
-  hour). Dubbing v2 $2.20/min (regional accents like `es-MX`), v1 $0.50/min (plain languages only, a rule); a project is
-  charged when made and can't be canceled. `lip_sync: true` re-times the clip's mouths to the dub (`sync-lipsync-3`). TTS word timings land on the asset
+  hour). Dubbing v2.5 and v2 $2.20/min (regional accents like `es-MX`), v1 $0.50/min (plain languages only, a rule); a
+  project is charged when made and can't be canceled. `lip_sync: true` re-times the clip's mouths to the dub (`sync-lipsync-3`). TTS word timings land on the asset
   as `metadata.alignment.words` (`[{text, start, end}]`); the mock times words at a reading pace instead.
 
 ## Faceless Studio and Object Swap
@@ -583,8 +594,8 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
   composites the edit over the original through the thresholded, grown and feathered matte.
 - Face swap (`face_swap` recipe; "Face swap a picture" and "Face swap a video" templates; consent required): a picture
   goes to a reference-editing image model (`multi_ref`, Nano Banana Pro by default: the picture then the face; it swaps the head,
-  face and hair, since a face-only edit barely shows), a clip to a `person_swap` mode (PixVerse Swap, cheap; H3 Max Recast, best, clips of 5-30 s; Wan 2.2
-  Animate replace, the whole person), its clip and photo slots found by kind. A saved `character` stands in with their
+  face and hair, since a face-only edit barely shows), a clip to a `person_swap` mode (PixVerse Swap, cheap; H3 Max Recast, best, clips of 5-30 s),
+  its clip and photo slots found by kind. A saved `character` stands in with their
   main picture, filled in by `resolve()`, which now runs before `validate()`. Slots can set `min_duration_s`.
 - The registry holder notices edited YAML in every process (stamps checked at most once a second), so the worker
   never misses a model the API accepts; a broken file keeps the last good registry.
@@ -662,23 +673,22 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
 ## Trained characters (Soul ID)
 - The `lora_train` recipe learns a character's face: `dataset` (local op `lora_dataset`: 10-80 of its photos zipped
   into an `archive` asset) -> `train` (the `trainer_model_id` input, a model whose mode does `lora_train`: by default
-  `wan-2.2-lora-trainer`, fal's Wan 2.2 trainer, $0.0045/step, captions written by fal; or
   `flux-3-klein-lora-trainer`, fal's FLUX 3 Klein base trainer, $0.0043/step, 100 at least; params a trainer lacks
   drop out) -> `attach` (local op `attach_lora`) -> an optional portrait from the first still model (by id) that loads
   the trainer's base and has a text mode. The trigger word defaults to a made-up word from the name; the character
   page's "Trained identity" panel lists one identity per base with the models that load it (`lora_base` on the model
   summary), picks the trainer (`useModelsFor("lora_train")`), starts runs and forgets one base at a time (`PATCH
   /elements/{id}` `clear_lora: <base>`).
-- A character keeps one identity per LoRA base: `element.lora = {base: {base, trigger, low, high, steps, run_id,
-  trained_at}}` (`director/elements.py:identities()` reads it, and one stored flat before the migration as its base's).
+- A character keeps one identity per LoRA base: `element.lora = {base: {base, trigger, low, steps, run_id, trained_at}}`
+  (`director/elements.py:identities()` reads it, and one stored flat before the migration as its base's; `low` is the
+  LoRA file, named for Wan 2.2's two experts, and identities trained for Wan also carry a `high`).
   The base is the trainer route's `output.meta.base` (`ModelSpec.lora_base()`, also on the model summary); training
   again for a base replaces only that one.
-- Models with `elements: {strategy: lora, lora_base: <base>}` (`wan-2.2-image` stills and `wan-2.2-lora` video for
-  `wan-2.2-a14b`; `flux-3-klein` stills for `flux-3-klein`, with prompt expansion off so the trigger word stays) load a
-  mentioned character's identity for their base: the resolver attaches the files in the mode's `auto` slots (`lora`,
-  `lora_high`; never shown in forms) and the mention reads "Name (trigger)". The `lora_list` transform turns the staged
-  links into fal's `loras`: on a mode with a `lora_high` slot (Wan's two experts) high-noise file on the high expert,
-  low on low and a single file on both (`transformer`); elsewhere plain `{path, scale}`.
+- Models with `elements: {strategy: lora, lora_base: <base>}` (`flux-3-klein` stills for `flux-3-klein`, with prompt
+  expansion off so the trigger word stays) load a mentioned character's identity for their base: the resolver attaches
+  the file in the mode's `auto` slot (`lora`; never shown in forms) and the mention reads "Name (trigger)". The
+  `lora_list` transform turns the staged links into fal's `loras` (`{path, scale}`). No model here loads a Wan 2.2
+  identity any more (fal ended Wan 2.2 on 2027-01-04); it's kept, and exported, but the panel says nothing uses it.
 - Export and import (`GET /elements/{id}/export`, the editor's Export, downloaded with credentials;
   `POST /elements/import`, Import on the Characters page; `characters/bundle.py`): a zip of
   `character.json` (format 1: kind, name, the handle, description, traits, profile, looks, the voice's model and params
@@ -697,15 +707,16 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
 - A scene is a `projects` row (`kind: jutsu3d`) whose document is `studio/jutsu3d/document.py` (objects, keyframe
   tracks, settings; a `world` object holds a splat and its collision mesh). Render passes are drawn on the editor's
   canvas (`RenderPanel.tsx:renderScene`), uploaded frame by frame (`api/routers/renders.py`) and joined by ffmpeg into
-  a video per pass, or stills at the camera's keys. The `jutsu3d` recipe makes those renders real: angles,
-  depth (the depth pass drives Wan VACE depth) or real (the picture pass re-rendered as live action by LTX-2.3 render to
-  real, op `render_to_real`; `lib/jutsu3d.ts:realParams` sizes it to the render, 720p up to about 6 s, else 480p).
+  a video per pass, or stills at the camera's keys. The `jutsu3d` recipe makes those renders real: angles, depth (the
+  depth pass drives Wan VACE depth) or real (the picture pass re-rendered as live action by LTX-2.3 render to real, op
+  `render_to_real`; `lib/jutsu3d.ts:realParams` sizes it to the render, 720p up to about 6 s, else 480p). A timeline
+  longer than the model takes is rendered only that far.
 - Rigged models play clips on the timeline: a model object's `animation` (`{clip, source_asset_id, start, offset,
   speed, loop}`) names a clip in its own GLB or in another on the same skeleton (bones match by name), e.g. a rigging
   job's walking or running GLB. `SceneObjects.tsx:Animated` clones the rig (SkeletonUtils), poses it with a paused
   AnimationMixer at `clipTime(...)` for the playhead, and leaves `userData.seek` for the render passes, which pose each
   frame. A model without clips can be rigged from its Animation panel: `meshy-rigging` (op `rig`, role
-  `input_model`; Meshy 7.1 can rig while it generates) returns the rigged GLB plus walking, running and an optional
+  `input_model`; Meshy 7.5 can rig while it generates) returns the rigged GLB plus walking, running and an optional
   library clip, each a `model3d` extra tagged `metadata.clip_source`; the rigged GLB replaces the object's model.
 - Scenes are lit by a studio room generated in the browser (`lib/room.ts`, three.js `RoomEnvironment`; strength
   `settings.environment`, "Room light", default 0.4), so the metal of GLBs from picture-to-3D services reflects it
@@ -714,6 +725,9 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
   thumbnail gets a new file name each time, since `/media` is cached as immutable per key.
 - Splats render with Spark (`components/three/Splat.tsx`): one `SparkLayer` per canvas, worlds flipped from OpenCV
   axes, `spark.update()` before each captured frame; data passes hide splats and draw the collision mesh instead.
+- Worlds makes places with any `world` mode: 360 panoramas (`iris360-pro`, fal, from words or up to 10 photos;
+  stored with `projection: equirectangular`) and splat worlds (`marble`, until World Labs ends its API on 2027-01-08;
+  after that worlds are uploaded, and "Make a world from it" goes with the last model that makes one).
 - `worldlabs` (Marble, `WORLDLABS_API_KEY`): submit returns an operation, polled until `done`; it can't be canceled.
   Besides text and a picture, Marble takes several pictures (`multi_image_to_world`, `image_references`: up to 4, each
   facing a direction when `views_facing: around`, or up to 8 overlapping photos with Auto layout, `reconstruct_images`;
@@ -724,8 +738,8 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
   balance is billed to the card at month end: keep caps on.
 
 ## Local engine (ComfyUI)
-- `comfy_local` provider = your ComfyUI (0.34) at `COMFYUI_URL` (default http://127.0.0.1:8188; the README's "Open models on your
-  GPU" lists the model files). Local-only models: `wan-2.2-5b` (t2v/i2v), `flux-2-klein-4b` (t2i), `qwen3-tts` (tts
+- `comfy_local` provider = your ComfyUI (0.34) at `COMFYUI_URL` (empty is off; `.env.example` sets
+  http://127.0.0.1:8188; the README's "Open models on your GPU" lists the model files). Local-only models: `wan-2.2-5b` (t2v/i2v), `flux-2-klein-4b` (t2i), `qwen3-tts` (tts
   in nine stock voices, and `clone` from a 2-30 s recording, x-vector only so no transcript; the ComfyUI-Qwen-TTS node
   pack, which downloads its models on first use) and
   `esrgan-video` (op `upscale`: every frame through an upscale model, then scaled to the clip's size times `scale` by

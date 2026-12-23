@@ -23,7 +23,7 @@ from studio.domain.enums import AssetStatus, AttemptStatus, GenStatus
 from studio.domain.health import load_health
 from studio.providers.factory import adapter_implemented
 from studio.providers.local_status import local_state
-from studio.registry.loader import Registry, get_registry
+from studio.registry.loader import MOCK_PROVIDER, Registry, get_registry
 from studio.registry.routing import Candidate, RoutingEnv, candidates, cheapest_live_estimate
 from studio.registry.schema import Mode, ModelSpec, ShotsParam
 from studio.registry.validate import MediaRef, NormalizedRequest, RequestError, normalize
@@ -251,7 +251,7 @@ async def plan(session: AsyncSession, user_id: uuid.UUID, body: CreateRequest, r
         raise GenerationRequestError([f"unknown model {body.model_id!r}"])
     # A virtual model (Cinema Studio) becomes its engine's base model first; everything after sees only that.
     try:
-        virtual = resolve_virtual(reg, spec, body.mode, body.params, body.direction)
+        virtual = resolve_virtual(reg, spec, body.mode, body.params, body.direction, body.model_id)
     except RequestError as exc:
         raise GenerationRequestError(exc.errors) from None
     spec = virtual.spec
@@ -283,7 +283,7 @@ async def plan(session: AsyncSession, user_id: uuid.UUID, body: CreateRequest, r
                                                      mention.names)
             params = {**params, shots_param.name: compiled_shots}
         else:
-            # Modes without a prompt (Act-Two, Wan Animate) get no compiled text either: a prompt left over from
+            # Modes without a prompt (Act-Two, PixVerse Swap) get no compiled text either: a prompt left over from
             # another model must not reach the provider.
             compiled = compile_prompt(spec, "" if promptless else mention.prompt,
                                       None if promptless else direction, names=mention.names)
@@ -399,7 +399,7 @@ async def quick_estimate(
     if spec is None:
         raise GenerationRequestError([f"unknown model {model_id!r}"])
     try:
-        virtual = resolve_virtual(reg, spec, mode, params, None)
+        virtual = resolve_virtual(reg, spec, mode, params, None, model_id)
     except RequestError as exc:
         raise GenerationRequestError(exc.errors) from None
     spec, mode, params = virtual.spec, virtual.mode, virtual.params
@@ -418,7 +418,9 @@ async def quick_estimate(
     cands = candidates(reg, spec, req, await routing_env(session, reg))
     chosen = next((c for c in cands if c.eligible), None)
     if chosen is None:
-        raise GenerationRequestError([f"no route can run {spec.name} {m.label.lower()} right now"])
+        why = next((c.reason for c in cands if c.route.provider != MOCK_PROVIDER and mode in c.route.modes), None)
+        raise GenerationRequestError([f"no route can run {spec.name} {m.label.lower()} right now"
+                                      + (f": {why}" if why else "")])
     live = cheapest_live_estimate(cands)
     return (chosen.estimate.usd if chosen.estimate else Decimal("0"),
             live.estimate.usd if live and live.estimate else None)
@@ -463,7 +465,7 @@ async def cancel_generation(session: AsyncSession, gen: Generation) -> Generatio
         remote = attempt.provider_job_id is not None
         attempt.status = AttemptStatus.canceled
         attempt.finished_at = datetime.now(UTC)  # the RunPod bill check shares an hour by who ran when
-        # Providers may bill partial work; P1 adapters report it. Until then release the reservation.
+        # its money is released; `gen_cancel_remote` books the estimate if the provider was already rendering it
         await guard.settle(session, gen.user_id, attempt, None, estimated=True)
         return attempt if remote else None
     return None

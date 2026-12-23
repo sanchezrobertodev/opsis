@@ -153,7 +153,7 @@ class MockAdapter(ProviderAdapter):
             await anyio.to_thread.run_sync(lambda: mock_media.make_glb(dest, seed=seed))
             return "model/gltf-binary"
         if output.kind == "lora":  # stand-in weights (a .safetensors file without tensors): never loaded
-            header = json.dumps({"__metadata__": {"mock": str(output.meta.get("expert", ""))}}).encode()
+            header = json.dumps({"__metadata__": {"mock": "lora"}}).encode()
             await anyio.Path(dest).write_bytes(len(header).to_bytes(8, "little") + header)
             return "application/octet-stream"
         if output.kind == "splat":

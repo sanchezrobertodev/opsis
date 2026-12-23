@@ -27,3 +27,26 @@ test("Faceless: suggested topic, edited script, approval, finished captioned epi
   await expect(page.locator("main video").first()).toBeVisible();
   await expect(page.getByText("Burn in captions")).toBeVisible();
 });
+
+test("Faceless: a channel keeps its notes, and is renamed and deleted", async ({ page }) => {
+  const name = `e2e tides ${Date.now()}`;
+  await page.goto("/faceless");
+  await page.getByLabel("Notes for the writer").fill("Maritime history only.");
+  await page.getByRole("button", { name: "New channel" }).click();
+  await page.getByRole("dialog", { name: "New channel" }).getByLabel("Channel name").fill(name);
+  await page.getByRole("button", { name: "Create channel" }).click();
+  await expect(page.getByLabel("Channel", { exact: true })).toHaveValue(/.+/);
+
+  await page.getByRole("button", { name: "Rename" }).click();
+  const rename = page.getByRole("dialog", { name: "Rename the channel" });
+  await rename.getByLabel("Channel name").fill(`${name} II`);
+  await rename.getByRole("button", { name: "Rename" }).click();
+  await page.reload();
+  await page.getByLabel("Channel", { exact: true }).selectOption({ label: `${name} II` });
+  await expect(page.getByLabel("Notes for the writer")).toHaveValue("Maritime history only.");
+
+  await page.getByRole("button", { name: "Delete" }).click();
+  await page.getByRole("button", { name: "Delete the channel" }).click();
+  await expect(page.getByLabel("Channel", { exact: true })).toHaveValue("");
+  await expect(page.getByRole("option", { name: `${name} II` })).toHaveCount(0);
+});

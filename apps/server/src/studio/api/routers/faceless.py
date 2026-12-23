@@ -103,7 +103,7 @@ async def topics(body: TopicsIn, session: AsyncSession = Depends(get_session),
     if theme is None:
         raise HTTPException(404, f"unknown theme {body.theme!r}")
     channel = await _channel(session, user, body.channel_id) if body.channel_id else None
-    notes = "\n".join(n for n in (channel.notes if channel else "", body.notes) if n)
+    notes = "\n".join(n for n in dict.fromkeys((channel.notes if channel else "", body.notes)) if n)
     try:
         result = await suggest_topics(session, user.id, theme=theme, channel=channel.name if channel else "", notes=notes)
     except BudgetBlocked as exc:
@@ -126,7 +126,7 @@ class ChannelIn(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     theme: str
     style: str
-    notes: str = Field("", max_length=2000, description="Standing guidance for the writer")
+    notes: str = Field("", max_length=1000, description="Standing guidance for the writer")
     defaults: dict[str, Any] = Field(default_factory=dict, description=f"Episode settings: {', '.join(DEFAULT_FIELDS)}")
 
 
@@ -135,7 +135,7 @@ class ChannelPatch(BaseModel):
     name: str | None = Field(None, min_length=1, max_length=120)
     theme: str | None = None
     style: str | None = None
-    notes: str | None = Field(None, max_length=2000)
+    notes: str | None = Field(None, max_length=1000)
     defaults: dict[str, Any] | None = None
 
 

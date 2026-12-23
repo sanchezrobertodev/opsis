@@ -4,7 +4,6 @@ import type { Schemas } from "@opsis/api-client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, unwrap } from "./api";
 
-export type FacelessCatalog = Schemas["CatalogOut"];
 export type FacelessStyle = Schemas["StyleOut"];
 export type Channel = Schemas["ChannelOut"];
 export type TopicIdea = Schemas["TopicOut"];
@@ -69,6 +68,15 @@ export function useSuggestTopics() {
   return useMutation({
     mutationFn: (body: { theme: string; channel_id?: string | null; notes?: string }) =>
       unwrap(api.POST("/faceless/topics", { body: { notes: "", ...body } })),
+  });
+}
+
+/** Its episodes stay in Runs. */
+export function useDeleteChannel() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => unwrap(api.DELETE("/faceless/channels/{channel_id}", { params: { path: { channel_id: id } } })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: channelsKey }),
   });
 }
 

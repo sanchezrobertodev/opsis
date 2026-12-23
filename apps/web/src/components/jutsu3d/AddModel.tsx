@@ -164,7 +164,7 @@ export function AddWorld({ open, onClose }: { open: boolean; onClose: () => void
   return (
     <Dialog open={open} onClose={onClose} title="Set the scene in a world" wide>
       {isLoading ? <p>Loading your worlds…</p> : !worlds.length ? (
-        <p>No worlds yet. <Link href="/worlds" className="text-chalk underline">Make one in World Creation</Link>.</p>
+        <p>No worlds yet. <Link href="/worlds" className="text-chalk underline">Make one in Worlds</Link>.</p>
       ) : (
         <ul className="grid max-h-[50vh] grid-cols-3 gap-2 overflow-y-auto scrollbar-quiet">
           {worlds.map((w) => (

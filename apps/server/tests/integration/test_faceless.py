@@ -158,6 +158,8 @@ async def test_catalog_topics_and_channels(client, in_memory_queue):
     assert [e["id"] for e in episodes] == [run["id"]]
     assert (await client.get("/pipelines?recipe=sequence")).json() == []
 
+    long = await client.patch(f"/faceless/channels/{ch['id']}", json={"notes": "x" * 1001})
+    assert long.status_code == 422  # an episode takes 1,000 characters of notes, so a channel keeps no more
     r = await client.patch(f"/faceless/channels/{ch['id']}", json={"name": "Lighthouses", "defaults": {"music": False}})
     assert r.json()["name"] == "Lighthouses" and r.json()["defaults"] == {"music": False}
     assert (await client.delete(f"/faceless/channels/{ch['id']}")).status_code == 204
@@ -258,7 +260,7 @@ async def test_a_creature_documentary_stars_a_saved_creature_and_keeps_the_clips
 
     griffin = await make_element(client, "Griffin", description="a lion's body with an eagle's head and wings")
     rendered = await client.post("/templates/creature-documentary/render", json={
-        "fields": {"topic": "A griffin defends its cliff nest", "footage": "kling-3.0", "shape": "9:16"},
+        "fields": {"topic": "A griffin defends its cliff nest", "footage": "seedance-2.6-flash", "shape": "9:16"},
         "media": {"character": griffin["slug"]}})
     assert rendered.status_code == 200, rendered.text
     inp = {**rendered.json()["input"], "music": False, "captions": False, "review_script": False, "minutes": 0.5}
@@ -326,7 +328,7 @@ async def test_the_creature_template_runs_without_a_saved_creature(client):
     r = await client.post("/templates/creature-documentary/render", json={"fields": {"topic": "Thunderbirds"}})
     assert r.status_code == 200, r.text
     inp = r.json()["input"]
-    assert "character" not in inp and inp["aspect_ratio"] == "9:16" and inp["video_model"] == "kling-3.0"
+    assert "character" not in inp and inp["aspect_ratio"] == "9:16" and inp["video_model"] == "kling-4.0"
     est = await client.post("/pipelines/estimate", json=r.json())
     assert est.status_code == 200, est.text
 
@@ -491,7 +493,7 @@ async def test_a_reference_sheet_is_drawn_from_the_characters_pictures_and_attac
         drawn = await s.get(Generation, uuid.UUID(steps_of(done)["sheet"]["generation_id"]))
         assert drawn is not None and drawn.mode == "edit"
         assert [m["asset_id"] for m in drawn.request["media"]] == pictures  # from its own pictures
-        spec = get_registry().models["nano-banana-2"]
+        spec = get_registry().models["nano-banana-3"]
         res = await resolve_mentions(s, get_settings().owner_user_id, spec, "edit", f"@{griffin['slug']} lands", [])
     assert [m["asset_id"] for m in res.media] == [pictures[0], sheet]
 
@@ -500,11 +502,11 @@ async def test_more_pictures_of_a_character_vary_and_join_its_pictures(client, i
     """Each picture is drawn from the character's own pictures with its own angle, expression and light, and kept
     after the ones it had, so a trained identity gets the varied photos it needs."""
     griffin = await make_griffin(client)
-    r = await client.post("/pipelines/estimate", json={"recipe": "character_photos", "input": {
-        "element_id": griffin["id"], "slug": griffin["slug"], "count": 3}})
-    assert r.status_code == 200 and r.json()["generations"] == 3, r.text
-    run = await start(client, "character_photos", element_id=griffin["id"], slug=griffin["slug"], count=3,
-                      vary=["angle", "expression"])
+    inp = {"element_id": griffin["id"], "slug": griffin["slug"], "count": 3, "vary": ["angle", "expression"],
+           "image_model_id": "gpt-image-2.6"}  # charges per picture it draws from
+    quote = await client.post("/pipelines/estimate", json={"recipe": "character_photos", "input": inp})
+    assert quote.status_code == 200 and quote.json()["generations"] == 3, quote.text
+    run = await start(client, "character_photos", **inp)
     await drain(in_memory_queue)
     done = await get(client, run["id"])
     assert done["status"] == "succeeded", done["error"]
@@ -531,6 +533,8 @@ async def test_more_pictures_of_a_character_vary_and_join_its_pictures(client, i
                                                    PipelineStep.key.like("pic[%")).values(status=StepStatus.failed))
     redo = await client.get(f"/pipelines/{run['id']}/retry/estimate")
     assert redo.status_code == 200 and redo.json()["generations"] == 3, redo.text
+    # with both of its pictures ($0.0083 each a take), not one; the prompts' own cents differ
+    assert redo.json()["live_estimate_usd"] == pytest.approx(quote.json()["live_estimate_usd"], abs=0.005)
 
 
 async def make_griffin(client):

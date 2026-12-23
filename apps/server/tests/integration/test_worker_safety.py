@@ -51,13 +51,13 @@ async def test_a_free_take_past_its_routes_limit_still_fails_over(client, monkey
 
     monkeypatch.setattr(MockAdapter, "poll", running)
     monkeypatch.setattr(MockAdapter, "cancel", unconfirmed)
-    gen_id, attempt_id = await submitted(client, model_id="kling-3.0", mode="t2v", prompt="a calm sea")
+    gen_id, attempt_id = await submitted(client, model_id="kling-4.0", mode="t2v", prompt="a calm sea")
     async with session_scope() as s:
         (await s.get(GenerationAttempt, attempt_id)).submitted_at = datetime.now(UTC) - timedelta(days=1)
     await run_poll(attempt_id)
     async with session_scope() as s:
         gen = await s.get(Generation, gen_id)
-    assert gen.status == GenStatus.queued and gen.routing["tried"] == ["kling-3.0@mock"]
+    assert gen.status == GenStatus.queued and gen.routing["tried"] == ["kling-4.0@mock"]
 
 
 async def test_two_ingests_of_one_take_never_share_a_folder(client, in_memory_queue, monkeypatch):
@@ -75,7 +75,7 @@ async def test_two_ingests_of_one_take_never_share_a_folder(client, in_memory_qu
         return await download(self, route, output, dest, workdir)
 
     monkeypatch.setattr(MockAdapter, "download", side_by_side)
-    gen_id, attempt_id = await submitted(client, model_id="nano-banana-2", mode="t2i", prompt="a calm sea")
+    gen_id, attempt_id = await submitted(client, model_id="nano-banana-3", mode="t2i", prompt="a calm sea")
     await run_poll(attempt_id)
     await asyncio.gather(run_ingest(attempt_id), run_ingest(attempt_id))
     assert len(set(folders)) == 2
@@ -117,7 +117,7 @@ async def test_the_ingest_that_loses_the_race_still_derives_the_kept_asset(
         return await download(self, route, output, dest, workdir)
 
     monkeypatch.setattr(MockAdapter, "download", the_other_ingest_won)
-    gen_id, attempt_id = await submitted(client, model_id="nano-banana-2", mode="t2i", prompt="a calm sea")
+    gen_id, attempt_id = await submitted(client, model_id="nano-banana-3", mode="t2i", prompt="a calm sea")
     await run_poll(attempt_id)
     await run_ingest(attempt_id)
     async with session_scope() as s:

@@ -1,0 +1,40 @@
+{
+ "endpoint": "speridlabs/iris360-pro",
+ "variant": null,
+ "input": {
+  "enhance_prompt": {
+   "type": "boolean",
+   "default": true
+  },
+  "image_urls": {
+   "type": "array<string>",
+   "default": [],
+   "maxItems": 10
+  },
+  "prompt": {
+   "type": "string",
+   "default": ""
+  },
+  "seed": {
+   "type": "integer|null",
+   "minimum": 0
+  },
+  "width": {
+   "type": "integer",
+   "enum": [
+    2048,
+    3200,
+    4096,
+    8192
+   ],
+   "default": 4096
+  }
+ },
+ "required": [],
+ "output": [
+  "image",
+  "prompt",
+  "seed"
+ ],
+ "deprecated": false
+}

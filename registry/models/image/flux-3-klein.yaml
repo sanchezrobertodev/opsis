@@ -10,6 +10,7 @@ description: >-
   FLUX 3 Klein identity and its LoRA loads, so the face holds from picture to picture.
 output_type: image
 status: active
+replaces: [wan-2.2-image]
 license_tier: commercial_api
 tags: [keyframes, characters, lora]
 prompt: {max_chars: 3000, dialect: flux, supports_negative: true}
@@ -50,10 +51,10 @@ routes:
       media: {lora: "_lora[]"}
     pricing:
       basis: per_image
-      # $0.035 a megapixel; every size offered here fits in 1024x1024, which counts as one
+      # by picture size: $0.035 at 1024x1024, the largest offered here ($0.0311 at 768x768)
       rates: [{usd: 0.035}]
-      verified: 2026-11-17
-      source: "https://fal.ai/models/blackforestlabs/flux-3/klein/base/text-to-image/lora/llms.txt ($0.035 per megapixel; up to 1024x1024 counts as 1 megapixel)"
+      verified: 2026-12-23
+      source: "https://fal.ai/models/blackforestlabs/flux-3/klein/base/text-to-image/lora/llms.txt ($0.035 a picture at 1K)"
     output: {path: images, kind: image, multiple: true}
 
 examples:

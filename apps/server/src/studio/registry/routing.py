@@ -176,7 +176,7 @@ def candidates(
                 reason = f"pricing error: {exc}"
         if reason is None and not route.enabled:
             reason = "disabled in registry"
-        if reason is None and route.sunset and env.now.date() >= route.sunset:
+        if reason is None and route.sunset and route.retired(env.now.date()):
             reason = f"retired by the provider on {route.sunset.isoformat()}"
         if reason is None and provider is None:
             reason = f"unknown provider {route.provider}"
@@ -218,8 +218,6 @@ def candidates(
     def sort_key(c: Candidate) -> tuple:
         h = env.health.get(c.route.id) or RouteHealth()
         usd = float(c.estimate.usd) if c.estimate else float("inf")
-        if policy == "fastest":
-            return (not c.eligible, h.p50_latency_ms or 10**9, usd)
         return (not c.eligible, usd, h.failure_rate, h.p50_latency_ms or 10**9)
 
     out.sort(key=sort_key)

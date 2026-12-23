@@ -1,28 +1,31 @@
 # yaml-language-server: $schema=../../schema/model.schema.json
-# Field names verified 2026-11-09: Runway's OpenAPI (kling_4) and fal's per-endpoint OpenAPI (kling/v4; fal-ai/kling-video/v4 until fal moved it in 2026-11).
+# Verified 2026-12-23: Runway's OpenAPI (kling_4) and fal's per-endpoint OpenAPI (kling/v4). Not used: HDR, and fal's
+# `elements` and `voice_ids` (pictures and voices saved with Kling).
 id: kling-4.0
 name: Kling 4.0
 family: kling
 vendor: kuaishou
 description: >-
-  3–30 second clips at 720p or 1080p with native sound and dialogue, from text or frames (a start frame, up to 8
-  middle frames and an end frame), and up to 6 shots in one take on fal.
+  3–30 second clips up to 4K with native sound and dialogue, from text, frames (a start frame, up to 8 middle frames
+  and an end frame) or reference pictures and clips, and up to 6 shots in one take. It also edits a clip from words.
 output_type: video
 status: active
 license_tier: commercial_api
-tags: [cinematic, long, first-last-frame, audio]
+tags: [cinematic, long, first-last-frame, references, edit, audio]
+replaces: [kling-3.0, kling-o3-edit]
 prompt: {max_chars: 26000, dialect: kling, dialogue: true}
-aspect_ratios: &aspects ["16:9", "9:16", "1:1", "21:9", "auto"]
+aspect_ratios: &aspects ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9", "auto"]
 duration: {min: 3, max: 30, default: 5}
 
 parameters:
   - {name: duration, label: Duration (s), type: int, min: 3, max: 30, default: 5, ui: slider,
-     help: "A multi-shot take is as long as its shots together."}
+     modes: [t2v, i2v, reference, multi_shot, multi_shot_frame], help: "A multi-shot take is as long as its shots together."}
   - {name: shots, label: Shots, type: shots, min_shots: 2, max_shots: 6, min_shot_s: 1, max_shot_s: 30,
      max_total_s: 30, max_shot_chars: 512, modes: [multi_shot, multi_shot_frame]}
-  - {name: resolution, label: Resolution, type: enum, options: ["720p", "1080p"], default: "720p", ui: segmented}
+  - {name: resolution, label: Resolution, type: enum, options: ["720p", "1080p", "4k"], labels: {"4k": "4K"}, default: "720p", ui: segmented}
   - {name: aspect_ratio, label: Aspect, type: enum, options: *aspects, default: "16:9", ui: aspect,
-     modes: [t2v, multi_shot], help: "Auto lets the model choose the shape (Runway only)."}
+     modes: [t2v, reference, multi_shot], help: "Auto lets the model choose the shape (Runway only)."}
+  - {name: keep_audio, label: Keep the sound, type: bool, default: true, modes: [edit]}
 
 modes:
   - id: t2v
@@ -45,8 +48,26 @@ modes:
     prompt: none
     medias:
       - {role: start_image, kinds: [image], label: First frame, required: true}
+  - id: reference
+    label: References
+    ops: [multi_ref]
+    medias:
+      - {role: image_references, kinds: [image], label: Pictures to keep, max: 10}
+      - {role: video_references, kinds: [video], label: "Clips (3–30 s each)", max: 5, min_duration_s: 3, max_duration_s: 30}
+  - id: edit
+    label: Edit a video
+    ops: [instruction_edit, restyle, relight, object_replace]
+    medias:
+      - {role: input_video, kinds: [video], label: Clip to edit, required: true, min_duration_s: 3, max_duration_s: 30,
+         max_mb: 200, min_side: 700, min_aspect: 0.4, max_aspect: 2.5, min_fps: 23.9}
+      - {role: image_references, kinds: [image], label: Reference images, max: 10}
 
-elements: {strategy: keyframe_first}
+rules:
+  - when: {mode: reference}
+    max_input_seconds: {video_references: 30}
+    message: Kling 4.0 takes up to 30 s of reference clips in all.
+
+elements: {strategy: refs_native, ref_role: image_references, token: "@Image{n}"}
 
 routes:
   - id: kling-4.0@runway
@@ -64,17 +85,17 @@ routes:
         aspect_ratio: {to: null}
       media: {start_image: promptImage, middle_images: _middle, end_image: _last}
     transform: studio.providers.transforms.runway:ratio_and_frames
+    constraints:
+      aspect_ratio: {options: ["16:9", "9:16", "1:1", "21:9", "auto"]}
+      resolution: {options: ["720p", "1080p"]}
     pricing:
       basis: formula
-      # Reserve at list price (15.7 credits/s at 720p, 23.5 at 1080p), rounded up to a whole credit at $0.01.
+      # 15.7 credits/s at 720p, 23.5 at 1080p, rounded up to a whole credit at $0.01.
       formula: "ceil(duration * (235 if resolution == '1080p' else 157) / 10) / 100"
-      verified: 2026-11-09
+      verified: 2026-12-23
       source: https://docs.dev.runwayml.com/guides/pricing/
     charges_on_failure: true  # Runway charges for accepted tasks that fail input moderation.
     output: {path: output, kind: video}
-    notes: >-
-      Estimates use list price. Through November 30, 2026 UTC Kling 4.0 is 20% off (12.56 credits/s at 720p,
-      18.8 at 1080p).
 
   - id: kling-4.0@fal
     provider: fal
@@ -83,20 +104,26 @@ routes:
       i2v: {endpoint: kling/v4/image-to-video}
       multi_shot: {endpoint: kling/v4/text-to-video}
       multi_shot_frame: {endpoint: kling/v4/image-to-video}
+      reference: {endpoint: kling/v4/reference-to-video}
+      edit: {endpoint: kling/v4/video-to-video/edit}
     map:
       negative_prompt: null
       params:
         shots: {to: multi_prompt, transform: shot_list, args: {duration: int}}   # [{prompt, duration: 1..30}]
-      media: {start_image: start_image_url, middle_images: middle_image_urls, end_image: end_image_url}
+      media: {start_image: start_image_url, middle_images: middle_image_urls, end_image: end_image_url,
+              image_references: image_urls, video_references: video_urls, input_video: video_url}
     constraints:
-      aspect_ratio: {options: ["16:9", "9:16", "1:1", "21:9"]}
+      aspect_ratio: {options: ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"]}
     pricing:
-      basis: per_output_second
-      rates:
-        - {when: {resolution: "720p"}, usd: 0.157}
-        - {when: {resolution: "1080p"}, usd: 0.235}
-      verified: 2026-11-09
-      source: https://fal.ai/models/kling/v4/text-to-video
+      basis: formula
+      # a second of output; with a clip given, a lower rate for the output and the clip, which counts as at least as
+      # long as the output (an edit is as long as its clip)
+      formula: >-
+        {'720p': 0.157, '1080p': 0.235, '4k': 0.549}[resolution] * duration if input_video_seconds == 0
+        else {'720p': 0.094, '1080p': 0.141, '4k': 0.329}[resolution]
+        * (2 * input_video_seconds if mode == 'edit' else duration + max(duration, input_video_seconds))
+      verified: 2026-12-23
+      source: https://fal.ai/models/kling/v4/reference-to-video
     output: {path: video.url, kind: video}
     notes: Multi-shot sends multi_prompt (up to 6 shots, 30 s in all, 512 characters a shot). No auto aspect.
 
@@ -113,6 +140,11 @@ examples:
     params: {duration: 5, resolution: "1080p"}
     media: {start_image: "fixture:images/keyframe.png"}
     expect: {cost_usd_range: [1.17, 1.18]}
+  - name: edit
+    mode: edit
+    prompt: Make it a snowy winter night in @Video1, everything dusted white.
+    media: {input_video: "fixture:videos/clip_3s_720p.mp4"}
+    expect: {cost_usd_range: [0, 0.6]}
   - name: multi_shot
     mode: multi_shot
     prompt: ""

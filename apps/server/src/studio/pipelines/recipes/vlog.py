@@ -56,7 +56,7 @@ class VlogInput(BaseModel):
     notes: str = Field("", max_length=1000, description="Guidance for the writer")
     voice_model: str = "eleven-v4"
     voice: dict[str, Any] = Field(default_factory=dict, description="Voice model params, e.g. voice_id")
-    image_model: str = "nano-banana-2"
+    image_model: str = "nano-banana-3"
     video_model: str = "ltx-2.5"
     lipsync_model: str = "kling-avatar-2"
     music: bool = True

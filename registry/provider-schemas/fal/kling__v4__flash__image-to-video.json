@@ -1,0 +1,32 @@
+{
+ "endpoint": "kling/v4/flash/image-to-video",
+ "variant": null,
+ "input": {
+  "duration": {
+   "type": "integer",
+   "default": 5,
+   "minimum": 3,
+   "maximum": 20
+  },
+  "prompt": {
+   "type": "null|string"
+  },
+  "resolution": {
+   "type": "string",
+   "enum": [
+    "720p"
+   ],
+   "default": "720p"
+  },
+  "start_image_url": {
+   "type": "string"
+  }
+ },
+ "required": [
+  "start_image_url"
+ ],
+ "output": [
+  "video"
+ ],
+ "deprecated": false
+}

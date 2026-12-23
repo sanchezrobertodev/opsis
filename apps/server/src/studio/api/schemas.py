@@ -34,6 +34,8 @@ class ModeSummary(ApiModel):
     id: str
     label: str
     ops: list[str]
+    animates: bool = Field(False, description="Animates a start frame with nothing else but a prompt: what stories, "
+                                              "films and sequences need")
 
 
 class ModelSummary(ApiModel):
@@ -47,6 +49,7 @@ class ModelSummary(ApiModel):
     status: str
     license_tier: str
     tags: list[str]
+    replaces: list[str] = Field([], description="Ids of removed models that now run on this one, for saved work")
     modes: list[ModeSummary]
     from_price_usd: float | None = Field(None, description="Cheapest live estimate with default params")
     runnable: bool = Field(description="At least one route can run right now (mock counts)")
@@ -524,7 +527,7 @@ class TemplateRenderIn(ApiModel):
 class EnhanceIn(ApiModel):
     model_id: str
     mode: str
-    prompt: str = Field(min_length=1, max_length=4000)
+    prompt: str = Field(min_length=1, max_length=50_000, description="Up to the model's own limit")
     direction: ShotDirection | None = None
 
 

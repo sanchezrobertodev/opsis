@@ -103,11 +103,11 @@ def test_media_longer_than_a_slot_allows_is_rejected():
     from studio.config import get_settings
     from studio.registry.loader import load_registry
 
-    spec = load_registry(get_settings().resolve_registry_dir()).model("kling-o3-edit")  # clips up to 15 s
-    ok = MediaRef("input_video", "v", "video", duration_ms=15_000)
+    spec = load_registry(get_settings().resolve_registry_dir()).model("kling-4.0")  # clips up to 30 s
+    ok = MediaRef("input_video", "v", "video", width=1280, height=720, duration_ms=30_000)
     normalize(spec, "edit", "x", {}, [ok])
-    long = MediaRef("input_video", "v", "video", duration_ms=16_000)
-    with pytest.raises(RequestError, match=r"Clip to edit can be at most 15 s; this one is 16.0 s"):
+    long = MediaRef("input_video", "v", "video", width=1280, height=720, duration_ms=31_000)
+    with pytest.raises(RequestError, match=r"Clip to edit can be at most 30 s; this one is 31.0 s"):
         normalize(spec, "edit", "x", {}, [long])
 
 
@@ -115,17 +115,19 @@ def test_media_shorter_than_a_slot_allows_is_rejected():
     from studio.config import get_settings
     from studio.registry.loader import load_registry
 
-    spec = load_registry(get_settings().resolve_registry_dir()).model("kling-o3-edit")  # fal refuses under 720p
+    spec = load_registry(get_settings().resolve_registry_dir()).model("kling-4.0")  # fal refuses under 700 px
+    slot = spec.mode("edit").slot("input_video")
+    slot.min_aspect = slot.max_aspect = None  # these refuse a clip whose size isn't known
     normalize(spec, "edit", "x", {}, [MediaRef("input_video", "v", "video", width=1280, height=720)])
     normalize(spec, "edit", "x", {}, [MediaRef("input_video", "v", "video")])  # size unknown: left to the provider
     small = MediaRef("input_video", "v", "video", width=854, height=480)
-    with pytest.raises(RequestError, match=r"Clip to edit must be at least 720 px on each side; this one is 854x480"):
+    with pytest.raises(RequestError, match=r"Clip to edit must be at least 700 px on each side; this one is 854x480"):
         normalize(spec, "edit", "x", {}, [small])
     portrait = MediaRef("input_video", "v", "video", width=480, height=854)  # tall enough, too narrow
     with pytest.raises(RequestError, match=r"this one is 480x854"):
         normalize(spec, "edit", "x", {}, [portrait])
     normalize(spec, "edit", "x", {}, [MediaRef("input_video", "v", "video", width=720, height=1280)])
     slow = MediaRef("input_video", "v", "video", width=1280, height=720, fps=16.0)  # a Wan clip
-    with pytest.raises(RequestError, match=r"Clip to edit must be at least 23 fps; this one is 16 fps"):
+    with pytest.raises(RequestError, match=r"Clip to edit must be at least 23.9 fps; this one is 16 fps"):
         normalize(spec, "edit", "x", {}, [slow])
     normalize(spec, "edit", "x", {}, [MediaRef("input_video", "v", "video", width=1280, height=720, fps=23.976)])

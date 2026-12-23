@@ -1,5 +1,5 @@
 # yaml-language-server: $schema=../../schema/model.schema.json
-# Verified 2026-10-19: ElevenLabs Voice Changer (multipart `audio`) and its API pricing page ($0.12 per minute).
+# Verified 2026-12-23: ElevenLabs Voice Changer (multipart `audio`) and its API pricing page ($0.12 per minute, v2 too).
 # 2026-11-03: the path moved from /v1/speech-to-speech/{voice_id} (deprecated) to /v1/voice-changer/{voice_id}.
 id: eleven-voice-changer
 name: ElevenLabs Voice Changer
@@ -48,7 +48,7 @@ routes:
   - id: eleven-voice-changer@elevenlabs
     provider: elevenlabs
     modes:
-      change: {endpoint: "voice-changer/{voice_id}", fixed: {model_id: eleven_multilingual_sts_v2}}
+      change: {endpoint: "voice-changer/{voice_id}", fixed: {model_id: eleven_voice_changer_v2}}
     map:
       params:
         voice_id: {to: null}
@@ -59,7 +59,7 @@ routes:
       quantity: input_audio_seconds + input_video_seconds  # a clip given for its sound counts too
       rates:
         - {usd: 0.002}  # $0.12 a minute
-      verified: 2026-10-19
+      verified: 2026-12-23
       source: https://elevenlabs.io/pricing/api
     timeout_s: 300
     output: {path: audio, kind: audio}

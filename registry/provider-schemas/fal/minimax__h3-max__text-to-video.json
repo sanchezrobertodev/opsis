@@ -24,6 +24,10 @@
    "type": "boolean",
    "default": true
   },
+  "generate_audio": {
+   "type": "boolean",
+   "default": true
+  },
   "prompt": {
    "type": "string"
   },
@@ -51,8 +55,7 @@
   }
  },
  "required": [
-  "prompt",
-  "prompt_expansion_mode"
+  "prompt"
  ],
  "output": [
   "expanded_prompt",

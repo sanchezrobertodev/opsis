@@ -32,7 +32,7 @@ from studio.storage.local import get_storage
 
 ROOT = Path(__file__).resolve().parents[4]
 LOOK = "ink wash painting, soft grey gradients, rice paper texture"
-IMAGE = {"model_id": "nano-banana-2", "mode": "t2i"}
+IMAGE = {"model_id": "nano-banana-3", "mode": "t2i"}
 
 
 @pytest.fixture
@@ -192,7 +192,7 @@ async def test_a_saved_style_is_named_in_the_prompt_and_its_pictures_attach(clie
     out = await client.post(
         "/generations",
         json={
-            "model_id": "nano-banana-2",
+            "model_id": "nano-banana-3",
             "mode": "edit",
             "prompt": "a heron in the reeds",
             "direction": {"style": handle},
@@ -207,14 +207,14 @@ async def test_a_saved_style_is_named_in_the_prompt_and_its_pictures_attach(clie
 
     # priced and previewed the same way
     e = await estimate(
-        client, model_id="nano-banana-2", mode="edit", prompt="a heron", direction={"style": handle}
+        client, model_id="nano-banana-3", mode="edit", prompt="a heron", direction={"style": handle}
     )
     assert e["compiled_prompt"] == f"a heron. In the style of Night Ink, {LOOK}."
     assert not any("unknown style" in w for w in e["warnings"])
     r = await client.post(
         "/director/compile",
         json={
-            "model_id": "nano-banana-2",
+            "model_id": "nano-banana-3",
             "mode": "edit",
             "prompt": "a heron",
             "direction": {"style": handle},
@@ -223,13 +223,13 @@ async def test_a_saved_style_is_named_in_the_prompt_and_its_pictures_attach(clie
     assert r.status_code == 200 and r.json()["prompt"] == e["compiled_prompt"]
     # a text mode says the look in words
     t2i = await estimate(
-        client, model_id="nano-banana-2", mode="t2i", prompt="a heron", direction={"style": handle}
+        client, model_id="nano-banana-3", mode="t2i", prompt="a heron", direction={"style": handle}
     )
     assert LOOK in t2i["compiled_prompt"]
     # a multi-shot take has no prompt of its own: its last shot names the style
     shots = [{"prompt": "a heron lands", "duration": 3}, {"prompt": "it takes off", "duration": 3}]
     multi = await estimate(
-        client, model_id="kling-3.0", mode="multi_shot", params={"shots": shots}, direction={"style": handle}
+        client, model_id="kling-4.0", mode="multi_shot", params={"shots": shots}, direction={"style": handle}
     )
     assert (
         multi["compiled_prompt"]

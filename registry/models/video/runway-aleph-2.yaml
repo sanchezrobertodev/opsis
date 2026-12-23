@@ -41,7 +41,7 @@ routes:
       basis: per_output_second
       quantity: "max(input_video_seconds, 2)"   # 28 credits/s, 56-credit minimum
       rates: [{usd: 0.28}]
-      verified: 2026-10-06
+      verified: 2026-12-23
       source: https://docs.dev.runwayml.com/guides/pricing
     output: {path: output, kind: video}
 

@@ -23,10 +23,9 @@ reference clip, on the Wan 2.2 experts). The studio reaches it through the
 - **Endpoint** `wan-core`: queue-based, workers 0 to 2, GPU pool `BLACKWELL_96` (RTX PRO 6000, $3.69/h), idle
   timeout 60 s, execution timeout 3600 s, FlashBoot on. The `ADA_80_PRO` pool (H100, $4.79/h) was dropped on
   2026-10-08: every H100 job was slower and dearer, so a take now waits for a PRO 6000 instead.
-- Costs: the volume is $0.07/GB/month ($14.00/month for 200 GB, grown from 130 GB on 2026-10-08 and 180 GB on 2026-10-11) whether or not you
-  use it. Workers
-  bill per second only while running, plus the 60 s idle tail. The first take after a pause also loads about
-  35 GB of weights from the volume.
+- Costs: the volume is listed at $0.09/GB/month (2026-12-23; it was $0.07), so $18.00/month for 200 GB, whether or
+  not you use it. Workers bill per second only while running, plus the 60 s idle tail. The first take after a pause
+  also loads about 35 GB of weights from the volume.
 
 ## Reference deployment (2026-10-06)
 

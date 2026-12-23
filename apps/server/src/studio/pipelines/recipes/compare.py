@@ -31,7 +31,7 @@ class CompareEntry(BaseModel):
 
 
 class CompareInput(BaseModel):
-    prompt: str = Field(min_length=1, max_length=4000)
+    prompt: str = Field(min_length=1, max_length=50_000)  # each model's own limit applies when it's priced
     entries: list[CompareEntry] = Field(min_length=2, max_length=6)
     media: list[dict[str, str]] = Field(default_factory=list, description="[{role, asset_id}], shared by every model")
     direction: dict[str, Any] | None = None
@@ -124,7 +124,7 @@ class CompareRecipe(Recipe):
             # a saved style's pictures attach where the mode takes references, priced like pictures of yours
             roles += mention_refs(reg.models[e.model_id], mode, style=(take_direction(inp, e) or {}).get("style"),
                                   have=roles)
-            out.append(PlannedJob(e.model_id, mode, e.params, tuple(roles)))
+            out.append(PlannedJob(e.model_id, mode, e.params, tuple(roles), prompt_chars=len(inp.prompt)))
         return out
 
     def plan(self, inp: CompareInput, settled: Settled, reg: Registry) -> list[StepSpec]:

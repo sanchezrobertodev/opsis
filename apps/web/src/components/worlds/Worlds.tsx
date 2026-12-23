@@ -14,7 +14,7 @@ import { useCreateElement } from "@/lib/elements";
 import { uploadFile, useAssets, useGeneration, useRemove } from "@/lib/queries";
 import { canvasPicture, saveThumbnail } from "@/lib/thumbs";
 import { useFilmWorld, useWorldParts } from "@/lib/worlds";
-import { QuickGenerate } from "@/components/create/QuickGenerate";
+import { QuickGenerate, useModelsFor } from "@/components/create/QuickGenerate";
 import { Button, Dialog, Field } from "@/components/ui/controls";
 import { ConfirmDelete, reportRemoval, SelectButton, SelectionBar, SelectMark, useSelection } from "@/components/ui/Selection";
 import type { ViewerHandle } from "./Viewers";
@@ -31,7 +31,8 @@ const asSlot = (a: Asset): SlotAsset => ({ id: a.id, kind: a.kind, thumb: a.thum
 /** World Creation: explorable splat worlds and their 360 panoramas, views grabbed from them, and locations to reuse. */
 export function Worlds() {
   const qc = useQueryClient();
-  const [seed, setSeed] = useState<{ key: number; media: Record<string, SlotAsset[]> }>({ key: 0, media: {} });
+  const [seed, setSeed] = useState<{ key: number; startOn?: string; media: Record<string, SlotAsset[]> }>({ key: 0, media: {} });
+  const worldModel = useModelsFor("world").find((m) => m.output_type === "3d")?.id; // the others make panoramas
   const [pending, setPending] = useState<string[]>([]);
   const [open, setOpen] = useState<Open | null>(null);
   const worlds = useAssets({ kind: "splat" });
@@ -63,7 +64,7 @@ export function Worlds() {
   }, [qc]);
 
   function worldFrom(pano: Asset) {
-    setSeed((s) => ({ key: s.key + 1, media: { input_image: [asSlot(pano)] } }));
+    setSeed((s) => ({ key: s.key + 1, startOn: worldModel, media: { input_image: [asSlot(pano)] } }));
   }
 
   return (
@@ -71,10 +72,10 @@ export function Worlds() {
       <aside className="flex min-h-0 flex-col gap-6 overflow-y-auto border-b border-line-soft p-5 scrollbar-quiet lg:border-b-0 lg:border-r">
         <section className="flex flex-col gap-4" aria-label="Make">
           <p className="text-2xs leading-relaxed text-faint">
-            An explorable 3D world from a description, a picture or panorama, several pictures, or a short video of a
-            place. Marble takes about five minutes; Draft about one.
+            A place from a description or pictures of it: a 360 panorama to look around in
+            {worldModel && ", or an explorable 3D world"}.
           </p>
-          <QuickGenerate key={seed.key} op="world" media={seed.media} submitLabel="Make the world"
+          <QuickGenerate key={seed.key} op="world" startOn={seed.startOn} media={seed.media} submitLabel="Make the place"
                          promptPlaceholder="A quiet stone courtyard at dusk, lanterns on the walls, an old fig tree"
                          onStarted={(g) => setPending((p) => [g.id, ...p])} />
           {pending.map((id) => <Pending key={id} id={id} onSettled={settled} />)}
@@ -87,7 +88,7 @@ export function Worlds() {
           <div><SelectButton onClick={selection.start} /></div>
         ))}
         <Shelf title="Worlds" icon={Globe2} items={worlds.data?.items ?? []} loading={worlds.isLoading} open={open}
-               kind="world" onOpen={setOpen} empty="Your worlds appear here." selection={selection} />
+               kind="world" onOpen={setOpen} empty="Worlds you make, or upload to the Library as .spz or .ply, appear here." selection={selection} />
         <Shelf title="Panoramas" icon={Orbit} items={panos.data?.items ?? []} loading={panos.isLoading} open={open}
                kind="pano" onOpen={setOpen} empty="Your 360 panoramas appear here." selection={selection} />
         <ConfirmDelete open={confirming} count={picked.length} noun={["world or panorama", "worlds and panoramas"]}
@@ -98,14 +99,14 @@ export function Worlds() {
       </aside>
 
       <main className="flex min-h-0 flex-col">
-        {open ? <Stage key={open.asset.id} open={open} onWorldFrom={worldFrom} /> : (
+        {open ? <Stage key={open.asset.id} open={open} onWorldFrom={worldModel ? worldFrom : undefined} /> : (
           <div className="grid flex-1 place-items-center p-8">
             <div className="flex max-w-md flex-col items-start gap-3 text-sm text-muted">
               <Globe2 className="size-6 text-tungsten" aria-hidden />
               <p className="text-chalk">Make a place once, shoot it from anywhere.</p>
               <p>
-                Open a world to walk around it and grab views as start frames, save it as a location for @mentions, or
-                set a 3D blocking scene in it to move a camera through it.
+                Open one to look around and grab views as start frames, save it as a location for @mentions, or set a 3D
+                blocking scene in a world to move a camera through it.
               </p>
             </div>
           </div>
@@ -164,7 +165,7 @@ function Shelf({ title, icon: Icon, items, loading, open, kind, onOpen, empty, s
 }
 
 /** The open world or panorama, with what you can do from where you're looking. */
-function Stage({ open, onWorldFrom }: { open: Open; onWorldFrom: (pano: Asset) => void }) {
+function Stage({ open, onWorldFrom }: { open: Open; onWorldFrom?: (pano: Asset) => void }) {
   const router = useRouter();
   const qc = useQueryClient();
   const handle = useRef<ViewerHandle | null>(null);
@@ -233,7 +234,7 @@ function Stage({ open, onWorldFrom }: { open: Open; onWorldFrom: (pano: Asset) =
           <Button size="sm" tone="primary" onClick={() => void shoot()} disabled={film.isPending}>
             <Clapperboard className="size-4" aria-hidden /> Film it in 3D blocking
           </Button>
-        ) : (
+        ) : onWorldFrom && (
           <Button size="sm" tone="primary" onClick={() => onWorldFrom(open.asset)}>
             <Globe2 className="size-4" aria-hidden /> Make a world from it
           </Button>

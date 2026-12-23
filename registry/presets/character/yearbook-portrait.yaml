@@ -2,7 +2,7 @@ id: yearbook-portrait
 name: Yearbook portrait
 summary: Turn a selfie into a school yearbook photo from the decade you pick.
 category: character
-model_id: nano-banana-2
+model_id: nano-banana-3
 mode: edit
 inputs:
   - {role: image_references, label: Your photo}

@@ -1,0 +1,41 @@
+{
+ "endpoint": "kling/v4/flash/text-to-video",
+ "variant": null,
+ "input": {
+  "aspect_ratio": {
+   "type": "string",
+   "enum": [
+    "16:9",
+    "9:16",
+    "1:1",
+    "4:3",
+    "3:4",
+    "21:9"
+   ],
+   "default": "16:9"
+  },
+  "duration": {
+   "type": "integer",
+   "default": 5,
+   "minimum": 3,
+   "maximum": 20
+  },
+  "prompt": {
+   "type": "string"
+  },
+  "resolution": {
+   "type": "string",
+   "enum": [
+    "720p"
+   ],
+   "default": "720p"
+  }
+ },
+ "required": [
+  "prompt"
+ ],
+ "output": [
+  "video"
+ ],
+ "deprecated": false
+}

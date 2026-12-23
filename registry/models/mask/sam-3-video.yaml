@@ -40,7 +40,7 @@ routes:
     transform: studio.providers.transforms.segment:sam_points
     pricing:
       basis: formula
-      formula: "0.005"  # one unit per request: a 5 s clip was billed $0.005 (fal billing events, 2026-10-08)
+      formula: "0.005"  # the page says per 16 frames, but a 5 s clip was billed $0.005 (2026-10-08)
       verified: 2026-10-08
       source: https://fal.ai/models/fal-ai/sam-3/video-rle
     eta: "20 + input_video_seconds * 2"

@@ -22,6 +22,7 @@ import { useDebounced } from "@/lib/hooks";
 import { useModel, useRegistry, useRemove } from "@/lib/queries";
 import { useEstimateRun } from "@/lib/runs";
 import type { RunCreate } from "@/lib/runs";
+import { modelFor } from "@/lib/studioKinds";
 import { type Direction, DirectorPanel, mentionSlugs } from "@/components/create/DirectorPanel";
 import { modelOptions } from "@/components/create/ModelPicker";
 import { AspectPicker, Button, Field, Segmented, Select, Slider } from "@/components/ui/controls";
@@ -39,7 +40,7 @@ function clean(d: Direction | undefined): Record<string, unknown> {
     v !== null && v !== undefined && v !== "" && !(Array.isArray(v) && v.length === 0)));
 }
 
-/** The project's look with the shot's own choices on top (mirrors cinema/document.py:merged_direction). */
+/** The project's look with the shot's own choices on top. */
 export function mergedDirection(settings: CinemaSettings, shot: Shot): Record<string, unknown> {
   return { camera_moves: [], ...clean(settings.direction), ...clean(shot.direction) };
 }
@@ -264,10 +265,10 @@ export function Storyboard({ projectId, doc, update, takes, launch, busy }: {
             <section key={scene.id} aria-label={scene.heading || "Untitled scene"} className="flex flex-col gap-3">
               <div className="flex flex-wrap items-baseline gap-3">
                 <input value={scene.heading} onChange={(e) => patchScene(scene.id, { heading: e.target.value })}
-                       placeholder="INT. / EXT. PLACE - TIME" aria-label="Scene heading"
+                       placeholder="INT. / EXT. PLACE - TIME" aria-label="Scene heading" maxLength={200}
                        className="type-title min-w-56 flex-1 bg-transparent text-base outline-none placeholder:text-faint" />
                 <input value={scene.summary} onChange={(e) => patchScene(scene.id, { summary: e.target.value })}
-                       placeholder="What this scene is for" aria-label="Scene summary"
+                       placeholder="What this scene is for" aria-label="Scene summary" maxLength={1000}
                        className="min-w-56 flex-[2] bg-transparent text-xs text-muted outline-none placeholder:text-faint" />
                 {multiShot && sceneShots(scene).length >= 2 && (
                   <FilmScene body={sceneRun(scene)} model={filmModel?.name}
@@ -592,7 +593,7 @@ function ShotInspector({ projectId, launch, doc, number, scene, shot, takes, pat
                     }} />
       )}
       <Field label="What happens" htmlFor="shot-action" hint="Present tense, what the camera sees. @mention saved characters.">
-        <textarea id="shot-action" value={shot.action} onChange={(e) => patch({ action: e.target.value })} rows={4}
+        <textarea id="shot-action" value={shot.action} maxLength={2000} onChange={(e) => patch({ action: e.target.value })} rows={4}
                   className="resize-y rounded-[var(--radius-control)] border border-line-soft bg-bay px-3 py-2 text-sm leading-relaxed outline-none focus:border-tungsten/60" />
       </Field>
       <div className="grid grid-cols-2 gap-3">
@@ -636,7 +637,7 @@ function ShotInspector({ projectId, launch, doc, number, scene, shot, takes, pat
         {!endFrames ? (
           <p className="text-2xs text-faint">
             The film&rsquo;s model can&rsquo;t end on a picked frame{shot.end_asset_id ? ", so the picked one is left out" : ""}.
-            Cinema Studio, Kling 3.0, Seedance 2.5 and Veo 3.1 can.
+            Cinema Studio can, on any engine.
           </p>
         ) : (
           <TakeGrid takes={closing} picked={shot.end_asset_id ?? null} columns={columns} alt="Closing frame option"
@@ -825,7 +826,7 @@ function FilmSettings({ doc, update }: { doc: CinemaDoc; update: Update }) {
   const s = doc.settings;
   const set = (p: Partial<CinemaSettings>) => update((d) => ({ ...d, settings: { ...d.settings, ...p } }));
   const { data: model } = useModel(s.model_id);
-  const video = (registry?.models ?? []).filter((m) => m.output_type === "video" && m.modes.some((x) => x.ops.includes("i2v")))
+  const video = (registry?.models ?? []).filter((m) => m.output_type === "video" && m.modes.some((x) => x.animates))
     .sort((a, b) => Number(b.kind === "virtual") - Number(a.kind === "virtual"));
   const image = (registry?.models ?? []).filter((m) => m.output_type === "image" && m.modes.some((x) => x.ops.includes("t2i")));
   const lipsyncers = (registry?.models ?? []).filter((m) => m.modes.some((x) => x.ops.includes("lipsync")));
@@ -836,13 +837,15 @@ function FilmSettings({ doc, update }: { doc: CinemaDoc; update: Update }) {
   const withVoices = (registry?.models ?? []).filter((m) => m.voices).map((m) => m.name);
   const voices = s.dialogue_voices ?? "characters";
   const virtual = model?.id === s.model_id ? model.virtual : null;
+  const current = (id: string) => modelFor(registry?.models ?? [], id)?.id ?? id;  // a removed model's successor
   const engineParam = virtual?.engine_param ?? "engine";
   const engine = String(s.model_params?.[engineParam] ?? virtual?.engines[0]?.id ?? "");
+  const resolution = model?.parameters.find((p) => p.name === "resolution");
   return (
     <div className="flex flex-col gap-5">
       <h2 className="type-title text-base">Film settings</h2>
       <Field label="Filmed on" htmlFor="film-model">
-        <Select id="film-model" value={s.model_id} onChange={(v) => set({ model_id: v, model_params: {} })}
+        <Select id="film-model" value={current(s.model_id)} onChange={(v) => set({ model_id: v, model_params: {} })}
                 options={video.map((m) => ({ value: m.id, label: m.name }))} />
       </Field>
       {virtual && (
@@ -864,26 +867,29 @@ function FilmSettings({ doc, update }: { doc: CinemaDoc; update: Update }) {
              hint={speakers.find((m) => m.id === (s.voice_model ?? "eleven-v4"))?.runs_on === "local"
                ? "Speaks each line the take doesn't say, in its speaker's voice sample (set on their page), else its default voice."
                : "Speaks each line in its speaker's voice when the take doesn't say it."}>
-        <Select id="voice-model" value={s.voice_model ?? "eleven-v4"} onChange={(v) => set({ voice_model: v })}
+        <Select id="voice-model" value={current(s.voice_model ?? "eleven-v4")} onChange={(v) => set({ voice_model: v })}
                 options={modelOptions(speakers)} />
       </Field>
       <Field label="Lip-synced with" htmlFor="lipsync-model"
              hint={registry && remakes(s.lipsync_model_id ?? "sync-lipsync-3")
                ? "Redraws each take from its first frame, speaking its voiced lines: the take's own motion is lost."
                : "Moves the mouths in each take to its voiced lines."}>
-        <Select id="lipsync-model" value={s.lipsync_model_id ?? "sync-lipsync-3"} onChange={(v) => set({ lipsync_model_id: v })}
+        <Select id="lipsync-model" value={current(s.lipsync_model_id ?? "sync-lipsync-3")} onChange={(v) => set({ lipsync_model_id: v })}
                 options={modelOptions(lipsyncers).map((o) => (remakes(o.value) ? { ...o, label: `${o.label} · redraws the take` } : o))} />
       </Field>
       <Field label="Opening frames on" htmlFor="frame-model">
-        <Select id="frame-model" value={s.image_model_id} onChange={(v) => set({ image_model_id: v })}
+        <Select id="frame-model" value={current(s.image_model_id)} onChange={(v) => set({ image_model_id: v })}
                 options={image.map((m) => ({ value: m.id, label: m.name }))} />
       </Field>
       <Field label="Aspect">
         <AspectPicker value={s.aspect_ratio} options={["16:9", "9:16", "1:1", "21:9"]} onChange={(v) => set({ aspect_ratio: v })} />
       </Field>
-      <Field label="Resolution">
-        <Segmented label="Resolution" value={s.resolution} options={["480p", "720p", "1080p"] as const} onChange={(v) => set({ resolution: v })} />
-      </Field>
+      {resolution?.type === "enum" && (
+        <Field label="Resolution">
+          <Segmented label="Resolution" value={s.resolution} options={resolution.options.map(String)}
+                     render={(v) => resolution.labels?.[v] ?? v} onChange={(v) => set({ resolution: v })} />
+        </Field>
+      )}
       <Field label="Takes per shot">
         <Slider value={s.takes_per_shot} min={1} max={4} step={1} onChange={(v) => set({ takes_per_shot: v })} />
       </Field>

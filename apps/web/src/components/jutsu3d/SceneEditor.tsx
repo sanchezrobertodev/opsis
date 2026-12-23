@@ -38,6 +38,8 @@ export function SceneEditor({ id }: { id: string }) {
   const [look, setLook] = useState<"free" | "camera">("free");
   const [time, setTime] = useState(0);
   const [playing, setPlaying] = useState(false);
+  // what the server wouldn't take: sent again once it changes
+  const [refused, setRefused] = useState<{ doc: SceneDoc; title: string | null } | null>(null);
   const [history, setHistory] = useState(false);
   const [adding, setAdding] = useState<"model" | "world" | null>(null);
   const loadedFor = useRef<string | null>(null);
@@ -57,8 +59,9 @@ export function SceneEditor({ id }: { id: string }) {
   const wantedTitle = title?.trim() || null;
   const dirty = Boolean(doc && saved.current && doc !== saved.current)
     || (wantedTitle !== null && wantedTitle !== project?.title);
+  const held = refused !== null && refused.doc === doc && refused.title === wantedTitle;
   // the timer follows the scene, not every render: playback draws a frame at a time
-  useAutosave(Boolean(dirty && project && doc), save.isPending, doc, () => {
+  useAutosave(Boolean(dirty && project && doc), save.isPending || held, doc, () => {
     if (!project || !doc) return;
     const sent = doc;
     save.mutate({ version: project.version, document: sent, title: wantedTitle ?? project.title }, {
@@ -69,7 +72,8 @@ export function SceneEditor({ id }: { id: string }) {
           loadedFor.current = null;
           void refetch();
         } else {
-          toast.error(err instanceof Error ? err.message : "Couldn't save the scene");
+          if (err instanceof ApiError && err.status === 422) setRefused({ doc: sent, title: wantedTitle });
+          toast.error(err instanceof Error ? `Couldn't save the scene: ${err.message}` : "Couldn't save the scene");
         }
       },
     });
@@ -136,12 +140,12 @@ export function SceneEditor({ id }: { id: string }) {
     if (d && o) useScene.getState().change((cur) => keyObject(cur, evaluate(o, trackOf(cur, objId), time), time));
   }
 
-  const status = save.isPending ? "Saving…" : dirty ? "Unsaved changes" : `Saved, version ${project.version}`;
+  const status = save.isPending ? "Saving…" : !dirty ? `Saved, version ${project.version}` : held ? "Not saved" : "Unsaved changes";
   const current = doc.objects.find((o) => o.id === selected) ?? null;
   return (
     <div className="flex h-full flex-col">
       <div className="flex flex-wrap items-center gap-3 border-b border-line-soft px-5 py-2.5">
-        <input value={title ?? project.title} onChange={(e) => setTitle(e.target.value)} aria-label="Scene title"
+        <input value={title ?? project.title} onChange={(e) => setTitle(e.target.value)} aria-label="Scene title" maxLength={200}
                className="type-title min-w-64 flex-1 bg-transparent text-lg outline-none" />
         <span className={cn("tabular text-2xs", dirty ? "text-tungsten" : "text-faint")} aria-live="polite">{status}</span>
         <Button size="sm" tone="ghost" aria-label="Undo" onClick={undo} disabled={!canUndo}><Undo2 className="size-4" aria-hidden /></Button>

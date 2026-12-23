@@ -25,7 +25,7 @@ class DubInput(BaseModel):
     audio_asset_id: uuid.UUID | None = Field(None, description="Or a recording")
     target_language: str = Field(min_length=2, max_length=12, description="The language to dub into (a BCP-47 tag)")
     source_language: str = Field("auto", max_length=12, description="The language spoken, or auto to detect it")
-    quality: str = Field("dubbing_v2", description="The dubbing model's version")
+    quality: str = Field("dubbing_v2.5", description="The dubbing model's version")
     lip_sync: bool = Field(False, description="Re-time the mouths in the clip to the dub (a clip only)")
     dub_model: str = "eleven-dubbing"
     lipsync_model: str = "sync-lipsync-3"

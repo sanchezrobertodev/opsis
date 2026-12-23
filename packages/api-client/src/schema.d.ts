@@ -187,7 +187,8 @@ export interface paths {
         /**
          * Patch Image
          * @description Change one of an element's pictures: the look it shows (null: a main picture again), its view, or make it the
-         *     first of its pictures (the main ones, or its look's), the one a mention attaches first.
+         *     first of its pictures (the main ones, or its look's), the one a mention attaches first; the first main picture is
+         *     also the cover.
          */
         patch: operations["patch_image_elements__element_id__images__asset_id__patch"];
         trace?: never;
@@ -1661,12 +1662,18 @@ export interface components {
         };
         /** Body_import_element_elements_import_post */
         Body_import_element_elements_import_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
         };
         /** Body_set_thumbnail_assets__asset_id__thumbnail_post */
         Body_set_thumbnail_assets__asset_id__thumbnail_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
         };
         /** Body_upload_frames_projects__project_id__renders__render_id__frames_post */
@@ -1676,7 +1683,10 @@ export interface components {
         };
         /** Body_upload_uploads_post */
         Body_upload_uploads_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
         };
         /** BoolParam */
@@ -2799,7 +2809,10 @@ export interface components {
             model_id: string;
             /** Mode */
             mode: string;
-            /** Prompt */
+            /**
+             * Prompt
+             * @description Up to the model's own limit
+             */
             prompt: string;
             direction?: components["schemas"]["ShotDirection"] | null;
         };
@@ -3383,7 +3396,7 @@ export interface components {
              * Role
              * @enum {string}
              */
-            role: "start_image" | "end_image" | "middle_images" | "image_references" | "video_references" | "audio_references" | "mask" | "input_video" | "input_audio" | "control_video" | "style_image" | "replacement_image" | "character_image" | "driving_video" | "input_image" | "training_data" | "lora" | "lora_high" | "input_model";
+            role: "start_image" | "end_image" | "middle_images" | "image_references" | "video_references" | "audio_references" | "mask" | "input_video" | "input_audio" | "control_video" | "style_image" | "replacement_image" | "character_image" | "driving_video" | "input_image" | "training_data" | "lora" | "input_model";
             /** Kinds */
             kinds: ("image" | "video" | "audio" | "mask" | "mask_video" | "model3d" | "splat" | "lora" | "archive" | "subtitle")[];
             /** Label */
@@ -3456,6 +3469,12 @@ export interface components {
             label: string;
             /** Ops */
             ops: string[];
+            /**
+             * Animates
+             * @description Animates a start frame with nothing else but a prompt: what stories, films and sequences need
+             * @default false
+             */
+            animates: boolean;
         };
         /** ModelDetail */
         ModelDetail: {
@@ -3546,6 +3565,12 @@ export interface components {
             license_tier: string;
             /** Tags */
             tags: string[];
+            /**
+             * Replaces
+             * @description Ids of removed models that now run on this one, for saved work
+             * @default []
+             */
+            replaces: string[];
             /** Modes */
             modes: components["schemas"]["ModeSummary"][];
             /**
@@ -4210,7 +4235,7 @@ export interface components {
         /**
          * Rule
          * @description Cross-param constraint, e.g. Veo: 1080p/4k require an 8 s duration. `max_input_seconds` limits how long an
-         *     input may be while the rule applies (OmniHuman: 30 s of audio at 1080p), `max_inputs` how many files a slot takes
+         *     input may be while the rule applies (Kling 4.0: 30 s of reference clips), `max_inputs` how many files a slot takes
          *     (Marble: 4 pictures, 8 in reconstruction mode).
          */
         Rule: {

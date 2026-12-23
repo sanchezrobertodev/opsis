@@ -1,4 +1,4 @@
-"""A paid route end to end (Seedance 2.5 on Replicate) with Replicate's HTTP mocked.
+"""A paid route end to end (Seedance 2.6 Flash on Replicate) with Replicate's HTTP mocked.
 
 Real API, real worker task code, real Postgres; only api.replicate.com is faked. Pins what matters for
 money: the estimate, the reservation -> release + charge ledger trail, the confirmation threshold, and
@@ -33,8 +33,8 @@ DELIVERY = "https://replicate.delivery/test/output.mp4"
 @pytest.fixture
 async def mp4_bytes(tmp_path):
     dest = tmp_path / "clip.mp4"
-    await make_video(dest, tmp_path / "w", model_id="seedance-2.5", mode="i2v", prompt="t", duration=1,
-                     resolution="480p", aspect="16:9")
+    await make_video(dest, tmp_path / "w", model_id="seedance-2.6-flash", mode="i2v", prompt="t", duration=1,
+                     resolution="720p", aspect="16:9")
     return dest.read_bytes()
 
 
@@ -82,7 +82,7 @@ async def run(gen_id: uuid.UUID) -> None:
 def mock_replicate(http: respx.MockRouter, mp4: bytes) -> dict[str, respx.Route]:
     return {
         "files": http.post(f"{R}/files").respond(201, json={"id": "f1", "urls": {"get": f"{R}/files/f1"}}),
-        "predict": http.post(f"{R}/models/bytedance/seedance-2.5/predictions").mock(
+        "predict": http.post(f"{R}/models/bytedance/seedance-2.6-flash/predictions").mock(
             side_effect=lambda req: httpx.Response(201, json={"id": f"p-{uuid.uuid4().hex[:6]}", "status": "starting"})),
         "status": http.get(url__regex=rf"{R}/predictions/p-\w+").respond(
             200, json={"status": "succeeded", "output": DELIVERY, "metrics": {"predict_time": 38.0}}),
@@ -93,25 +93,25 @@ def mock_replicate(http: respx.MockRouter, mp4: bytes) -> dict[str, respx.Route]
 async def test_seedance_on_replicate_charges_the_estimate_and_caches_the_upload(client, http, mp4_bytes):
     routes = mock_replicate(http, mp4_bytes)
     image_id = await upload_image(client)
-    body = {"model_id": "seedance-2.5", "mode": "i2v", "prompt": "the ship sails out of the harbor",
-            "params": {"duration": 4, "resolution": "480p"}, "media": [{"role": "start_image", "asset_id": image_id}],
+    body = {"model_id": "seedance-2.6-flash", "mode": "i2v", "prompt": "the ship sails out of the harbor",
+            "params": {"duration": 4, "resolution": "720p"}, "media": [{"role": "start_image", "asset_id": image_id}],
             "route_policy": "cheapest_healthy"}
 
     est = (await client.post("/registry/estimate", json=body)).json()
-    assert est["chosen_route_id"] == "seedance-2.5@replicate"
-    assert est["estimate_usd"] == pytest.approx(4 * 0.1028)
+    assert est["chosen_route_id"] == "seedance-2.6-flash@replicate"
+    assert est["estimate_usd"] == pytest.approx(4 * 0.1015)
 
     budget_before = (await client.get("/budget")).json()
     gen = (await client.post("/generations", json=body)).json()
     await run(uuid.UUID(gen["id"]))
     done = (await client.get(f"/generations/{gen['id']}")).json()
     assert done["status"] == "succeeded", done["error_message"]
-    assert done["actual_cost_usd"] == pytest.approx(0.4112)
+    assert done["actual_cost_usd"] == pytest.approx(0.4060)
     assert done["assets"][0]["kind"] == "video"
 
     sent = json.loads(routes["predict"].calls.last.request.content)["input"]
     assert sent["image"] == f"{R}/files/f1"  # uploaded once, referenced by Files API URL
-    assert sent["duration"] == 4 and sent["resolution"] == "480p" and sent["prompt"].startswith("the ship")
+    assert sent["duration"] == 4 and sent["resolution"] == "720p" and sent["prompt"].startswith("the ship")
 
     async with session_scope() as s:
         attempt = (await s.execute(select(GenerationAttempt).where(
@@ -120,17 +120,17 @@ async def test_seedance_on_replicate_charges_the_estimate_and_caches_the_upload(
             select(SpendLedger).where(SpendLedger.generation_attempt_id == attempt.id))).scalars()}
         cached = (await s.execute(select(AssetProviderUpload).where(
             AssetProviderUpload.asset_id == uuid.UUID(image_id)))).scalar_one()
-    assert ledger == {"reservation": Decimal("0.411200"), "release": Decimal("-0.411200"), "charge": Decimal("0.411200")}
+    assert ledger == {"reservation": Decimal("0.406000"), "release": Decimal("-0.406000"), "charge": Decimal("0.406000")}
     assert cached.provider == "replicate" and cached.remote_ref == f"{R}/files/f1"
     budget_after = (await client.get("/budget")).json()
-    assert budget_after["today_usd"] - budget_before["today_usd"] == pytest.approx(0.4112)
+    assert budget_after["today_usd"] - budget_before["today_usd"] == pytest.approx(0.4060)
     assert budget_after["reserved_usd"] == budget_before["reserved_usd"]
 
     history = (await client.get("/budget/history")).json()
     entry = next(e for e in history["entries"] if e["generation_id"] == gen["id"])
-    assert entry == {**entry, "kind": "generation", "amount_usd": pytest.approx(0.4112),
-                     "label": "the ship sails out of the harbor", "model_id": "seedance-2.5"}
-    assert any(p["provider"] == "replicate" and p["name"] == "Replicate" and p["usd"] >= 0.4112 for p in history["by_provider"])
+    assert entry == {**entry, "kind": "generation", "amount_usd": pytest.approx(0.4060),
+                     "label": "the ship sails out of the harbor", "model_id": "seedance-2.6-flash"}
+    assert any(p["provider"] == "replicate" and p["name"] == "Replicate" and p["usd"] >= 0.4060 for p in history["by_provider"])
 
     # Second take with the same start frame reuses the upload.
     gen2 = (await client.post("/generations", json=body)).json()
@@ -140,20 +140,20 @@ async def test_seedance_on_replicate_charges_the_estimate_and_caches_the_upload(
 
 async def test_expensive_runs_need_confirmation(client, http, mp4_bytes):
     mock_replicate(http, mp4_bytes)
-    body = {"model_id": "seedance-2.5", "mode": "t2v", "prompt": "a long take",
+    body = {"model_id": "seedance-2.6-flash", "mode": "t2v", "prompt": "a long take",
             "params": {"duration": 30, "resolution": "720p"}, "route_policy": "cheapest_healthy"}
     r = await client.post("/generations", json=body)
     assert r.status_code == 409
     problem = r.json()
     assert problem["code"] == "confirmation_required"
-    assert problem["estimate_usd"] == pytest.approx(30 * 0.2312)
+    assert problem["estimate_usd"] == pytest.approx(30 * 0.1015)
     r = await client.post("/generations", json={**body, "confirm_cost_usd": problem["estimate_usd"]})
     assert r.status_code == 201
 
 
 async def test_rejected_key_fails_over_and_explains(client, http):
-    http.post(f"{R}/models/bytedance/seedance-2.5/predictions").respond(401, json={"detail": "Invalid token."})
-    body = {"model_id": "seedance-2.5", "mode": "t2v", "prompt": "x", "params": {"duration": 4, "resolution": "480p"},
+    http.post(f"{R}/models/bytedance/seedance-2.6-flash/predictions").respond(401, json={"detail": "Invalid token."})
+    body = {"model_id": "seedance-2.6-flash", "mode": "t2v", "prompt": "x", "params": {"duration": 4, "resolution": "720p"},
             "route_policy": "cheapest_healthy"}
     gen = (await client.post("/generations", json=body)).json()
     gid = uuid.UUID(gen["id"])
@@ -170,15 +170,15 @@ async def test_a_pinned_provider_runs_there_and_never_falls_back(client, http, m
     """The Create form's Provider choice: fal is dearer than Replicate, but a take pinned to it is priced and sent
     there, and when fal refuses it, it fails instead of moving to Replicate."""
     monkeypatch.setattr(get_settings(), "fal_key", "test-key")
-    fal = http.post("https://queue.fal.run/bytedance/seedance-2.5/text-to-video").respond(401, json={"detail": "bad key"})
-    replicate = http.post(f"{R}/models/bytedance/seedance-2.5/predictions").respond(201, json={"id": "p-1"})
-    body = {"model_id": "seedance-2.5", "mode": "t2v", "prompt": "x", "params": {"duration": 4, "resolution": "480p"}}
+    fal = http.post("https://queue.fal.run/bytedance/seedance-2.6/flash/text-to-video").respond(401, json={"detail": "bad key"})
+    replicate = http.post(f"{R}/models/bytedance/seedance-2.6-flash/predictions").respond(201, json={"id": "p-1"})
+    body = {"model_id": "seedance-2.6-flash", "mode": "t2v", "prompt": "x", "params": {"duration": 4, "resolution": "720p"}}
     auto = (await client.post("/registry/estimate", json=body)).json()
-    assert auto["chosen_route_id"] == "seedance-2.5@replicate"
+    assert auto["chosen_route_id"] == "seedance-2.6-flash@replicate"
 
-    body["route_policy"] = "pinned:seedance-2.5@fal"
+    body["route_policy"] = "pinned:seedance-2.6-flash@fal"
     pinned = (await client.post("/registry/estimate", json=body)).json()
-    assert pinned["chosen_route_id"] == "seedance-2.5@fal" and pinned["estimate_usd"] > auto["estimate_usd"]
+    assert pinned["chosen_route_id"] == "seedance-2.6-flash@fal" and pinned["estimate_usd"] > auto["estimate_usd"]
 
     gen = (await client.post("/generations", json=body)).json()
     gid = uuid.UUID(gen["id"])
@@ -250,7 +250,7 @@ async def test_a_runs_cap_stops_a_take_however_cheap(client, in_memory_queue):
     from studio.db.models import PipelineRun
 
     r = await client.post("/pipelines", json={"recipe": "sequence", "input": {
-        "model_id": "seedance-2.5", "shots": [{"prompt": "a lighthouse at dusk", "duration": 4}]}})
+        "model_id": "seedance-2.6-flash", "shots": [{"prompt": "a lighthouse at dusk", "duration": 4}]}})
     assert r.status_code == 201, r.text
     run_id = r.json()["id"]
     async with session_scope() as s:  # the cap shrinks to less than the take costs (as if earlier takes spent it)
@@ -266,7 +266,7 @@ async def test_an_unreadable_status_parks_the_take_instead_of_paying_again(clien
     """The status call fails with 401 (a rotated key) while the accepted job runs: no failover, a human decides."""
     routes = mock_replicate(http, mp4_bytes)
     routes["status"].respond(401, json={"detail": "Invalid token"})
-    body = {"model_id": "seedance-2.5", "mode": "t2v", "prompt": "a calm sea", "params": {"duration": 4}}
+    body = {"model_id": "seedance-2.6-flash", "mode": "t2v", "prompt": "a calm sea", "params": {"duration": 4}}
     gen = (await client.post("/generations", json=body)).json()
     await run_submit(uuid.UUID(gen["id"]))
     async with session_scope() as s:
@@ -286,7 +286,7 @@ async def test_a_reroute_never_goes_over_what_is_left_of_the_runs_cap(client, ht
     from studio.db.models import Generation
 
     routes = mock_replicate(http, mp4_bytes)
-    gen = (await client.post("/generations", json={"model_id": "seedance-2.5", "mode": "t2v", "prompt": "a calm sea",
+    gen = (await client.post("/generations", json={"model_id": "seedance-2.6-flash", "mode": "t2v", "prompt": "a calm sea",
                                                    "params": {"duration": 4}})).json()
     async with session_scope() as s:  # as if made by a run with $0.10 left
         g = await s.get(Generation, uuid.UUID(gen["id"]))
@@ -304,12 +304,12 @@ async def test_a_failover_over_the_limit_says_why_the_first_route_refused(client
     from studio.db.models import Generation
 
     routes = mock_replicate(http, mp4_bytes)
-    gen = (await client.post("/generations", json={"model_id": "seedance-2.5", "mode": "t2v", "prompt": "a calm sea",
+    gen = (await client.post("/generations", json={"model_id": "seedance-2.6-flash", "mode": "t2v", "prompt": "a calm sea",
                                                    "params": {"duration": 4}})).json()
     async with session_scope() as s:  # as if Pika's quote came in high and the take failed over
         g = await s.get(Generation, uuid.UUID(gen["id"]))
-        g.routing = {**g.routing, "max_cost_usd": 0.10, "tried": ["seedance-2.5@pika"]}
-        s.add(GenerationAttempt(generation_id=g.id, attempt_no=1, route_id="seedance-2.5@pika", provider="pika",
+        g.routing = {**g.routing, "max_cost_usd": 0.10, "tried": ["seedance-2.6-flash@pika"]}
+        s.add(GenerationAttempt(generation_id=g.id, attempt_no=1, route_id="seedance-2.6-flash@pika", provider="pika",
                                 status=AttemptStatus.failed, error_class=ErrorClass.route_unavailable,
                                 error_message="Pika quoted $5.59, above the $1.63 the studio priced it at"))
     await run_submit(uuid.UUID(gen["id"]))
@@ -325,7 +325,7 @@ async def test_a_take_canceled_while_its_send_is_in_doubt_says_so(client, http, 
     from studio.providers.replicate import ReplicateAdapter
 
     mock_replicate(http, mp4_bytes)
-    gen = (await client.post("/generations", json={"model_id": "seedance-2.5", "mode": "t2v", "prompt": "a calm sea",
+    gen = (await client.post("/generations", json={"model_id": "seedance-2.6-flash", "mode": "t2v", "prompt": "a calm sea",
                                                    "params": {"duration": 4}})).json()
 
     async def cancel_then_drop(self, route, endpoint, payload, *, client_ref):
@@ -356,7 +356,7 @@ async def test_a_take_canceled_while_sending_that_was_taken_is_canceled_there(cl
     from studio.providers.replicate import ReplicateAdapter
 
     mock_replicate(http, mp4_bytes)
-    gen = (await client.post("/generations", json={"model_id": "seedance-2.5", "mode": "t2v", "prompt": "a calm sea",
+    gen = (await client.post("/generations", json={"model_id": "seedance-2.6-flash", "mode": "t2v", "prompt": "a calm sea",
                                                    "params": {"duration": 4}})).json()
 
     async def cancel_then_taken(self, route, endpoint, payload, *, client_ref):
@@ -378,7 +378,7 @@ async def test_a_take_canceled_while_sending_that_was_taken_is_canceled_there(cl
 async def test_a_take_carries_the_most_it_was_approved_for(client, http, mp4_bytes):
     """Without a run, the limit is what the user saw: the estimate, a confirmed amount, or the no-confirmation line."""
     mock_replicate(http, mp4_bytes)
-    cheap = (await client.post("/generations", json={"model_id": "seedance-2.5", "mode": "t2v", "prompt": "a calm sea",
+    cheap = (await client.post("/generations", json={"model_id": "seedance-2.6-flash", "mode": "t2v", "prompt": "a calm sea",
                                                      "params": {"duration": 4}})).json()
     policy = (await client.get("/budget")).json()
     assert cheap["routing"]["max_cost_usd"] == pytest.approx(max(cheap["estimated_cost_usd"], policy["confirm_over_usd"]))
@@ -396,7 +396,7 @@ async def test_a_take_past_its_routes_limit_fails_over_only_once_it_is_stopped(c
                                        httpx.Response(200, json={"status": "canceled"})])
     cancel = http.post(url__regex=rf"{R}/predictions/p-\w+/cancel").respond(cancel_status)
     held_before = (await client.get("/budget")).json()["reserved_usd"]
-    gen = (await client.post("/generations", json={"model_id": "seedance-2.5", "mode": "t2v", "prompt": "a calm sea",
+    gen = (await client.post("/generations", json={"model_id": "seedance-2.6-flash", "mode": "t2v", "prompt": "a calm sea",
                                                    "params": {"duration": 4}})).json()
     await run_submit(uuid.UUID(gen["id"]))
     async with session_scope() as s:
@@ -410,7 +410,7 @@ async def test_a_take_past_its_routes_limit_fails_over_only_once_it_is_stopped(c
     if status == "unknown":
         assert "may still finish and bill" in done["error_message"] and held > 0
     else:
-        assert done["routing"]["tried"] == ["seedance-2.5@replicate"] and held == pytest.approx(0)
+        assert done["routing"]["tried"] == ["seedance-2.6-flash@replicate"] and held == pytest.approx(0)
 
 
 @pytest.mark.parametrize("then", ["succeeded", "canceled"])
@@ -426,10 +426,10 @@ async def test_a_take_just_past_its_limit_is_still_watched(client, http, mp4_byt
     later = {"status": then, "output": DELIVERY, "metrics": {"predict_time": 38.0}}
     routes["status"].mock(side_effect=[httpx.Response(200, json={"status": "processing"}), httpx.Response(200, json=later)])
     cancel = http.post(url__regex=rf"{R}/predictions/p-\w+/cancel").respond(500)
-    gen = (await client.post("/generations", json={"model_id": "seedance-2.5", "mode": "t2v", "prompt": "a calm sea",
+    gen = (await client.post("/generations", json={"model_id": "seedance-2.6-flash", "mode": "t2v", "prompt": "a calm sea",
                                                    "params": {"duration": 4}})).json()
     await run_submit(uuid.UUID(gen["id"]))
-    limit = get_registry().model("seedance-2.5").route("seedance-2.5@replicate").timeout_s
+    limit = get_registry().model("seedance-2.6-flash").route("seedance-2.6-flash@replicate").timeout_s
     async with session_scope() as s:
         attempt = (await s.execute(select(GenerationAttempt).where(
             GenerationAttempt.generation_id == uuid.UUID(gen["id"])))).scalar_one()
@@ -448,7 +448,7 @@ async def test_a_take_just_past_its_limit_is_still_watched(client, http, mp4_byt
     if then == "succeeded":
         assert done["status"] == "succeeded" and routes["predict"].call_count == 1
     else:
-        assert done["status"] == "queued" and done["routing"]["tried"] == ["seedance-2.5@replicate"]
+        assert done["status"] == "queued" and done["routing"]["tried"] == ["seedance-2.6-flash@replicate"]
 
 
 async def test_failovers_never_take_a_run_past_its_cap(client, http, mp4_bytes):
@@ -463,14 +463,14 @@ async def test_failovers_never_take_a_run_past_its_cap(client, http, mp4_bytes):
         s.add(run)
         await s.flush()
         run_id = run.id
-    body = {"model_id": "seedance-2.5", "mode": "t2v", "prompt": "a calm sea",
-            "params": {"duration": 4, "resolution": "480p"}, "group_id": str(run_id)}
+    body = {"model_id": "seedance-2.6-flash", "mode": "t2v", "prompt": "a calm sea",
+            "params": {"duration": 4, "resolution": "720p"}, "group_id": str(run_id)}
     first = (await client.post("/generations", json=body)).json()
     second = (await client.post("/generations", json=body)).json()
     async with session_scope() as s:  # as if priced at $0.30 on a route that then refused it, with $0.80 left
         g = await s.get(Generation, uuid.UUID(second["id"]))
         g.estimated_cost_usd = Decimal("0.30")
-        g.routing = {**g.routing, "max_cost_usd": 0.80, "tried": ["seedance-2.5@pika"]}
+        g.routing = {**g.routing, "max_cost_usd": 0.80, "tried": ["seedance-2.6-flash@pika"]}
     await run_submit(uuid.UUID(first["id"]))  # $0.41 of the $0.80
     await run_submit(uuid.UUID(second["id"]))  # $0.41 more on Replicate would make $0.82
     done = (await client.get(f"/generations/{second['id']}")).json()
@@ -479,8 +479,8 @@ async def test_failovers_never_take_a_run_past_its_cap(client, http, mp4_bytes):
 
 
 async def test_a_fal_take_still_running_past_its_limit_never_goes_elsewhere(client, http, monkeypatch):
-    """fal answers the cancel of a running request with 202 (asked, not done) and its SDK returns as for a 200: the
-    take waits for a human instead of paying a second provider, and the route's breaker still counts each timeout."""
+    """fal answers the cancel of a running request with 202 (asked, not done): the take waits for a human instead of
+    paying a second provider, and the route's breaker still counts each timeout."""
     from datetime import UTC, datetime, timedelta
 
     import fal_client
@@ -492,17 +492,15 @@ async def test_a_fal_take_still_running_past_its_limit_never_goes_elsewhere(clie
         async def status(self, app, request_id, with_logs=False):
             return fal_client.InProgress(logs=[])
 
-        async def cancel(self, app, request_id):
-            pass
-
     monkeypatch.setattr(get_settings(), "fal_key", "test-key")
     monkeypatch.setattr(get_settings(), "replicate_api_token", "")
     monkeypatch.setattr(FalAdapter, "client", property(lambda self: StillRunning()))
-    submit = http.post("https://queue.fal.run/bytedance/seedance-2.5/text-to-video").mock(
+    submit = http.post("https://queue.fal.run/bytedance/seedance-2.6/flash/text-to-video").mock(
         side_effect=lambda req: httpx.Response(200, json={"request_id": uuid.uuid4().hex}))
+    http.put(url__regex=r"https://queue\.fal\.run/.+/cancel").respond(202, json={"status": "CANCELLATION_REQUESTED"})
     for _ in range(3):
-        gen = (await client.post("/generations", json={"model_id": "seedance-2.5", "mode": "t2v", "prompt": "a calm sea",
-                                                       "params": {"duration": 4, "resolution": "480p"}})).json()
+        gen = (await client.post("/generations", json={"model_id": "seedance-2.6-flash", "mode": "t2v", "prompt": "a calm sea",
+                                                       "params": {"duration": 4, "resolution": "720p"}})).json()
         await run_submit(uuid.UUID(gen["id"]))
         async with session_scope() as s:
             attempt = (await s.execute(select(GenerationAttempt).where(
@@ -513,11 +511,11 @@ async def test_a_fal_take_still_running_past_its_limit_never_goes_elsewhere(clie
         assert done["status"] == "unknown" and "may still finish and bill" in done["error_message"]
     assert submit.call_count == 3
     async with session_scope() as s:
-        assert (await s.get(ProviderRouteHealth, "seedance-2.5@fal")).breaker_state == BreakerState.open
+        assert (await s.get(ProviderRouteHealth, "seedance-2.6-flash@fal")).breaker_state == BreakerState.open
 
 
-SEEDANCE = {"model_id": "seedance-2.5", "mode": "t2v", "prompt": "a lantern drifts over the bay",
-            "params": {"duration": 4, "resolution": "480p"}, "route_policy": "cheapest_healthy"}
+SEEDANCE = {"model_id": "seedance-2.6-flash", "mode": "t2v", "prompt": "a lantern drifts over the bay",
+            "params": {"duration": 4, "resolution": "720p"}, "route_policy": "cheapest_healthy"}
 
 
 async def _ledger(attempt_id: uuid.UUID) -> dict[str, Decimal]:
@@ -558,7 +556,7 @@ async def test_a_take_waits_for_its_only_route_to_recover(client, http, mp4_byte
     mock_replicate(http, mp4_bytes)
     gen = (await client.post("/generations", json=SEEDANCE)).json()  # queued, then the route starts failing
     async with session_scope() as s:
-        s.add(ProviderRouteHealth(route_id="seedance-2.5@replicate", provider="replicate", consecutive_failures=3,
+        s.add(ProviderRouteHealth(route_id="seedance-2.6-flash@replicate", provider="replicate", consecutive_failures=3,
                                   success_24h=0, failure_24h=3, breaker_state=BreakerState.open,
                                   open_until=datetime.now(UTC) + timedelta(minutes=4)))
     for job in in_memory_queue.jobs.values():  # the worker is running the submit job it queued
@@ -574,7 +572,7 @@ async def test_a_take_waits_for_its_only_route_to_recover(client, http, mp4_byte
     assert again and again[-1]["scheduled_at"] > datetime.now(UTC) + timedelta(minutes=3)
 
     async with session_scope() as s:  # the breaker closes: the take goes
-        (await s.get(ProviderRouteHealth, "seedance-2.5@replicate")).open_until = datetime.now(UTC)
+        (await s.get(ProviderRouteHealth, "seedance-2.6-flash@replicate")).open_until = datetime.now(UTC)
     await run(uuid.UUID(gen["id"]))
     assert (await client.get(f"/generations/{gen['id']}")).json()["status"] == "succeeded"
 
@@ -614,7 +612,7 @@ async def test_a_take_whose_route_left_the_registry_keeps_its_money_held(client,
     async with session_scope() as s:
         attempt = (await s.execute(select(GenerationAttempt).where(
             GenerationAttempt.generation_id == uuid.UUID(gen["id"])))).scalar_one()
-        attempt.route_id = "seedance-2.5@gone"
+        attempt.route_id = "seedance-2.6-flash@gone"
     await run_poll(attempt.id)
     done = (await client.get(f"/generations/{gen['id']}")).json()
     assert done["status"] == "unknown" and "no longer in the registry" in done["error_message"]

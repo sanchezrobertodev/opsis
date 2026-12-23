@@ -1,0 +1,67 @@
+# yaml-language-server: $schema=../../schema/model.schema.json
+# Verified 2026-12-23 against fal's per-endpoint OpenAPI (bytedance/seedream/v5.5/{text-to-image,edit}). Sizes are sent
+# as explicit pixels: fal's named presets stop at 2K, and the price follows the pixel count.
+id: seedream-5.5
+name: Seedream 5.5
+family: seedream
+vendor: bytedance
+description: ByteDance's image model. Photoreal pictures and edits from up to ten references, up to 4K.
+output_type: image
+status: active
+license_tier: commercial_api
+tags: [keyframes, edit, references, 4k]
+replaces: [seedream-5]
+prompt: {max_chars: 3000, dialect: default}
+aspect_ratios: ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3"]
+
+parameters:
+  - {name: resolution, type: enum, options: ["1.5k", "2k", "4k"], default: "2k", ui: segmented,
+     labels: {"1.5k": "1.5K", "2k": "2K", "4k": "4K"}}
+  - {name: aspect_ratio, label: Aspect, type: enum, options: ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3"],
+     default: "16:9", ui: aspect}
+  - {name: num_images, label: Images, type: int, min: 1, max: 6, default: 1, ui: slider}
+
+modes:
+  - id: t2i
+    label: Text to image
+    ops: [t2i]
+  - id: edit
+    label: Edit with references
+    ops: [i2i, multi_ref]
+    medias:
+      - {role: image_references, kinds: [image], label: Images, required: true, min: 1, max: 10}
+
+elements: {strategy: refs_native, ref_role: image_references}
+
+routes:
+  - id: seedream-5.5@fal
+    provider: fal
+    modes:
+      t2i: {endpoint: bytedance/seedream/v5.5/text-to-image}
+      edit: {endpoint: bytedance/seedream/v5.5/edit}
+    map:
+      params:
+        resolution: _resolution
+        aspect_ratio: _aspect_ratio
+        num_images: num_images
+      media: {image_references: image_urls}
+    transform: studio.providers.transforms.images:pixel_size
+    pricing:
+      basis: per_image
+      rates:
+        - {when: {resolution: "1.5k"}, usd: 0.03}
+        - {when: {resolution: "2k"}, usd: 0.0525}
+        - {when: {resolution: "4k"}, usd: 0.1185}
+      extra:
+        - {quantity: input_images * num_images, usd: 0.012}  # each input picture, for every picture drawn
+      verified: 2026-12-23
+      source: "https://fal.ai/models/bytedance/seedream/v5.5/edit ($0.03 up to 2.6 MP, $0.0525 up to 4.6 MP, $0.1185 up to 8.3 MP; $0.012 per input image per output)"
+    output: {path: images, kind: image, multiple: true}
+
+examples:
+  - name: t2i_smoke
+    mode: t2i
+    prompt: A fisherman mending nets on a quiet harbour at dawn, soft mist, photoreal.
+    params: {resolution: "1.5k", num_images: 1}
+    smoke: true
+    expect: {cost_usd_range: [0.02, 0.04]}

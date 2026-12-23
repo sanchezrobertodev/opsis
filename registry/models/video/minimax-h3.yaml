@@ -10,6 +10,7 @@ description: >-
   Native sound and dialogue are included. The default five-second 480p take costs $0.25 on fal.
 output_type: video
 status: active
+replaces: [wan-2.2-lora]
 license_tier: commercial_api
 tags: [cinematic, budget, audio, references, first-last-frame]
 prompt: {max_chars: 50000, dialect: default, supports_negative: false, dialogue: true}
@@ -83,7 +84,7 @@ routes:
         - {when: {resolution: "768p"}, usd: 0.06}
         - {when: {resolution: "2k"}, usd: 0.13}
         - {when: {resolution: "4k"}, usd: 0.16}
-      verified: 2026-10-13
+      verified: 2026-12-23
       source: https://fal.ai/models/minimax/h3/text-to-video
     timeout_s: 1800
     output: {path: video.url, kind: video}

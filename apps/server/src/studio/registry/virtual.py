@@ -65,11 +65,47 @@ def engine_id(spec: ModelSpec, params: dict[str, Any]) -> str | None:
     return str(chosen) if chosen else (v.engines[0].id if v.engines else None)
 
 
+def _fit(base: ModelSpec, mode_id: str, params: dict[str, Any], given: set[str],
+         studio: ModelSpec | None = None) -> tuple[dict[str, Any], list[str]]:
+    """`params` chosen for another model, as `base` takes them, and what had to change among the `given` ones.
+    `studio`: the virtual model they come from, whose own defaults aren't worth a warning."""
+    warnings: list[str] = []
+    out: dict[str, Any] = {}
+    for name, value in params.items():
+        theirs = next((p for p in base.params_for(mode_id) if p.name == name), None)
+        ours = studio.param(name) if studio else None
+        label = (ours.label if ours and ours.label else name.replace("_", " ")).lower()
+        asked = name in given
+        if theirs is None:
+            if asked and (studio is None or (ours is not None and value != getattr(ours, "default", None))):
+                warnings.append(f"{base.name} doesn't take {label}; left out")
+            continue
+        if name == "duration" and value is not None:
+            fitted = fit_duration(base, mode_id, float(value))
+            if asked and fitted is not None and float(fitted) != float(value):
+                warnings.append(f"{base.name} makes {fitted} s clips, not {value} s")
+            out[name] = fitted if fitted is not None else value
+        elif isinstance(theirs, EnumParam) and not (theirs.open or theirs.comfy_choices) and value not in theirs.options:
+            if asked:
+                warnings.append(f"{base.name} has no {value} {label}; using its default")
+        elif isinstance(theirs, (IntParam, FloatParam)) and isinstance(value, (int, float)) \
+                and not theirs.min <= value <= theirs.max:
+            out[name] = min(theirs.max, max(theirs.min, value))
+            warnings.append(f"{base.name} takes {label} from {theirs.min} to {theirs.max}; using {out[name]}")
+        else:
+            out[name] = value
+    return out, warnings
+
+
 def resolve(reg: Registry, spec: ModelSpec, mode_id: str, params: dict[str, Any],
-            direction: dict[str, Any] | None) -> Resolved:
-    """The base model, mode, params and direction a request runs as. Non-virtual models pass through unchanged."""
+            direction: dict[str, Any] | None, asked: str | None = None) -> Resolved:
+    """The base model, mode, params and direction a request runs as. Non-virtual models pass through unchanged, unless
+    the request asked for a model that was removed (`asked`): its params are fitted to `spec`, which took over."""
     if spec.kind != "virtual" or spec.virtual is None:
-        return Resolved(spec, mode_id, dict(params), direction)
+        if asked in (None, spec.id):
+            return Resolved(spec, mode_id, dict(params), direction)
+        out, warnings = _fit(spec, mode_id, params, set(params))
+        return Resolved(spec, mode_id, out, direction, [f"{asked} was replaced by {spec.name}", *warnings])
     v = spec.virtual
     mode = spec.mode(mode_id)
     if mode is None:
@@ -100,31 +136,7 @@ def resolve(reg: Registry, spec: ModelSpec, mode_id: str, params: dict[str, Any]
         if value not in (None, "") and not out_direction.get(name):
             out_direction[name] = value
 
-    warnings: list[str] = []
-    out: dict[str, Any] = {}
-    for name, value in rest.items():
-        theirs = next((p for p in base.params_for(target[1]) if p.name == name), None)
-        ours = spec.param(name)
-        label = (ours.label if ours and ours.label else name.replace("_", " ")).lower()
-        asked = name in given  # chosen in the request, not one of the studio's defaults
-        if theirs is None:
-            if asked and ours is not None and value != getattr(ours, "default", None):
-                warnings.append(f"{base.name} doesn't take {label}; left out")
-            continue
-        if name == "duration" and value is not None:
-            fitted = fit_duration(base, target[1], float(value))
-            if asked and fitted is not None and float(fitted) != float(value):
-                warnings.append(f"{base.name} makes {fitted} s clips, not {value} s")
-            out[name] = fitted if fitted is not None else value
-        elif isinstance(theirs, EnumParam) and value not in theirs.options:
-            if asked:
-                warnings.append(f"{base.name} has no {value} {label}; using its default")
-        elif isinstance(theirs, (IntParam, FloatParam)) and isinstance(value, (int, float)) \
-                and not theirs.min <= value <= theirs.max:
-            out[name] = min(theirs.max, max(theirs.min, value))
-            warnings.append(f"{base.name} takes {label} from {theirs.min} to {theirs.max}; using {out[name]}")
-        else:
-            out[name] = value
+    out, warnings = _fit(base, target[1], rest, given, spec)
     return Resolved(base, target[1], out, out_direction or None, warnings,
                     via={"model_id": spec.id, "name": spec.name, "mode": mode_id, "engine": engine.id,
                          "engine_label": engine.label})

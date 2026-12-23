@@ -53,7 +53,7 @@ def main() -> int:
     gpu = f"{comfy.gpu} ({comfy.vram_gb:.0f} GB)" if comfy.gpu and comfy.vram_gb else "no GPU found"
     print(f"ComfyUI {comfy.version or '?'} at {url}, {gpu}\n")
 
-    models = local_models(load_registry(get_settings().resolve_registry_dir()))
+    models = local_models(load_registry(get_settings().resolve_registry_dir(), get_settings().user_registry_dir))
     by_id = {m.id: m for m in models}
     width = max(len(m.name) for m in models)
     for m in models:

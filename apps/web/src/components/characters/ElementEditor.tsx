@@ -13,6 +13,7 @@ import {
   useCreateElement,
   useDeleteElement,
   useExportElement,
+  useMakeFirstImage,
   usePatchElement,
   useRemoveElementImage,
 } from "@/lib/elements";
@@ -57,10 +58,12 @@ function ElementForm({ existing, newKind, onDone, changedRef }: {
   const exporting = useExportElement();
   const addImages = useAddElementImages();
   const removeImage = useRemoveElementImage();
+  const makeFirst = useMakeFirstImage();
   const [name, setName] = useState(existing?.name ?? "");
   const [kind, setKind] = useState<ElementKind>(existing?.kind ?? newKind);
   const [description, setDescription] = useState(existing?.description ?? "");
-  const savedVoice = (existing?.voice as { params?: { voice_id?: string } } | null)?.params?.voice_id ?? null;
+  const saved = existing?.voice as { model_id: string; params: Record<string, unknown> & { voice_id?: string } } | null | undefined;
+  const savedVoice = saved?.params?.voice_id ?? null;
   const [voice, setVoice] = useState<string | null>(savedVoice);
   const savedSample = (existing?.voice as { sample_asset_id?: string } | null)?.sample_asset_id ?? null;
   const { data: savedSampleAsset } = useAsset(savedSample ?? undefined);
@@ -69,8 +72,11 @@ function ElementForm({ existing, newKind, onDone, changedRef }: {
   const sampleId = sample === undefined ? savedSample : (sample?.id ?? null);
   const samples: SlotAsset[] = sample !== undefined ? (sample ? [sample] : [])
     : savedSampleAsset ? [{ id: savedSampleAsset.id, kind: "audio", url: savedSampleAsset.url, title: "Voice sample" }] : [];
-  const voiceBody = voice || sampleId
-    ? { model_id: VOICE_MODEL, params: voice ? { voice_id: voice } : {}, ...(sampleId ? { sample_asset_id: sampleId } : {}) }
+  // the same voice keeps what it was saved with: another model, its other settings
+  const kept = voice === savedVoice && Object.keys(saved?.params ?? {}).length ? saved : null;
+  const voiceBody = voice || sampleId || kept
+    ? { model_id: kept?.model_id ?? VOICE_MODEL, params: kept?.params ?? (voice ? { voice_id: voice } : {}),
+        ...(sampleId ? { sample_asset_id: sampleId } : {}) }
     : null;
   const [profile, setProfile] = useState<Profile>(existing?.profile ?? EMPTY_PROFILE);
   const [pending, setPending] = useState<SlotAsset[]>([]);
@@ -105,6 +111,9 @@ function ElementForm({ existing, newKind, onDone, changedRef }: {
     [existing, pending],
   );
   const pictureless = kind === "character" && images.length === 0;
+  // grid sheets (expressions, poses) are never attached to a mention, so they never come first
+  const canBeFirst = (existing?.images ?? []).filter((i) => !i.look && i.view !== "expressions" && i.view !== "poses"
+    && i.asset.id !== images[0]?.id).map((i) => i.asset.id);
 
   async function save() {
     // only a character has one; its other data (traits, looks, identity) stays as saved
@@ -216,11 +225,17 @@ function ElementForm({ existing, newKind, onDone, changedRef }: {
               onAdd={(a) => setPending((p) => (p.some((x) => x.id === a.id) || images.some((x) => x.id === a.id) ? p : [...p, a]))}
               onRemove={(id) => {
                 if (pending.some((p) => p.id === id)) setPending((p) => p.filter((x) => x.id !== id));
-                else if (existing) removeImage.mutate({ id: existing.id, assetId: id });
+                else if (existing) removeImage.mutate({ id: existing.id, assetId: id }, {
+                  onError: (err) => toast.error(err instanceof Error ? err.message : "Couldn't remove it"),
+                });
               }}
+              first={existing ? { ids: canBeFirst, make: (assetId) => makeFirst.mutate({ id: existing.id, assetId }, {
+                onError: (err) => toast.error(err instanceof Error ? err.message : "Couldn't make it the first"),
+              }) } : undefined}
             />
             <p className="text-2xs text-faint">
-              Clear, well-lit images work best: a front view first, then other angles. The first image is the cover.
+              Clear, well-lit images work best: a front view first, then other angles. The first image is the
+              cover, and the one talking shots and face swaps use.
             </p>
           </>
         )}

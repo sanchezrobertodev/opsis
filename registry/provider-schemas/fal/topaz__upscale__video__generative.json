@@ -12,13 +12,20 @@
   "model": {
    "type": "string",
    "enum": [
+    "Starlight 2.7",
     "Starlight Precise 2.6",
+    "Starlight Fast 3",
     "Starlight HQ",
     "Starlight Mini",
     "Starlight Sharp",
     "Starlight Fast 2"
    ],
-   "default": "Starlight Precise 2.6"
+   "default": "Starlight 2.7"
+  },
+  "sharpness": {
+   "type": "integer|null",
+   "minimum": 1,
+   "maximum": 5
   },
   "softness": {
    "type": "null|number",
@@ -29,6 +36,9 @@
    "type": "integer|null",
    "minimum": 16,
    "maximum": 60
+  },
+  "ten_bit_output": {
+   "type": "boolean"
   },
   "upscale_factor": {
    "type": "number",

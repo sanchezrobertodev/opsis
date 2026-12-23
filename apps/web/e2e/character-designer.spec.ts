@@ -4,7 +4,7 @@ import { expect, type Page, test } from "@playwright/test";
 // Every call is answered here, so this runs without the API (like my-styles.spec.ts).
 const PUBLIC = path.resolve(__dirname, "../public");
 const SUMMARY = {
-  id: "nano-banana-2", name: "Nano Banana 2", kind: "model", family: "gemini", vendor: "test", description: "Stills.",
+  id: "nano-banana-3", name: "Nano Banana 3", kind: "model", family: "gemini", vendor: "test", description: "Stills.",
   output_type: "image", status: "active", license_tier: "commercial", tags: [], runnable: true,
   modes: [{ id: "t2i", label: "Text to image", ops: ["t2i"] }],
 };
@@ -123,7 +123,7 @@ test("locked traits stay through Randomize and a draft from a sentence, and savi
   }]);
   expect(sent.pipelines[0]).toEqual({ recipe: "cinema_cast", confirm_cost_usd: null, input: {
     characters: [{ element_id: "e1", slug: "tomas-wren", style: "anime", expression: "smiling" }],
-    image_model_id: "nano-banana-2" } });
+    image_model_id: "nano-banana-3" } });
 });
 
 test("a photo fills the traits and is kept as the first picture instead of a drawn portrait", async ({ page }) => {

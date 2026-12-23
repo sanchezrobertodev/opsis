@@ -2,7 +2,7 @@ id: vertical-hook
 name: Vertical hook
 category: social
 summary: A punchy 9:16 opener with a whip pan, made for the first second of a short.
-model_id: kling-3.0
+model_id: kling-4.0
 mode: t2v
 fields:
   - key: subject
@@ -13,7 +13,7 @@ fields:
     placeholder: flipping a flaming wok toward the camera
 prompt: >-
   {subject} {action}, high energy, bold colours
-params: {duration: 5, aspect_ratio: "9:16", generate_audio: true}
+params: {duration: 5, aspect_ratio: "9:16"}
 direction:
   camera_moves: [{id: whip_pan, speed: fast}]
   pacing: dynamic
