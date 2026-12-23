@@ -16,8 +16,8 @@ Providers without a price list are listed with each route's `verified` date. Onl
 nothing here costs anything, and nothing writes the YAML (a person fixes it and moves `verified`).
 
 A "check by hand" line is settled, and doesn't fail the weekly check, while the provider lists and says what it did at
-the last hand check (`registry/provider-prices/<provider>.json`, saved with `--update`) and the route's `verified` isn't
-past the lint's age limit.
+the last hand check (`registry/provider-prices/<provider>.json`, saved with `--update`). Without a price text to compare
+(the provider has none, or its page couldn't be read) that lasts only until `verified` is past the lint's age limit.
 """
 
 from __future__ import annotations
@@ -243,7 +243,7 @@ class Line:
     what: str  # a route id, or a provider and GPU
     problem: str
     verified: date | None
-    settled: bool = False  # a person checked it lately, and the provider still lists what it did then
+    settled: bool = False  # a person checked it, and nothing is new since
     texts: str = ""  # the price text at the last hand check and now, when it changed
 
 
@@ -323,10 +323,10 @@ async def run(reg: Registry, fetch: drift.Fetch, settings: Any, root: Path, *, p
             was = known.get(endpoint, {})
             saved = was.get("text")
             try:
-                text = await feed.text(endpoint, fetch)
+                text = read = await feed.text(endpoint, fetch)
             except drift.Unavailable as exc:
                 report.unchecked.append(f"{pid}'s price text for {endpoint}: {exc}")
-                text = saved  # not a change, and what was saved stays saved
+                text, read = saved, None  # not a change, and what was saved stays saved
             listing = "; ".join(sorted(p.label for p in listed.get(endpoint, []))) or "not listed"
             now[endpoint] = {"listed": listing, **({"text": text} if text else {})}
             news = f"; it was {was['listed']} at the last hand check" if was and was["listed"] != listing else ""
@@ -336,7 +336,8 @@ async def run(reg: Registry, fetch: drift.Fetch, settings: Any, root: Path, *, p
                 texts = f"\n  - was: {saved or 'none saved'}\n  - now: {text or 'none'}"
             for spec, route, opts in routes:
                 where, verified = f"{route.id} ({endpoint})", route.pricing.verified
-                settled = was == now[endpoint] and not overdue(verified)
+                # the same text means every tier's price is the same; without one, a hand check counts only so long
+                settled = was == now[endpoint] and (bool(read) or not overdue(verified))
                 found = [] if listed.get(endpoint) else [("check", f"not in {pid}'s price list")]
                 for p in listed.get(endpoint, []):
                     if (named := options(spec, route, p.spec)) is None:
@@ -401,8 +402,8 @@ def render(report: PriceReport) -> str:
         return [f"`{x.what}`: {x.problem} (checked {x.verified}){x.texts}" for x in found]
 
     section("Prices that changed", rows(report.changed))
-    section(f"Check by hand: a new listed price or price text, or last checked over {PRICE_MAX_AGE_DAYS} days ago",
-            rows([x for x in report.check if not x.settled]))
+    section("Check by hand: a new listed price or price text, or no text to compare and last checked over "
+            f"{PRICE_MAX_AGE_DAYS} days ago", rows([x for x in report.check if not x.settled]))
     section("Checked by hand: nothing new since", rows([x for x in report.check if x.settled]))
     section("Couldn't check", report.unchecked)
     section("No price list: check by hand (route, last checked)", report.by_hand)

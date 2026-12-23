@@ -12,9 +12,9 @@ writes a route's price: a person reviews the report and fixes the YAML.
 
 The report goes to data/reports/schema-drift-<date>.md. Baselines live in registry/provider-schemas/ and are what
 the contract tests check routes against offline; after reviewing a change, fix the route's YAML and run --update.
-It also saves the listed prices in registry/provider-prices/, each with the price text on fal's model page: a changed
-text needs a look, and so does a price only a person can compare when its listing changes or its last hand check is over
-30 days old.
+It also saves the listed prices in registry/provider-prices/, each with the price text on fal's model page. A changed
+text needs a look, and so does a price only a person can compare when its listing changes or, without a text to compare,
+when its last hand check is over 30 days old.
 The owner's keys saved in Settings > Providers are used when the database is up; else .env's.
 Exit code 1 means something needs a look (a schema or a price); 0 means nothing changed that affects a route.
 """

@@ -198,7 +198,7 @@ async def test_a_line_to_check_by_hand_needs_a_look_only_when_something_is_new(t
     # listed the same since, and checked lately: nothing to look at
     same = await check()
     assert not same.needs_a_look and "Nothing changed." in prices.render(same)
-    # the same list, but the hand check is older than the lint allows
+    # the same list, but these pages have no price text, and the hand check is older than the lint allows
     assert (await check(OLD)).needs_a_look
 
     # another price, another unit, an endpoint that leaves the list or joins it: only that line needs a look
@@ -284,6 +284,8 @@ async def test_a_changed_price_text_needs_a_look(tmp_path, monkeypatch):
         "toy/standard/t2v": {"listed": "$0.126 per second", "text": "$0.126 per second, $0.168 for pro."}}
     same = await check()
     assert not same.needs_a_look and same.matched == 1 and [x.what for x in same.check] == ["pixels@fal (toy/pixels)"]
+    # an unchanged text says every tier costs what it did, however long ago a person checked
+    assert not (await check(OLD)).needs_a_look
 
     # another price for one tier, which the listed price doesn't show: only that line, with both texts
     with monkeypatch.context() as m:
@@ -312,6 +314,7 @@ async def test_a_changed_price_text_needs_a_look(tmp_path, monkeypatch):
         report = await check(update=True)
         assert not report.needs_a_look and not report.updated and (tmp_path / "fal.json").read_bytes() == saved
         assert report.unchecked == ["fal's price text for toy/pixels: its page returned 503"]
+        assert news(await check(OLD)) == ["pixels@fal (toy/pixels)"]  # nothing to go by but the date
 
 
 async def test_feeds_that_need_a_key_are_skipped_and_one_unknown_id_doesnt_sink_a_batch(tmp_path):
