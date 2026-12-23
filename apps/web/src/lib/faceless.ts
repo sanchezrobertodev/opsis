@@ -72,6 +72,15 @@ export function useSuggestTopics() {
   });
 }
 
+/** Its episodes stay in Runs. */
+export function useDeleteChannel() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => unwrap(api.DELETE("/faceless/channels/{channel_id}", { params: { path: { channel_id: id } } })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: channelsKey }),
+  });
+}
+
 export function useSaveChannel() {
   const qc = useQueryClient();
   return useMutation({

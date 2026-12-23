@@ -2,7 +2,7 @@
 id: flux-2-klein-4b
 name: FLUX.2 klein 4B (local)
 family: flux
-vendor: bfl
+vendor: black-forest-labs
 description: Open-weights FLUX.2 klein on your own GPU, upscaled 1.5x. Free keyframes and stills.
 output_type: image
 status: active

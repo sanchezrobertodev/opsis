@@ -3,7 +3,7 @@
 import { AudioLines, Film, ImagePlus, LoaderCircle, Library, Upload, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { ApiError, type MediaSlot, mediaUrl } from "@/lib/api";
+import { ApiError, ASSET_KIND, type MediaSlot, mediaUrl, pictureOf } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import type { SlotAsset } from "@/lib/draft";
 import { uploadFile, useAsset, useAssets, usePatchAsset } from "@/lib/queries";
@@ -23,7 +23,9 @@ function UploadIcon({ kinds }: { kinds: string[] }) {
 }
 
 /** A file picked for a slot. One deleted since (a saved draft outlives it) leaves the slot, so it can't block a run. */
-function Chosen({ asset: a, label, onRemove }: { asset: SlotAsset; label: string; onRemove: (id: string) => void }) {
+function Chosen({ asset: a, label, onRemove, onFirst }: {
+  asset: SlotAsset; label: string; onRemove: (id: string) => void; onFirst?: () => void;
+}) {
   const { error } = useAsset(a.id);
   const gone = error instanceof ApiError && error.status === 404;
   const dropped = useRef(false);
@@ -47,7 +49,7 @@ function Chosen({ asset: a, label, onRemove }: { asset: SlotAsset; label: string
           // eslint-disable-next-line @next/next/no-img-element
           <img src={picture} alt={a.title ?? label} className="size-full object-cover" />
         ) : (
-          <span className="grid size-full place-items-center text-2xs text-muted">{a.kind}</span>
+          <span className="grid size-full place-items-center text-2xs text-muted">{ASSET_KIND[a.kind] ?? a.kind}</span>
         )}
         <button
           type="button"
@@ -57,6 +59,16 @@ function Chosen({ asset: a, label, onRemove }: { asset: SlotAsset; label: string
         >
           <X className="size-3.5" aria-hidden />
         </button>
+        {onFirst && (
+          <button
+            type="button"
+            onClick={onFirst}
+            aria-label={`Make ${a.title ?? "this picture"} the first`}
+            className="absolute inset-x-1 bottom-1 rounded-full bg-bay/85 py-0.5 text-2xs text-chalk opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100"
+          >
+            Make first
+          </button>
+        )}
       </div>
     </div>
   );
@@ -86,11 +98,14 @@ export function MediaSlotField({
   value,
   onAdd,
   onRemove,
+  first,
 }: {
   slot: MediaSlot;
   value: SlotAsset[];
   onAdd: (asset: SlotAsset) => void;
   onRemove: (id: string) => void;
+  /** Where the order matters: the files that can be made the first, and how. */
+  first?: { ids: string[]; make: (id: string) => void };
 }) {
   const input = useRef<HTMLInputElement>(null);
   const patch = usePatchAsset();
@@ -155,7 +170,8 @@ export function MediaSlotField({
       </div>
       <div className="flex flex-wrap gap-2">
         {value.map((a) => (
-          <Chosen key={a.id} asset={a} label={label} onRemove={onRemove} />
+          <Chosen key={a.id} asset={a} label={label} onRemove={onRemove}
+                  onFirst={first?.ids.includes(a.id) ? () => first.make(a.id) : undefined} />
         ))}
         {!full && (
           <div
@@ -300,8 +316,15 @@ function LibraryPicker({
                 )}
                 title={a.title ?? undefined}
               >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={mediaUrl(a.thumb_url ?? a.url)} alt={a.title ?? "Library item"} className="size-full object-cover" />
+                {pictureOf(a) ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={pictureOf(a)} alt={a.title ?? "Library item"} className="size-full object-cover" />
+                ) : (
+                  <span className="grid size-full place-items-center gap-1 p-2 text-center text-2xs text-muted">
+                    <span className="line-clamp-4 break-words text-chalk">{a.title}</span>
+                    {ASSET_KIND[a.kind] ?? a.kind}
+                  </span>
+                )}
               </button>
             </li>
           ))}

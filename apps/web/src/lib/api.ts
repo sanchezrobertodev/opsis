@@ -24,6 +24,25 @@ export function mediaUrl(path: string | null | undefined): string | undefined {
   return path.startsWith("http") ? path : `${API_URL}${path}`;
 }
 
+/** What to call a file, by its kind. */
+export const ASSET_KIND: Record<string, string> = {
+  audio: "Audio",
+  video: "Video",
+  image: "Image",
+  mask: "Mask",
+  mask_video: "Mask clip",
+  model3d: "3D model",
+  splat: "3D world",
+  subtitle: "Transcript",
+  lora: "Trained face",
+  archive: "Zip",
+};
+
+/** A picture of a file, when it has one: a sound or a transcript never does, a 3D model once one is drawn. */
+export function pictureOf(a: Pick<Asset, "kind" | "url" | "thumb_url" | "poster_url">): string | undefined {
+  return mediaUrl(a.thumb_url ?? a.poster_url ?? (a.kind === "image" || a.kind === "mask" ? a.url : null));
+}
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,

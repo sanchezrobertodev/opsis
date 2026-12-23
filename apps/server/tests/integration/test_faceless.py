@@ -158,6 +158,8 @@ async def test_catalog_topics_and_channels(client, in_memory_queue):
     assert [e["id"] for e in episodes] == [run["id"]]
     assert (await client.get("/pipelines?recipe=sequence")).json() == []
 
+    long = await client.patch(f"/faceless/channels/{ch['id']}", json={"notes": "x" * 1001})
+    assert long.status_code == 422  # an episode takes 1,000 characters of notes, so a channel keeps no more
     r = await client.patch(f"/faceless/channels/{ch['id']}", json={"name": "Lighthouses", "defaults": {"music": False}})
     assert r.json()["name"] == "Lighthouses" and r.json()["defaults"] == {"music": False}
     assert (await client.delete(f"/faceless/channels/{ch['id']}")).status_code == 204

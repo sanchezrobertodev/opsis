@@ -31,7 +31,16 @@ from studio.characters.likeness import MAX_REFERENCES, Likeness, check_likeness
 from studio.characters.profile import ElementProfile, draft_profile
 from studio.config import get_settings
 from studio.db.base import uuid7
-from studio.db.models import Asset, Element, ElementAsset, ElementKind, ElementMember, Generation, User
+from studio.db.models import (
+    Asset,
+    Channel,
+    Element,
+    ElementAsset,
+    ElementKind,
+    ElementMember,
+    Generation,
+    User,
+)
 from studio.director.elements import (
     CAST_SIZE,
     LOOK_SLUG,
@@ -431,12 +440,29 @@ async def delete_element(element_id: uuid.UUID, session: AsyncSession = Depends(
             await elevenlabs.delete_voice(e.cloned_voice_id)
         except ProviderError as exc:
             raise HTTPException(502, f"ElevenLabs couldn't remove the voice: {exc.message}") from exc
+    if e.kind == ElementKind.voice and (e.attributes or {}).get("samples"):  # cloned here, so no one can speak with it now
+        await _forget_voice(session, user, e.voice["params"]["voice_id"])
     e.deleted_at = datetime.now(UTC)
     e.slug = f"{e.slug[:29]}-del-{uuid.uuid4().hex[:6]}"  # frees the handle for reuse; fits slug's 40 characters
     # a character leaves the casts it was in; a cast lets its characters go
     await session.execute(delete(ElementMember).where(
         or_(ElementMember.group_id == e.id, ElementMember.member_id == e.id)))
     await session.commit()
+
+
+async def _forget_voice(session: AsyncSession, user: User, voice_id: str) -> None:
+    """Take a voice that's gone off your characters and channels, which would fail asking for it."""
+    speakers = await session.execute(select(Element).where(
+        Element.user_id == user.id, Element.kind != ElementKind.voice, Element.deleted_at.is_(None),
+        Element.voice["params"]["voice_id"].astext == voice_id))
+    for x in speakers.scalars():
+        params = {k: v for k, v in x.voice["params"].items() if k != "voice_id"}
+        x.voice = {**x.voice, "params": params} if params or x.voice.get("sample_asset_id") else {}
+    channels = await session.execute(select(Channel).where(
+        Channel.user_id == user.id, Channel.deleted_at.is_(None),
+        Channel.defaults["voice"]["voice_id"].astext == voice_id))
+    for c in channels.scalars():
+        c.defaults = {**c.defaults, "voice": {k: v for k, v in c.defaults["voice"].items() if k != "voice_id"}}
 
 
 @router.post("/{element_id}/images", response_model=ElementOut)
@@ -479,7 +505,8 @@ async def remove_image(element_id: uuid.UUID, asset_id: uuid.UUID, session: Asyn
 async def patch_image(element_id: uuid.UUID, asset_id: uuid.UUID, body: ElementImagePatch,
                       session: AsyncSession = Depends(get_session), user: User = Depends(current_user)) -> ElementOut:
     """Change one of an element's pictures: the look it shows (null: a main picture again), its view, or make it the
-    first of its pictures (the main ones, or its look's), the one a mention attaches first."""
+    first of its pictures (the main ones, or its look's), the one a mention attaches first; the first main picture is
+    also the cover."""
     e = await _get(session, user, element_id, lock=True)
     link = await session.get(ElementAsset, (e.id, asset_id))
     if link is None:
@@ -498,9 +525,11 @@ async def patch_image(element_id: uuid.UUID, asset_id: uuid.UUID, body: ElementI
         if e.cover_asset_id == asset_id:
             e.cover_asset_id = None
     if body.primary:
-        same =ElementAsset.look.is_(None) if link.look is None else ElementAsset.look == link.look
+        same = ElementAsset.look.is_(None) if link.look is None else ElementAsset.look == link.look
         await session.execute(update(ElementAsset).where(
             ElementAsset.element_id == e.id, ElementAsset.asset_id != asset_id, same).values(is_primary=False))
+        if link.look is None:
+            e.cover_asset_id = asset_id
     if body.primary is not None:
         link.is_primary = body.primary
     e.updated_at = datetime.now(UTC)

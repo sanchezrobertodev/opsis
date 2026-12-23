@@ -293,6 +293,7 @@ export function usePatchAsset() {
       qc.setQueryData(keys.asset(asset.id), asset);
       qc.invalidateQueries({ queryKey: ["assets"] });
     },
+    onError: (err) => toast.error(err instanceof Error ? err.message : "Couldn't change it"),
   });
 }
 

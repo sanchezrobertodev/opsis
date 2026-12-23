@@ -187,7 +187,8 @@ export interface paths {
         /**
          * Patch Image
          * @description Change one of an element's pictures: the look it shows (null: a main picture again), its view, or make it the
-         *     first of its pictures (the main ones, or its look's), the one a mention attaches first.
+         *     first of its pictures (the main ones, or its look's), the one a mention attaches first; the first main picture is
+         *     also the cover.
          */
         patch: operations["patch_image_elements__element_id__images__asset_id__patch"];
         trace?: never;
