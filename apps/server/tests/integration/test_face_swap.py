@@ -79,6 +79,19 @@ async def test_recast_and_its_limits(client, in_memory_queue):
     assert gen.model_id == "minimax-h3-max-recast" and gen.request["media"][1]["role"] == "image_references"
 
 
+async def test_a_swap_saved_with_a_removed_model_runs_on_recast_and_an_old_take_says_what_is_gone(client, in_memory_queue):
+    clip, face = await upload(client, PERSON_5S, "video/mp4"), await upload(client, PICTURE, "image/png")
+    run = await start(client, "face_swap", video_asset_id=clip["id"], face_asset_id=face["id"], consent=True,
+                      swap_model="wan-2.2-animate")
+    await drain(in_memory_queue)
+    assert (await _swap_generation(client, run["id"])).model_id == "minimax-h3-max-recast"
+
+    again = await client.post("/generations", json={"model_id": "wan-2.2-animate", "mode": "move", "prompt": "", "media": [
+        {"role": "character_image", "asset_id": face["id"]}, {"role": "driving_video", "asset_id": clip["id"]}]})
+    assert again.status_code == 422
+    assert "wan-2.2-animate was replaced by MiniMax H3 Max Recast, which has no 'move' mode" in again.text
+
+
 def test_the_swap_keeps_the_pictures_shape():
     from studio.config import get_settings
     from studio.pipelines.recipes.face_swap import keep_shape
