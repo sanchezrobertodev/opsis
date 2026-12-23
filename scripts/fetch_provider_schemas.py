@@ -12,6 +12,8 @@ writes a route's price: a person reviews the report and fixes the YAML.
 
 The report goes to data/reports/schema-drift-<date>.md. Baselines live in registry/provider-schemas/ and are what
 the contract tests check routes against offline; after reviewing a change, fix the route's YAML and run --update.
+It also saves the listed prices in registry/provider-prices/: a price only a person can compare needs a look again
+when its listing changes or its last hand check is over 30 days old.
 The owner's keys saved in Settings > Providers are used when the database is up; else .env's.
 Exit code 1 means something needs a look (a schema or a price); 0 means nothing changed that affects a route.
 """
@@ -37,6 +39,7 @@ from studio.registry import drift, prices  # noqa: E402
 from studio.registry.loader import load_registry  # noqa: E402
 
 BASELINES = ROOT / "registry" / "provider-schemas"
+LISTED_PRICES = ROOT / "registry" / "provider-prices"
 REPORTS = ROOT / "data" / "reports"
 BILL_DAYS = 7
 
@@ -99,7 +102,7 @@ async def main() -> int:
                                  headers={"User-Agent": "opsis schema check"}) as client:
         fetch = fetcher(client, asyncio.Semaphore(6))
         report = await drift.run(reg, fetch, settings, BASELINES, providers=only, update=args.update)
-        price_report = await prices.run(reg, fetch, settings, providers=only)
+        price_report = await prices.run(reg, fetch, settings, LISTED_PRICES, providers=only, update=args.update)
     day = date.today().isoformat()
     text = "\n".join([drift.render(report, day), prices.render(price_report),
                       bills_text(bills, BILL_DAYS) if bills is not None else "", db_problem]).rstrip() + "\n"
