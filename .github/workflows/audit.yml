@@ -19,4 +19,6 @@ jobs:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
       - run: uv export --locked --all-packages --format requirements-txt --no-emit-workspace -o requirements.txt
-      - run: uvx pip-audit --disable-pip -r requirements.txt --progress-spinner off
+      # CVE-2026-137940: a crash in Pillow's ImageMath divide, which the studio never calls; no fixed Pillow yet (13.0.0
+      # is the newest). Drop the exception when there is one.
+      - run: uvx pip-audit --disable-pip -r requirements.txt --progress-spinner off --ignore-vuln CVE-2026-137940
