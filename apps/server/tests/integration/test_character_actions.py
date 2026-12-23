@@ -439,7 +439,7 @@ async def test_a_creature_figure_from_its_own_picture_is_left_unrigged(client, i
 async def test_a_saved_character_says_hello_in_their_own_voice(client, in_memory_queue):
     hal = await make_element(client, "Hal Hello", images=2)
     main = ids(hal)
-    lily = {"voice_id": "pFZP5JQG7iQjIQuC4Bku"}
+    lily = {"voice_id": "22N9cF8z0o7y23njdyaY"}
     assert (
         await client.patch(
             f"/elements/{hal['id']}", json={"voice": {"model_id": "eleven-v4", "params": lily}}

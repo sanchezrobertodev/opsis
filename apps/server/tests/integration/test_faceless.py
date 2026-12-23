@@ -133,7 +133,6 @@ async def test_estimate_counts_narration_and_validation_errors(client):
 async def test_catalog_topics_and_channels(client, in_memory_queue):
     cat = (await client.get("/faceless/catalog")).json()
     assert len(cat["themes"]) == 5 and len(cat["styles"]) == 13
-    assert cat["voices"][0] == {"id": "JBFqnCBsd6RMkjVDRZzb", "label": "George: warm British storyteller"}
     assert cat["defaults"]["format"] == "stills" and "topic" not in cat["defaults"]
 
     r = await client.post("/faceless/topics", json={"theme": "history"})
@@ -341,9 +340,9 @@ async def test_the_creature_template_asks_for_its_length_and_narrator(client):
     inp = FacelessInput.model_validate(default["input"])
     assert (inp.max_seconds, inp.minutes, inp.voice["voice_id"]) == (60, 1.0, "BNgbHR0DNeZixGQVzloa")
     short = (await client.post("/templates/creature-documentary/render", json={"fields": {
-        "topic": "Kraken", "length": "30", "narrator": "JBFqnCBsd6RMkjVDRZzb"}})).json()
+        "topic": "Kraken", "length": "30", "narrator": "6WwXjDDEMyNmFG95zycZ"}})).json()
     inp = FacelessInput.model_validate(short["input"])
-    assert (inp.max_seconds, inp.minutes, inp.voice["voice_id"]) == (30, 0.5, "JBFqnCBsd6RMkjVDRZzb")
+    assert (inp.max_seconds, inp.minutes, inp.voice["voice_id"]) == (30, 0.5, "6WwXjDDEMyNmFG95zycZ")
     assert FacelessInput(topic="x", minutes=2, max_seconds=30).minutes == 2  # a length given is kept
     est = await client.post("/pipelines/estimate", json=short)
     assert est.status_code == 200, est.text

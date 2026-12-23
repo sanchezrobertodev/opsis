@@ -56,7 +56,7 @@ from studio.pipelines.recipes.common import (
 )
 from studio.pipelines.recipes.vlog import frame_mode
 from studio.registry.loader import Registry
-from studio.registry.schema import Mode, ModelSpec
+from studio.registry.schema import EnumParam, Mode, ModelSpec
 
 
 class FacelessInput(BaseModel):
@@ -412,8 +412,10 @@ class FacelessRecipe(Recipe):
 
     def _voice_params(self, inp: FacelessInput, reg: Registry, theme: Any) -> dict[str, Any]:
         params = dict(inp.voice)
-        if "voice_id" not in params and reg.models[inp.voice_model].param("voice_id") is not None:
-            params["voice_id"] = theme.voice_id
+        voices = reg.models[inp.voice_model].param("voice_id")
+        if isinstance(voices, EnumParam):
+            voice = params.get("voice_id") or theme.voice_id
+            params["voice_id"] = voices.replaced.get(voice, voice)
         return params
 
     def _length(self, inp: FacelessInput, voices: list[dict[str, Any] | None], voice_keys: tuple[str, ...],

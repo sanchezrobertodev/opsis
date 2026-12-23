@@ -27,6 +27,7 @@ import { modelFor } from "@/lib/studioKinds";
 import { AspectPicker, Button, Dialog, Field, LoadFailed, Segmented, Select, Slider, Switch } from "@/components/ui/controls";
 import { statusTone } from "@/components/runs/Runs";
 import { useClaudeCost } from "@/components/llm/ClaudeCost";
+import { VoicePicker } from "@/components/voice/VoicePicker";
 import { StyleCard } from "./StyleCard";
 
 const WORDS_PER_MINUTE = 150;
@@ -263,16 +264,14 @@ export function Faceless() {
           <AspectPicker value={s.aspect_ratio} options={["16:9", "9:16"]}
                         onChange={(v) => patch({ aspect_ratio: v as EpisodeSettings["aspect_ratio"] })} />
         </Field>
-        {!song && <Field label="Narrator" hint={voiceTouched ? undefined : "The theme's voice. Pick another to keep it."}>
-          <Select
-            value={voiceId ?? ""}
-            options={catalog.voices.map((v) => ({ value: v.id, label: v.label }))}
-            onChange={(v) => { setVoiceTouched(true); patch({ voice: { ...s.voice, voice_id: v } }); }}
-          />
+        {!song && <div className="space-y-2">
+          <VoicePicker label="Narrator" value={voiceId}
+                       hint={voiceTouched ? undefined : "The theme's voice. Pick another to keep it."}
+                       onChange={(v) => { setVoiceTouched(true); patch({ voice: { ...s.voice, voice_id: v } }); }} />
           <Segmented label="Voice quality" value={tier} options={["standard", "turbo"] as const}
                      render={(v) => (v === "standard" ? "v4" : "v4 Turbo, half price")}
                      onChange={(v) => patch({ voice: { ...s.voice, tier: v } })} />
-        </Field>}
+        </div>}
         {!song && (
           <Field label="Star" hint="A saved character, drawn from its pictures so it looks the same in every shot it's in.">
             <Select
