@@ -326,6 +326,7 @@ async def create_element(body: ElementCreate, session: AsyncSession = Depends(ge
 
 SAMPLE_MAX_BYTES = 25 << 20
 SAMPLES_MAX_BYTES = 50 << 20
+STAND_IN = "mock-voice-"  # how a voice cloned in mock mode starts
 
 
 class CloneVoiceIn(BaseModel):
@@ -352,7 +353,7 @@ async def clone_voice(body: CloneVoiceIn, session: AsyncSession = Depends(get_se
     mode = (await modes.current(session, user.id)).provider
     live = mode == "live" or (mode == "mixed" and any(r.endswith("@elevenlabs") for r in get_settings().live_routes))
     if not live:  # mock, or mixed without an ElevenLabs route allowed: nothing leaves the studio
-        voice_id = f"mock-voice-{uuid.uuid4().hex[:12]}"
+        voice_id = f"{STAND_IN}{uuid.uuid4().hex[:12]}"
     else:
         storage = get_storage()
         work = storage.temp_dir() / f"clone-{uuid.uuid4().hex}"
@@ -440,8 +441,10 @@ async def delete_element(element_id: uuid.UUID, session: AsyncSession = Depends(
             await elevenlabs.delete_voice(e.cloned_voice_id)
         except ProviderError as exc:
             raise HTTPException(502, f"ElevenLabs couldn't remove the voice: {exc.message}") from exc
-    if e.kind == ElementKind.voice and (e.attributes or {}).get("samples"):  # cloned here, so no one can speak with it now
-        await _forget_voice(session, user, e.voice["params"]["voice_id"])
+    # cloned here, so no one can speak with it now (the element's own voice may have been changed or cleared since)
+    own = ((e.voice or {}).get("params") or {}).get("voice_id") or ""
+    if gone := e.cloned_voice_id or (own if own.startswith(STAND_IN) and (e.attributes or {}).get("samples") else None):
+        await _forget_voice(session, user, gone)
     e.deleted_at = datetime.now(UTC)
     e.slug = f"{e.slug[:29]}-del-{uuid.uuid4().hex[:6]}"  # frees the handle for reuse; fits slug's 40 characters
     # a character leaves the casts it was in; a cast lets its characters go
