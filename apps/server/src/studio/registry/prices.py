@@ -9,13 +9,15 @@ input). A listed price is compared with the route's YAML:
   the listed price matches none of the rates that apply (fal's one base price per endpoint isn't always a tier's);
 - a formula route: the listed number has to appear in the formula (Seedance on Pika: $11.3 per M tokens);
 - a unit the route isn't priced by: check by hand.
+fal's one price per endpoint can't show another tier's change, but its model pages have the whole price in words: that
+text is compared with the one saved at the last hand check, and a changed one is a line to check by hand.
 Our RunPod endpoint's `gpu_usd_per_hour` is compared with RunPod's GPU catalog (serverless USD per GPU-hour).
-Providers without a price list are listed with each route's `verified` date. Only price lists are read: nothing here
-costs anything, and nothing writes the YAML (a person fixes it and moves `verified`).
+Providers without a price list are listed with each route's `verified` date. Only price lists and pages are read:
+nothing here costs anything, and nothing writes the YAML (a person fixes it and moves `verified`).
 
-A "check by hand" line is settled, and doesn't fail the weekly check, while the provider lists what it did at the last
-hand check (`registry/provider-prices/<provider>.json`, saved with `--update`) and the route's `verified` isn't past the
-lint's age limit.
+A "check by hand" line is settled, and doesn't fail the weekly check, while the provider lists and says what it did at
+the last hand check (`registry/provider-prices/<provider>.json`, saved with `--update`). Without a price text to compare
+(the provider has none, or its page couldn't be read) that lasts only until `verified` is past the lint's age limit.
 """
 
 from __future__ import annotations
@@ -39,6 +41,9 @@ from studio.registry.schema import EnumParam, ModelSpec, Route
 TOLERANCE = 0.005  # relative: a listed price within half a percent of the YAML's is the same price
 NUMBER = re.compile(r"(?<![\w.])\d+(?:\.\d+)?")
 FAL_BATCH = 50  # endpoint ids per pricing call (fal's limit)
+# a fal page's data is a stream of rows, which its scripts push in pieces, each a JSON string
+PUSHED = re.compile(r"self\.__next_f\.push\((\[1,.*?\])\)</script>")
+ROW = re.compile(rb"([0-9a-f]*):(?:T([0-9a-f]+),)?")  # "<id>:<JSON>", up to a newline, or "<id>:T<bytes>,<text>"
 RUNPOD_GPUS = "https://api.runpod.io/v2/catalog/gpus"
 
 # a provider's unit -> (the route pricing basis it compares with, how many of that basis' units one of it is)
@@ -85,9 +90,13 @@ class Feed:
     async def prices(self, endpoints: list[str], fetch: drift.Fetch, settings: Any) -> dict[str, list[Price]]:
         raise NotImplementedError
 
+    async def text(self, endpoint: str, fetch: drift.Fetch) -> str | None:
+        """An endpoint's whole price in words, where the provider's list doesn't have all of it (None: no such text)."""
+        return None
+
 
 class FalFeed(Feed):
-    """fal's pricing API: one base price per endpoint (unit_price, unit, currency)."""
+    """fal's pricing API: one base price per endpoint (unit_price, unit, currency). The model's page has the rest."""
 
     keys = ("fal_key",)
     URL = "https://api.fal.ai/v1/models/pricing"
@@ -116,6 +125,34 @@ class FalFeed(Feed):
                 listed = price(float(p["unit_price"]), unit, self.UNITS if currency == "USD" else {})
                 out.setdefault(p["endpoint_id"], []).append(listed)
         return out
+
+    async def text(self, endpoint: str, fetch: drift.Fetch) -> str | None:
+        status, page = await fetch(drift.FalSource.PAGE + endpoint, {})
+        if status != 200 or not isinstance(page, str):
+            raise drift.Unavailable(f"its page returned {status}")
+        try:
+            data = "".join(json.loads(piece)[1] for piece in PUSHED.findall(page))
+            # this endpoint's own entry: the page has its sibling models' too, each with a price text
+            entry, _ = json.JSONDecoder().raw_decode(data, data.index(f'{{"id":"{endpoint}"'))
+            text = str(entry.get("pricingInfoOverride") or "$undefined")
+            if text.startswith("$$"):  # how the stream writes a text that starts with a dollar sign
+                text = text[1:]
+            elif text.startswith("$"):  # no text, or the id of the row that holds a long one
+                text = "" if text == "$undefined" else _text_row(data, text[1:])
+        except ValueError as exc:
+            raise drift.Unavailable("its page has no price data we can read") from exc
+        return " ".join(text.replace("**", "").split()) or None  # bold and line breaks can change without the price
+
+
+def _text_row(data: str, ref: str) -> str:
+    """The text in one row of a page's data, walked from the start: nothing marks where a text row ends but its length."""
+    raw, at = data.encode(), 0
+    while row := ROW.match(raw, at):
+        end = row.end() + int(row[2], 16) if row[2] else raw.index(b"\n", at) + 1
+        if row[2] and row[1] == ref.encode():
+            return raw[row.end():end].decode()
+        at = end
+    raise ValueError(f"no text row {ref}")
 
 
 class PikaFeed(Feed):
@@ -206,7 +243,8 @@ class Line:
     what: str  # a route id, or a provider and GPU
     problem: str
     verified: date | None
-    settled: bool = False  # a person checked it lately, and the provider still lists what it did then
+    settled: bool = False  # a person checked it, and nothing is new since
+    texts: str = ""  # the price text at the last hand check and now, when it changed
 
 
 @dataclass
@@ -234,15 +272,17 @@ def _endpoints(spec: ModelSpec, template: str) -> list[tuple[str, dict[str, Any]
     return [(endpoint_for(template, dict(c)), dict(c)) for c in itertools.product(*choices)]
 
 
-def load_baseline(root: Path, provider: str) -> dict[str, str]:
-    """What a provider listed for each endpoint at the last hand check: {endpoint: "$0.005 per unit"}."""
+def load_baseline(root: Path, provider: str) -> dict[str, dict[str, str]]:
+    """Each endpoint's price at the last hand check: {endpoint: {"listed": "$0.005 per unit", "text": "Your request…"}}
+    (no "text" when the provider had none)."""
     path = root / f"{provider}.json"
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
 
 
-def save_baseline(root: Path, provider: str, listed: dict[str, str]) -> None:
+def save_baseline(root: Path, provider: str, now: dict[str, dict[str, str]]) -> None:
     root.mkdir(parents=True, exist_ok=True)
-    (root / f"{provider}.json").write_text(json.dumps(listed, indent=1) + "\n", encoding="utf-8", newline="\n")
+    (root / f"{provider}.json").write_text(json.dumps(now, indent=1, ensure_ascii=False) + "\n", encoding="utf-8",
+                                           newline="\n")
 
 
 async def run(reg: Registry, fetch: drift.Fetch, settings: Any, root: Path, *, providers: set[str] | None = None,
@@ -278,24 +318,38 @@ async def run(reg: Registry, fetch: drift.Fetch, settings: Any, root: Path, *, p
         except drift.Unavailable as exc:
             report.unchecked.append(f"{pid}: {exc}")
             continue
-        now = {e: "; ".join(sorted(p.label for p in listed.get(e, []))) or "not listed" for e in sorted(endpoints)}
-        known = load_baseline(root, pid)
+        known, now = load_baseline(root, pid), {}
         for endpoint, routes in sorted(endpoints.items()):
-            was = known.get(endpoint)
-            news = f"; it was {was} at the last hand check" if was and was != now[endpoint] else ""
+            was = known.get(endpoint, {})
+            saved = was.get("text")
+            try:
+                text = read = await feed.text(endpoint, fetch)
+            except drift.Unavailable as exc:
+                report.unchecked.append(f"{pid}'s price text for {endpoint}: {exc}")
+                text, read = saved, None  # not a change, and what was saved stays saved
+            listing = "; ".join(sorted(p.label for p in listed.get(endpoint, []))) or "not listed"
+            now[endpoint] = {"listed": listing, **({"text": text} if text else {})}
+            news = f"; it was {was['listed']} at the last hand check" if was and was["listed"] != listing else ""
+            texts = ""
+            if text != saved:
+                news += "; its price text changed since the last hand check"
+                texts = f"\n  - was: {saved or 'none saved'}\n  - now: {text or 'none'}"
             for spec, route, opts in routes:
                 where, verified = f"{route.id} ({endpoint})", route.pricing.verified
-                settled = was == now[endpoint] and not overdue(verified)
-                if not listed.get(endpoint):
-                    report.check.append(Line(where, f"not in {pid}'s price list{news}", verified, settled))
+                # the same text means every tier's price is the same; without one, a hand check counts only so long
+                settled = was == now[endpoint] and (bool(read) or not overdue(verified))
+                found = [] if listed.get(endpoint) else [("check", f"not in {pid}'s price list")]
                 for p in listed.get(endpoint, []):
                     if (named := options(spec, route, p.spec)) is None:
                         continue
-                    found = compare(route, p, {**opts, **named}, pid)
-                    if found is None:
+                    if (off := compare(route, p, {**opts, **named}, pid)) is None:
                         report.matched += 1
                     else:
-                        getattr(report, found[0]).append(Line(where, found[1] + news, verified, settled))
+                        found.append(off)
+                if texts and not found:  # the listed price is one tier's: the text can change without it
+                    found.append(("check", f"{pid} lists {listing}, which matches the YAML"))
+                for kind, problem in found:
+                    getattr(report, kind).append(Line(where, problem + news, verified, settled, texts))
         if update and now != known:
             save_baseline(root, pid, now)
             report.updated.append(pid)
@@ -345,17 +399,17 @@ def render(report: PriceReport) -> str:
             lines.extend([f"## {title}", "", *[f"- {r}" for r in rows], ""])
 
     def rows(found: list[Line]) -> list[str]:
-        return [f"`{x.what}`: {x.problem} (checked {x.verified})" for x in found]
+        return [f"`{x.what}`: {x.problem} (checked {x.verified}){x.texts}" for x in found]
 
     section("Prices that changed", rows(report.changed))
-    section(f"Check by hand: a new listed price, or last checked over {PRICE_MAX_AGE_DAYS} days ago",
-            rows([x for x in report.check if not x.settled]))
+    section("Check by hand: a new listed price or price text, or no text to compare and last checked over "
+            f"{PRICE_MAX_AGE_DAYS} days ago", rows([x for x in report.check if not x.settled]))
     section("Checked by hand: nothing new since", rows([x for x in report.check if x.settled]))
     section("Couldn't check", report.unchecked)
     section("No price list: check by hand (route, last checked)", report.by_hand)
     if report.needs_a_look:
         lines.append("Fix the route's YAML and move its `verified` date (this check never writes it), then run the check "
-                     "with --update to save the prices listed now.")
+                     "with --update to save the prices and price texts as they are now.")
     if report.updated:
         lines.append(f"Saved the prices {' and '.join(report.updated)} list now in registry/provider-prices/.")
     return "\n".join(lines).rstrip() + "\n"
