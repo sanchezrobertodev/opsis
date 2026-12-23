@@ -104,6 +104,11 @@ def test_a_removed_models_id_runs_the_model_that_replaces_it():
     assert resolve(reg, kling, "t2v", old, None, asked="kling-4.0").params == old  # its own requests aren't touched
 
 
+def test_a_take_its_models_successor_cant_make_says_which_model_is_gone():
+    with pytest.raises(RequestError, match=r"^veo-2 was replaced by Veo 3\.1, which has no 'recast' mode"):
+        resolve(REG, REG.models["veo-3.1"], "recast", {}, None, asked="veo-2")
+
+
 def test_lint_flags_a_replaced_id_that_is_still_here_or_taken_twice():
     a, b = (REG.models[i].model_copy(update={"replaces": ["kling-2.0", *more]})
             for i, more in (("kling-4.0", ["veo-3.1"]), ("veo-3.1", [])))
