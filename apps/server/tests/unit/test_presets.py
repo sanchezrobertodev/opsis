@@ -25,7 +25,7 @@ REG = load_registry(get_settings().resolve_registry_dir())
 
 def preset(**over) -> PresetSpec:
     base = {
-        "id": "t", "name": "T", "category": "look", "summary": "s", "model_id": "kling-3.0", "mode": "i2v",
+        "id": "t", "name": "T", "category": "look", "summary": "s", "model_id": "kling-4.0", "mode": "i2v",
         "prompt": "{subject} walks, {mood}", "inputs": [{"role": "start_image"}],
         "fields": [{"key": "subject", "label": "Who"}, {"key": "mood", "label": "Mood", "required": False}],
         "params": {"duration": 5}, "direction": {"camera_moves": [{"id": "dolly_in"}], "lighting": "golden_hour"},

@@ -90,7 +90,7 @@ def test_a_chain_whose_first_shot_made_nothing_ends():
 
     from studio.pipelines.recipes.cinema import CinemaTakesInput, CinemaTakesRecipe, take_key
 
-    inp = CinemaTakesInput(project_id=uuid.uuid4(), model_id="kling-3.0", takes=2, shots=[
+    inp = CinemaTakesInput(project_id=uuid.uuid4(), model_id="kling-4.0", takes=2, shots=[
         {"key": "sone", "prompt": "a lighthouse"}, {"key": "stwo", "prompt": "the lamp", "continue_from": "sone"},
         {"key": "sthree", "prompt": "the sea", "continue_from": "stwo"}])
     refused = {take_key("sone", n): {"failed": "moderation"} for n in (1, 2)}

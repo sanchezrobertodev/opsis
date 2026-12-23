@@ -229,7 +229,7 @@ async def test_a_saved_style_is_named_in_the_prompt_and_its_pictures_attach(clie
     # a multi-shot take has no prompt of its own: its last shot names the style
     shots = [{"prompt": "a heron lands", "duration": 3}, {"prompt": "it takes off", "duration": 3}]
     multi = await estimate(
-        client, model_id="kling-3.0", mode="multi_shot", params={"shots": shots}, direction={"style": handle}
+        client, model_id="kling-4.0", mode="multi_shot", params={"shots": shots}, direction={"style": handle}
     )
     assert (
         multi["compiled_prompt"]

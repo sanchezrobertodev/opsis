@@ -122,13 +122,13 @@ async def test_angles_are_redrawn_then_animated_between_and_cut(client, in_memor
     picks = [{"asset_id": s["id"], "time": s["metadata"]["time"]} for s in stills]
 
     unordered = await client.post("/pipelines", json={"recipe": "jutsu3d", "input": {
-        "project_id": p["id"], "model_id": "kling-3.0", "prompt": "x", "stills": picks[::-1]}})
+        "project_id": p["id"], "model_id": "kling-4.0", "prompt": "x", "stills": picks[::-1]}})
     assert unordered.status_code == 422 and "time order" in unordered.text
     no_end = await client.post("/pipelines", json={"recipe": "jutsu3d", "input": {
         "project_id": p["id"], "model_id": "wan-vace-depth", "prompt": "x", "stills": picks}})
     assert no_end.status_code == 422 and "start and end frames" in no_end.text
 
-    run = await start(client, "jutsu3d", project_id=p["id"], model_id="kling-3.0", stills=picks,
+    run = await start(client, "jutsu3d", project_id=p["id"], model_id="kling-4.0", stills=picks,
                       prompt="A rain-soaked rooftop at night, a courier in a yellow jacket",
                       params={"aspect_ratio": "16:9"})
     await drain(in_memory_queue)
@@ -157,7 +157,7 @@ async def test_the_depth_pass_drives_a_depth_model_from_a_redrawn_opening_frame(
     depth = (await render(client, p, frames=12))["assets"]["depth"]
     opening = (await render(client, p, frames=1, times=[0]))["stills"]["beauty"][0]
     wrong = await client.post("/pipelines", json={"recipe": "jutsu3d", "input": {
-        "project_id": p["id"], "path": "depth", "model_id": "kling-3.0", "prompt": "x", "depth_asset_id": depth["id"]}})
+        "project_id": p["id"], "path": "depth", "model_id": "kling-4.0", "prompt": "x", "depth_asset_id": depth["id"]}})
     assert wrong.status_code == 422 and "depth-to-video" in wrong.text
 
     est = await client.post("/pipelines/estimate", json={"recipe": "jutsu3d", "input": {

@@ -123,20 +123,20 @@ async def test_validation_errors_are_422(client):
 
 
 async def test_moderation_failure_is_terminal(client):
-    out = await create(client, model_id="kling-3.0", mode="t2v", prompt="x [[mock:fail=moderation]]")
+    out = await create(client, model_id="kling-4.0", mode="t2v", prompt="x [[mock:fail=moderation]]")
     gen = await drive(uuid.UUID(out["id"]))
     assert gen.status == GenStatus.failed and gen.error_code.value == "moderation"
 
 
 async def test_route_unavailable_fails_over_then_fails(client):
-    out = await create(client, model_id="kling-3.0", mode="t2v", prompt="x [[mock:fail=route_unavailable]]")
+    out = await create(client, model_id="kling-4.0", mode="t2v", prompt="x [[mock:fail=route_unavailable]]")
     gen = await drive(uuid.UUID(out["id"]))
     assert gen.status == GenStatus.failed and gen.error_code.value == "route_unavailable"
-    assert gen.routing["tried"] == ["kling-3.0@mock"]
+    assert gen.routing["tried"] == ["kling-4.0@mock"]
 
 
 async def test_ambiguous_submit_goes_unknown_and_user_resolves(client, in_memory_queue):
-    out = await create(client, model_id="kling-3.0", mode="t2v", prompt="x [[mock:ambiguous]]")
+    out = await create(client, model_id="kling-4.0", mode="t2v", prompt="x [[mock:ambiguous]]")
     gen = await drive(uuid.UUID(out["id"]))
     assert gen.status == GenStatus.unknown
     # never resubmitted automatically
@@ -147,7 +147,7 @@ async def test_ambiguous_submit_goes_unknown_and_user_resolves(client, in_memory
 
 
 async def test_cancel_before_submit_stops_worker(client):
-    out = await create(client, model_id="seedance-2.5", mode="t2v", prompt="cancel me")
+    out = await create(client, model_id="seedance-2.6", mode="t2v", prompt="cancel me")
     r = await client.post(f"/generations/{out['id']}/cancel")
     assert r.json()["status"] == "canceled"
     await run_submit(uuid.UUID(out["id"]))
@@ -265,7 +265,7 @@ async def test_files_land_under_media_root(client):
 
 
 async def test_director_compiles_into_the_provider_prompt(client):
-    out = await create(client, model_id="kling-3.0", mode="t2v", prompt="a lighthouse at night",
+    out = await create(client, model_id="kling-4.0", mode="t2v", prompt="a lighthouse at night",
                        direction={"camera_moves": [{"id": "crane_up"}], "lighting": "blue_hour"})
     assert out["request"]["prompt"] == "a lighthouse at night"
     assert out["request"]["compiled_prompt"].startswith("a lighthouse at night, camera: crane shot")
@@ -278,7 +278,7 @@ async def test_director_compiles_into_the_provider_prompt(client):
 
 
 async def test_bad_direction_is_a_validation_error(client):
-    r = await client.post("/generations", json={"model_id": "kling-3.0", "mode": "t2v", "prompt": "x",
+    r = await client.post("/generations", json={"model_id": "kling-4.0", "mode": "t2v", "prompt": "x",
                                                 "direction": {"camera_moves": [{"id": "a"}] * 4}})
     assert r.status_code == 422
 

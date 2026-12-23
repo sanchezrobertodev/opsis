@@ -89,7 +89,7 @@ async def test_mention_attaches_references_on_reference_models(client):
 
 async def test_seedance_uses_its_reference_tokens(client):
     await make_element(client, "Kite", description="a red kite", images=1)
-    e = await estimate(client, model_id="seedance-2.5", mode="omni_reference", prompt="@kite over the bay",
+    e = await estimate(client, model_id="seedance-2.6", mode="omni_reference", prompt="@kite over the bay",
                        params={"duration": 4})
     assert e["compiled_prompt"].startswith("Kite (@Image1), a red kite, over the bay")
 
@@ -99,7 +99,7 @@ async def test_modes_without_reference_slots_describe_in_words(client):
     e = await estimate(client, model_id="veo-3.1", mode="t2v", prompt="@ash waits on the platform", params={"duration": 8})
     assert e["compiled_prompt"].startswith("Ash, a tall man in a grey coat, waits")
     assert any("can't take reference images" in w for w in e["warnings"])
-    k = await estimate(client, model_id="kling-3.0", mode="t2v", prompt="@ash waits")
+    k = await estimate(client, model_id="ltx-2.5", mode="t2v", prompt="@ash waits")
     assert any("make a start frame" in w for w in k["warnings"])
 
 

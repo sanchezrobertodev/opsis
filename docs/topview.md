@@ -29,4 +29,4 @@ documented, so canceling locally does not guarantee that remote generation or bi
 studio conservatively keeps the estimated charge; a confirmed fully refunded failure records zero.
 
 Verification uses intercepted HTTP responses and registry contracts only. Output quality and live account access
-have not been tested. Kling 4.0 remains under the existing daily availability watch.
+have not been tested.

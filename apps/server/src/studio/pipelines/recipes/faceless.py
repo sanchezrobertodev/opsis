@@ -76,7 +76,7 @@ class FacelessInput(BaseModel):
     voice: dict[str, Any] = Field(default_factory=dict, description="Voice model params, e.g. voice_id and tier")
     image_model: str = "nano-banana-3"
     image_params: dict[str, Any] = {}
-    video_model: str = "kling-3.0"
+    video_model: str = "kling-4-flash"
     video_params: dict[str, Any] = {}
     music: bool = True
     music_model: str = "eleven-music"
@@ -205,7 +205,7 @@ class FacelessRecipe(Recipe):
             # sound on a switch, or always (H3: tagged audio), like `llm/enhance.py`
             elif inp.clip_sound and spec.param("generate_audio") is None and "audio" not in spec.tags:
                 errors.append(f"{spec.name} makes clips without sound; turn clip sound off or pick a model with "
-                              "its own sound (Kling 3.0, Seedance 2.5, Veo 3.1)")
+                              "its own sound (Kling 4.0, Seedance 2.6, Veo 3.1)")
         # a star and clip sound apply where they can: a song draws no star (yet) and stills have no sound of their own
         if inp.character and inp.format != "song":
             image = reg.model(inp.image_model)
@@ -294,7 +294,7 @@ class FacelessRecipe(Recipe):
     def _clip_params(self, inp: FacelessInput, reg: Registry, seconds: float) -> dict[str, Any]:
         spec = reg.models[inp.video_model]
         params = clip_params(spec, inp.aspect_ratio, seconds, inp.video_params)
-        if inp.clip_sound and inp.format == "motion":  # priced too: native audio costs more on some models (Kling)
+        if inp.clip_sound and inp.format == "motion":  # priced too: native audio costs more on some models (Veo)
             params = with_param(spec, start_frame_mode(spec).id, params, "generate_audio", True)  # type: ignore[union-attr]
         return params
 

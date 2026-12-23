@@ -136,7 +136,7 @@ async def test_the_price_check_compares_each_route_with_its_providers_list():
     changed = {x.what: x.problem for x in report.changed}
     check = {x.what: x.problem for x in report.check}
     # only a single-rate route is found "changed": one listed price can't settle a tiered one (fal lists $0.14/s
-    # for every Kling 3.0 tier while the bills match the YAML)
+    # for every Kling 4.0 tier while the bills match the YAML)
     assert changed == {
         "solo@fal (toy/solo)": "the YAML says $0.1 per second, fal lists $0.12 per second",
         "wan_core RTX PRO 6000": "the YAML says $3.49/h, RunPod lists $3.79/h",
@@ -184,9 +184,12 @@ async def test_the_real_registry_runs_through_the_check():
     async def fetch(url: str, headers: dict[str, str]) -> tuple[int, Any]:
         if url.startswith(prices.FalFeed.URL):
             return 200, {"prices": []}
-        catalog = {"apis": [{"api_id": e, "display_pricing": PIKA["apis"][0]["display_pricing"]} for e in
-                            ("bytedance/seedance-2.5/text-to-video", "bytedance/seedance-2.5/image-to-video",
-                             "bytedance/seedance-2.5/reference-to-video")]}
+        listed = {"seedance-2.6": {"720p": ("11.3", "6.8"), "1080p": ("12.4", "7.4"), "4k": ("5", "3.1")},
+                  "seedance-2.6-flash": {"720p": ("7.4", "4.5"), "1080p": ("8.2", "5")}}  # without, with a video input
+        catalog = {"apis": [{"api_id": f"bytedance/{m}/{does}", "display_pricing": {"components": [{
+            "unit": {"type": "video_output_token", "quantity": 1000000}, "price_tiers": [
+                {"spec": {"resolution": res}, "sell_usd": usd} for res, both in tiers.items() for usd in both]}]}}
+            for m, tiers in listed.items() for does in ("text-to-video", "image-to-video", "reference-to-video")]}
         return 200, {prices.PikaFeed.URL: catalog, prices.RUNPOD_GPUS: GPUS}[url]
 
     report = await prices.run(reg, fetch, SimpleNamespace(fal_key="k", runpod_api_key="k"))
@@ -198,11 +201,11 @@ async def test_the_real_registry_runs_through_the_check():
 
 
 def test_the_bills_section_puts_the_furthest_off_first():
-    rows = [RouteBill("ltx-2.5@wan_core", 12, 1.80, 1.62), RouteBill("kling-3.0@fal", 3, 1.20, 1.80),
+    rows = [RouteBill("ltx-2.5@wan_core", 12, 1.80, 1.62), RouteBill("kling-4.0@fal", 3, 1.20, 1.80),
             RouteBill("sam-3-video@fal", 1, 0.0, 0.42)]
     text = bills_text(rows, 7)
     lines = [line for line in text.splitlines() if line.startswith("| `")]
     assert lines == ["| `sam-3-video@fal` | 1 | $0.00 | $0.42 | no estimate |",
-                     "| `kling-3.0@fal` | 3 | $1.20 | $1.80 | 1.50 |",
+                     "| `kling-4.0@fal` | 3 | $1.20 | $1.80 | 1.50 |",
                      "| `ltx-2.5@wan_core` | 12 | $1.80 | $1.62 | 0.90 |"]
     assert "No take was corrected" in bills_text([], 7)

@@ -22,7 +22,7 @@ async def test_gallery_lists_presets_with_what_they_need(client):
     assert r.status_code == 200
     by_id = {p["id"]: p for p in r.json()}
     crash = by_id["crash-zoom-reveal"]
-    assert crash["model_name"] == "Kling 3.0" and crash["inputs"][0]["role"] == "start_image"
+    assert crash["model_name"] == "Kling 4.0" and crash["inputs"][0]["role"] == "start_image"
     assert crash["moves"][0]["label"] == "Crash zoom in" and crash["live_price_usd"] > 0
     local = by_id["through-the-keyhole"]
     assert local["local"] is True and local["live_price_usd"] is None
@@ -48,7 +48,7 @@ async def test_render_then_generate(client):
     assert gen.status_code == 201, gen.text
     body = gen.json()
     assert "crash zoom" in body["request"]["compiled_prompt"].lower()
-    assert body["model_id"] == "kling-3.0" and body["mode"] == "i2v"
+    assert body["model_id"] == "kling-4.0" and body["mode"] == "i2v"
 
 
 async def test_unknown_preset_is_404(client):

@@ -27,7 +27,7 @@ def test_h3_takes_voices_within_its_limits():
 
 
 def test_models_without_reference_audio_never_take_voices():
-    kling = REG.models["kling-3.0"]
+    kling = REG.models["kling-4.0"]
     assert voice_mode(kling, set()) is None
     assert not any(takes_voices(kling, m, shot(("a", 5))) for m in kling.modes)
 
@@ -44,7 +44,7 @@ def test_a_local_voice_model_speaks_from_the_speakers_recording():
     take = TakeShot(key="sone", prompt="x", duration=5, direction={"dialogue": lines})
     recipe = CinemaTakesRecipe()
     for voice_model, sample_only_ok in (("qwen3-tts", True), ("eleven-v4", False)):
-        inp = CinemaTakesInput(project_id=uuid.uuid4(), model_id="kling-3.0", takes=1, shots=[take],
+        inp = CinemaTakesInput(project_id=uuid.uuid4(), model_id="kling-4.0", takes=1, shots=[take],
                                voice_model=voice_model)
         assert (recipe.validate(inp, REG) == []) is sample_only_ok, recipe.validate(inp, REG)
     steps = {s.key: s.input for s in recipe.plan(inp.model_copy(update={"voice_model": "qwen3-tts"}), {}, REG)}
@@ -64,7 +64,7 @@ def test_a_picture_lip_sync_model_remakes_the_take_from_its_first_frame():
 
     lines = [{"who": "@nova", "text": "It goes dark tonight.", "voice_id": "v"}]
     take = TakeShot(key="sone", prompt="Nova at the window", duration=5, direction={"dialogue": lines})
-    inp = CinemaTakesInput(project_id=uuid.uuid4(), model_id="kling-3.0", takes=1, shots=[take],
+    inp = CinemaTakesInput(project_id=uuid.uuid4(), model_id="kling-4.0", takes=1, shots=[take],
                            lipsync_model_id="infinitetalk")
     recipe = CinemaTakesRecipe()
     assert recipe.validate(inp, REG) == []

@@ -47,16 +47,16 @@ test("a pinned provider reaches the estimate and says why it can't run in mock m
   await page.addInitScript(() => {
     const d = { prompt: "e2e: a fox in the snow", negativePrompt: "", params: {}, media: {}, takes: 1, direction: {} };
     localStorage.setItem("studio-drafts", JSON.stringify({ version: 3, state: {
-      video: { ...d, modelId: "seedance-2.5", routes: { "seedance-2.5": "seedance-2.5@fal" } }, image: d, edit: d, motion: d,
+      video: { ...d, modelId: "seedance-2.6", routes: { "seedance-2.6": "seedance-2.6@fal" } }, image: d, edit: d, motion: d,
     } }));
   });
   const pinnedEstimate = page.waitForRequest((r) => r.url().endsWith("/registry/estimate")
-    && r.postDataJSON()?.route_policy === "pinned:seedance-2.5@fal");
+    && r.postDataJSON()?.route_policy === "pinned:seedance-2.6@fal");
   await page.goto("/create/video");
   await pinnedEstimate;
 
   const provider = page.getByLabel("Provider", { exact: true });
-  await expect(provider).toHaveValue("seedance-2.5@fal");
+  await expect(provider).toHaveValue("seedance-2.6@fal");
   await expect(provider.locator("option", { hasText: "fal.ai" })).toBeDisabled();
   await expect(provider.locator("option", { hasText: "fal.ai" })).not.toContainText("mock mode"); // said in full below
   await expect(provider.locator("option", { hasText: "Replicate" })).toContainText("mock mode is on");

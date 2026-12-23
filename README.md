@@ -257,11 +257,11 @@ endpoint and a network volume for the 180 GB of model files (about $14 a month);
    **Settings > General**.
 
 To try one paid route at a time, use `PROVIDER_MODE=mixed` with only that route allowed, for example
-`LIVE_ROUTE_ALLOWLIST=kling-3.0@fal`. The price line under Takes names the provider a take will run on, and
+`LIVE_ROUTE_ALLOWLIST=kling-4.0@fal`. The price line under Takes names the provider a take will run on, and
 Settings shows where the money went, by feature and by model.
 
-When a model has more than one provider (Seedance 2.5 on Replicate, Pika or fal; Veo 3.1 on fal or Runway; GPT Image
-2.5 on Codex or fal), the Create form shows a **Provider** select. **Auto (cheapest)**, the default, runs each take on
+When a model has more than one provider (Seedance 2.6 on Replicate, Pika or fal; Veo 3.1 on fal or Runway; GPT Image
+2.6 on Codex or fal), the Create form shows a **Provider** select. **Auto (cheapest)**, the default, runs each take on
 the cheapest provider that can and falls back to the next if it fails. A provider you pick runs every take, including
 "another take" from a take's card, and never falls back. Each option shows its price, and one that can't run the take
 says why (no key, mock mode, ComfyUI isn't running).

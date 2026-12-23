@@ -31,7 +31,7 @@ from studio.pipelines.recipes import get_recipe
 from studio.worker.app import app as worker
 from studio.worker.tasks.pipeline import advance, defer_advance
 
-SHOTS = {"model_id": "kling-3.0", "shots": [{"prompt": "a"}, {"prompt": "b"}]}
+SHOTS = {"model_id": "kling-4.0", "shots": [{"prompt": "a"}, {"prompt": "b"}]}
 VEO = {"model_id": "veo-3.1", "params": {"duration": 4}}
 
 
@@ -100,7 +100,7 @@ async def test_a_waiting_run_takes_a_deploys_plan_so_a_later_revision_keeps_its_
 ):
     from tests.integration.test_pipelines import drain, get, start  # importable once the suite is collected
 
-    entries = [{"model_id": "kling-3.0"}, {"model_id": "seedance-2.5"}]
+    entries = [{"model_id": "kling-4.0"}, {"model_id": "seedance-2.6"}]
     run = await start(client, "compare", prompt="a paper boat", entries=entries)
     await drain(in_memory_queue)
     assert (await get(client, run["id"]))["status"] == "waiting" and await _gens(run["id"]) == 2
@@ -116,7 +116,7 @@ async def test_a_waiting_run_takes_a_deploys_plan_so_a_later_revision_keeps_its_
 async def test_a_deploy_while_takes_render_then_a_revision_keeps_them(client, in_memory_queue, monkeypatch):
     from tests.integration.test_pipelines import drain, start
 
-    entries = [{"model_id": "kling-3.0"}, {"model_id": "seedance-2.5"}]
+    entries = [{"model_id": "kling-4.0"}, {"model_id": "seedance-2.6"}]
     run = await start(client, "compare", prompt="a paper boat", entries=entries)
     # only the advance: the takes are made and left rendering
     for job in sorted(in_memory_queue.jobs.values(), key=lambda j: j["id"]):
@@ -168,7 +168,7 @@ def test_a_take_whose_frame_was_remade_while_it_rendered_isnt_kept_as_a_deploys(
 
 async def _take(s, run: PipelineRun, status: GenStatus, *, held: bool = False) -> Generation:
     """`held`: its provider's answer couldn't be read, so its attempt is unknown and its money reserved."""
-    kw = {"model_id": "kling-3.0", "mode": "t2v", "output_type": "video", "request": {}}
+    kw = {"model_id": "kling-4.0", "mode": "t2v", "output_type": "video", "request": {}}
     g = Generation(
         user_id=run.user_id, group_id=run.id, status=status, estimated_cost_usd=Decimal("0.70"), **kw
     )
@@ -178,7 +178,7 @@ async def _take(s, run: PipelineRun, status: GenStatus, *, held: bool = False) -
         a = GenerationAttempt(
             generation_id=g.id,
             attempt_no=1,
-            route_id="kling-3.0@fal",
+            route_id="kling-4.0@fal",
             provider="fal",
             status=AttemptStatus.unknown,
         )
@@ -337,7 +337,7 @@ async def test_a_bill_booked_on_a_take_whose_outcome_is_unknown_counts_instead_o
         bills = {unknown.id: Decimal("0.42"), canceled.id: Decimal("0.30")}
         for a in (await s.execute(select(GenerationAttempt).where(GenerationAttempt.generation_id.in_(bills)))).scalars():
             s.add(SpendLedger(user_id=run.user_id, entry_type=LedgerEntry.adjustment, amount_usd=bills[a.generation_id],
-                              provider="fal", route_id="kling-3.0@fal", generation_attempt_id=a.id))
+                              provider="fal", route_id="kling-4.0@fal", generation_attempt_id=a.id))
         await s.commit()
         run_id = run.id
     assert await _spent(run_id) == Decimal("0.72")  # the bills, not the bills and the estimates

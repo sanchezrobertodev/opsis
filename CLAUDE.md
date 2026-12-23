@@ -126,7 +126,7 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
 - An output can be decoded on our side when the answer isn't a file: `output: {path: rle, kind: mask_video, decode:
   studio.media.rle:mask_video}` (SAM 3 video's per-frame run-length masks become the matte clip at ingest). Mark
   `unpublished: true` when a provider returns a field its published schema doesn't list (the drift check skips it).
-- Media slots can require `min_side` (px, both sides) and `min_fps` for pictures and clips (Kling O3 Edit: 720, 23 fps), so a
+- Media slots can require `min_side` (px, both sides) and `min_fps` for pictures and clips (Kling 4.0's edit: 700, 23.9 fps), so a
   clip a provider would refuse is turned away before submit with a clear message.
 - Slots can also set `max_pixels` (width × height), `min_aspect` and `max_aspect` (width / height, inclusive).
   These limits require known dimensions and reject oversized or out-of-shape inputs before submission.
@@ -137,10 +137,10 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
   sung over its seconds and the song is as long as its sections together (it sets `duration`). Eleven Music's `song`
   mode parks them as `_song`; `transforms/music.py:song_plan` sends them as the composition plan (music_v2_5 chunks,
   the prompt as global styles) and drops the prompt and length, which a plan can't take.
-- `prompt.dialogue: true` marks models that speak lines written in their prompt (Veo 3.1, Seedance 2.5, Kling 3.0);
+- `prompt.dialogue: true` marks models that speak lines written in their prompt (Veo 3.1, Seedance 2.6, Kling 4.0);
   the director writes `direction.dialogue` into their prompt dialect and warns on other models.
 - `elements: {voice_role: audio_references, voice_token: "Audio {n}"}` marks models that speak in a voice from a
-  recording (MiniMax H3 and H3 Max reference, Seedance 2.5 omni): a mentioned character's voice sample attaches to that
+  recording (MiniMax H3 and H3 Max reference, Seedance 2.6 omni): a mentioned character's voice sample attaches to that
   slot within its limits (and a rule's `max_input_seconds`), and the mention reads "Nova (Image 1; voice Audio 1)".
   The model summary's `voices` flag says so to the web.
 
@@ -330,7 +330,8 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
   modes by what they need, never by model id.
 - Built-in: `sequence` (last-frame chaining + ffmpeg join; also how any model "extends"), `compare` (fan-out +
   pick checkpoint, up to 6 takes: several models, or one model in several styles with each entry's `direction` and
-  `label`), `keyframe` (render a start frame from @character refs, then animate; for Kling), `faceless`
+  `label`), `keyframe` (render a start frame from @character refs, then animate; for models without reference
+  images), `faceless`
   (script -> approve -> block plan -> narration + stills or clips -> music -> assembly -> captions -> thumbnail),
   `object_swap` (track a SAM mask -> edit with 1-3 models -> composite through the matte -> pick),
   `talking_shot` (a picture, a saved character or a clip + script -> TTS -> lipsync on 1-3 models -> pick; or

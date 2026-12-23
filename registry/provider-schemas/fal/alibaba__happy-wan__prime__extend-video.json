@@ -1,0 +1,52 @@
+{
+ "endpoint": "alibaba/happy-wan/prime/extend-video",
+ "variant": null,
+ "input": {
+  "audio": {
+   "type": "boolean",
+   "default": true
+  },
+  "duration": {
+   "type": "integer|null",
+   "default": 5,
+   "minimum": 2,
+   "maximum": 45
+  },
+  "enable_safety_checker": {
+   "type": "boolean",
+   "default": true
+  },
+  "hdr": {
+   "type": "boolean"
+  },
+  "prompt": {
+   "type": "string"
+  },
+  "reference_video_urls": {
+   "type": "array<string>",
+   "maxItems": 9
+  },
+  "resolution": {
+   "type": "string",
+   "enum": [
+    "480p",
+    "720p",
+    "1080p",
+    "4k"
+   ],
+   "default": "1080p"
+  },
+  "video_url": {
+   "type": "string"
+  }
+ },
+ "required": [
+  "prompt",
+  "video_url"
+ ],
+ "output": [
+  "duration",
+  "video"
+ ],
+ "deprecated": false
+}

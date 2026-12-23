@@ -190,7 +190,7 @@ class MediaSlot(_Strict):
     max_pixels: int | None = Field(default=None, gt=0)  # total width * height
     min_aspect: float | None = Field(default=None, gt=0)  # width / height, inclusive
     max_aspect: float | None = Field(default=None, gt=0)
-    min_fps: float | None = None  # for clips (Kling O3 Edit refuses under 23 fps, so 16 fps Wan clips too)
+    min_fps: float | None = None  # for clips (Kling 4.0's edit refuses under 23.9 fps, so 16 fps Wan clips too)
     auto: bool = False  # filled by the studio (a mentioned character's LoRA), never shown in the form
 
 
@@ -221,7 +221,7 @@ class PromptSpec(_Strict):
     max_chars: int = 2000
     dialect: str = "default"
     supports_negative: bool = False
-    # speaks dialogue written into the prompt, with lip sync (Veo 3.1, Seedance 2.5, Kling 3.0 with audio on)
+    # speaks dialogue written into the prompt, with lip sync (Veo 3.1, Seedance 2.6, Kling 4.0)
     dialogue: bool = False
 
 

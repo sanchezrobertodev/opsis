@@ -637,7 +637,7 @@ function ShotInspector({ projectId, launch, doc, number, scene, shot, takes, pat
         {!endFrames ? (
           <p className="text-2xs text-faint">
             The film&rsquo;s model can&rsquo;t end on a picked frame{shot.end_asset_id ? ", so the picked one is left out" : ""}.
-            Cinema Studio, Kling 3.0, Seedance 2.5 and Veo 3.1 can.
+            Cinema Studio can, on any engine.
           </p>
         ) : (
           <TakeGrid takes={closing} picked={shot.end_asset_id ?? null} columns={columns} alt="Closing frame option"
@@ -840,6 +840,7 @@ function FilmSettings({ doc, update }: { doc: CinemaDoc; update: Update }) {
   const current = (id: string) => modelFor(registry?.models ?? [], id)?.id ?? id;  // a removed model's successor
   const engineParam = virtual?.engine_param ?? "engine";
   const engine = String(s.model_params?.[engineParam] ?? virtual?.engines[0]?.id ?? "");
+  const resolution = model?.parameters.find((p) => p.name === "resolution");
   return (
     <div className="flex flex-col gap-5">
       <h2 className="type-title text-base">Film settings</h2>
@@ -883,9 +884,12 @@ function FilmSettings({ doc, update }: { doc: CinemaDoc; update: Update }) {
       <Field label="Aspect">
         <AspectPicker value={s.aspect_ratio} options={["16:9", "9:16", "1:1", "21:9"]} onChange={(v) => set({ aspect_ratio: v })} />
       </Field>
-      <Field label="Resolution">
-        <Segmented label="Resolution" value={s.resolution} options={["480p", "720p", "1080p"] as const} onChange={(v) => set({ resolution: v })} />
-      </Field>
+      {resolution?.type === "enum" && (
+        <Field label="Resolution">
+          <Segmented label="Resolution" value={s.resolution} options={resolution.options.map(String)}
+                     render={(v) => resolution.labels?.[v] ?? v} onChange={(v) => set({ resolution: v })} />
+        </Field>
+      )}
       <Field label="Takes per shot">
         <Slider value={s.takes_per_shot} min={1} max={4} step={1} onChange={(v) => set({ takes_per_shot: v })} />
       </Field>
