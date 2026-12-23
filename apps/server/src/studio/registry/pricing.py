@@ -69,9 +69,10 @@ def media_variables(media: list[Any] | None) -> dict[str, float]:
     `input_video_seconds`, `input_video_frames`, `input_audio_seconds`, `input_images`, per role
     `<role>_seconds` (e.g. `driving_video_seconds`) so a route can price one input and ignore another, and
     `input_video_aspect` (long side over short side of the first clip, 16:9 when unknown) for outputs that keep the
-    clip's shape at a set short side."""
+    clip's shape at a set short side, and `input_video_short` (its short side in px, 720 when unknown) for ones that
+    keep its size."""
     out = {"input_video_seconds": 0.0, "input_video_frames": 0.0, "input_audio_seconds": 0.0, "input_images": 0.0,
-           "input_video_aspect": 16 / 9}
+           "input_video_aspect": 16 / 9, "input_video_short": 720.0}
     shaped = False
     for m in media or []:
         def get(name: str, m: Any = m) -> Any:
@@ -83,6 +84,7 @@ def media_variables(media: list[Any] | None) -> dict[str, float]:
             w, h = get("width"), get("height")
             if not shaped and w and h:
                 out["input_video_aspect"], shaped = max(w, h) / min(w, h), True
+                out["input_video_short"] = min(w, h)
             out["input_video_seconds"] += seconds
             out["input_video_frames"] += seconds * float(get("fps") or DEFAULT_FPS)
         elif kind == "audio":

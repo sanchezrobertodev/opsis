@@ -85,8 +85,8 @@ async def test_a_clip_lip_synced_to_recorded_speech(client, in_memory_queue):
 
     # a model that only animates pictures can't take a clip
     bad = await client.post("/pipelines", json={"recipe": "talking_shot", "input": {
-        "video_asset_id": clip["id"], "audio_asset_id": speech["id"], "models": [{"model_id": "veed-fabric-1.0"}]}})
-    assert bad.status_code == 422 and "VEED Fabric 1.0 can't make a clip speak" in bad.text
+        "video_asset_id": clip["id"], "audio_asset_id": speech["id"], "models": [{"model_id": "veed-fabric-2.0"}]}})
+    assert bad.status_code == 422 and "VEED Fabric 2.0 can't make a clip speak" in bad.text
     both = await client.post("/pipelines", json={"recipe": "talking_shot", "input": {
         "video_asset_id": clip["id"], "script": "Hi", "audio_asset_id": speech["id"],
         "models": [{"model_id": "sync-lipsync-3"}]}})

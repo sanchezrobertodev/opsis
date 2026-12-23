@@ -209,7 +209,7 @@ async def test_the_film_cast_reads_a_member_to_a_line_with_their_profile(monkeyp
 def test_a_figure_is_built_by_modes_found_by_what_they_do():
     built = {m.id: figure_mode(m)[0].id for m in REG.models.values() if figure_mode(m)}  # type: ignore[index]
     assert built["tripo-h3.1"] == "image_to_3d"  # never the several-views or text modes
-    assert set(built) >= {"tripo-h3.1", "trellis-2", "meshy-7.1", "hunyuan-3d-3.1", "tripo-p2"}
+    assert set(built) >= {"tripo-h3.1", "trellis-2", "meshy-7.5", "hunyuan-3d-3.1", "tripo-p2"}
     assert all(REG.models[m].output_type == "3d" for m in built)
     assert (
         rig_mode(REG.models["meshy-rigging"]) is not None and figure_mode(REG.models["meshy-rigging"]) is None

@@ -82,9 +82,10 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
 ## Registry expressions and mapping (generic features; use these before writing code)
 - Price `quantity`/`formula` and route `eta` see the params, `mode`, `duration`, `input_video_seconds`,
   `input_video_frames`, `input_audio_seconds`, `input_images`, and `<role>_seconds` per input (e.g.
-  `driving_video_seconds`; missing inputs count as 0), and `input_video_aspect` (long over short side of the first
-  clip, 16:9 if unknown; for outputs that keep the clip's shape). Functions: `max`, `min`, `round`, `ceil`. Rates can
-  match on `mode` too (`when: {mode: video_edit, resolution: "720p"}`; the most specific match wins).
+  `driving_video_seconds`; missing inputs count as 0), and of the first clip `input_video_aspect` (long over short
+  side, 16:9 if unknown) and `input_video_short` (its short side in px, 720 if unknown), for outputs that keep the
+  clip's shape or size. Functions: `max`, `min`, `round`, `ceil`. Rates can match on `mode` too
+  (`when: {mode: video_edit, resolution: "720p"}`; the most specific match wins).
 - Endpoints can template params: `fal-ai/kling-video/v3/{tier}/motion-control` (map the param `to: null`).
 - A media field ending in `[]` is always sent as a list (`media: {input_video: "video_urls[]"}`).
 - Adapters that learn the real charge return `usage.cost_usd` (RunPod `output.cost`, Runway credits x $0.01);
@@ -119,7 +120,7 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
   `registry/virtual.py:resolve` swaps the request for the engine's before mentions, compiling, routing and pricing.
   Shared params are fitted (durations rounded, unknown values dropped with a warning); `virtual.director` params
   become shot direction. Generations store the base model and `request.via` names the studio.
-- Rules can limit input length while they apply: `max_input_seconds: {input_audio: 30}` (OmniHuman at 1080p). A route
+- Rules can limit input length while they apply: `max_input_seconds: {video_references: 30}` (Kling 4.0). A route
   can too, for itself: `constraints: {media.input_audio: {max_seconds: 11.8}}` (local InfiniteTalk), so longer inputs
   route elsewhere, and for its prompt: `constraints: {prompt: {max_chars: 1000}}` (Veo on Runway; the compiled prompt,
   counted in UTF-16 units).
@@ -550,8 +551,8 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
 - Dubbing (`eleven-dubbing`, op `dub`, "Dub a video" template, `dub` recipe = revoice's steps with the dubbing model):
   ElevenLabs' projects API (`dubbing/project`), the adapter's one async call: submit starts a project with its target
   language, poll follows that language until its FLAC is ready, download re-reads it for a fresh link (signed for an
-  hour). Dubbing v2 $2.20/min (regional accents like `es-MX`), v1 $0.50/min (plain languages only, a rule); a project is
-  charged when made and can't be canceled. `lip_sync: true` re-times the clip's mouths to the dub (`sync-lipsync-3`). TTS word timings land on the asset
+  hour). Dubbing v2.5 and v2 $2.20/min (regional accents like `es-MX`), v1 $0.50/min (plain languages only, a rule); a
+  project is charged when made and can't be canceled. `lip_sync: true` re-times the clip's mouths to the dub (`sync-lipsync-3`). TTS word timings land on the asset
   as `metadata.alignment.words` (`[{text, start, end}]`); the mock times words at a reading pace instead.
 
 ## Faceless Studio and Object Swap
@@ -715,7 +716,7 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
   job's walking or running GLB. `SceneObjects.tsx:Animated` clones the rig (SkeletonUtils), poses it with a paused
   AnimationMixer at `clipTime(...)` for the playhead, and leaves `userData.seek` for the render passes, which pose each
   frame. A model without clips can be rigged from its Animation panel: `meshy-rigging` (op `rig`, role
-  `input_model`; Meshy 7.1 can rig while it generates) returns the rigged GLB plus walking, running and an optional
+  `input_model`; Meshy 7.5 can rig while it generates) returns the rigged GLB plus walking, running and an optional
   library clip, each a `model3d` extra tagged `metadata.clip_source`; the rigged GLB replaces the object's model.
 - Scenes are lit by a studio room generated in the browser (`lib/room.ts`, three.js `RoomEnvironment`; strength
   `settings.environment`, "Room light", default 0.4), so the metal of GLBs from picture-to-3D services reflects it

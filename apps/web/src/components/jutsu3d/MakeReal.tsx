@@ -53,17 +53,20 @@ export function MakeReal({ doc, handleRef, projectId }: {
   const everyKey = renderTimes(doc, "stills");
   const keys = everyKey.slice(0, MAX_ANGLES);
   const ready = inputs?.path === path ? inputs : null;
-  const stillCount = path === "angles" ? keys.length : opening ? 1 : 0;
-  const op = path === "depth" ? "depth_to_video" : path === "real" ? "render_to_real" : stillCount > 1 ? "flf2v" : "i2v";
-  const real = realParams(doc.timeline.duration, doc.timeline.fps);
+  const op = path === "depth" ? "depth_to_video" : path === "real" ? "render_to_real" : keys.length > 1 ? "flf2v" : "i2v";
   const models = (registry?.models ?? []).filter((m) => m.output_type === "video" && m.kind !== "virtual"
     && m.modes.some((x) => (op === "i2v" ? x.animates : x.ops.includes(op))));
   const modelId = models.some((m) => m.id === chosen) ? chosen! : defaultModel(models, PREFERRED[op]);
   const { data: model } = useModel(modelId);
-  // a long timeline is rendered only as far as the model will go
-  const longest = path === "real" ? real.seconds
-    : model?.modes.find((m) => m.ops.includes(op))?.medias.find((s) => s.role === "control_video")?.max_duration_s ?? Infinity;
-  const cut = path === "real" ? real.cut : path === "depth" && doc.timeline.duration > longest;
+  const slots = path === "angles" ? [] : model?.modes.find((m) => m.ops.includes(op))?.medias ?? [];
+  const mustOpen = slots.some((s) => s.role === "start_image" && s.required); // the model takes its look from it
+  const opens = opening || mustOpen;
+  const stillCount = path === "angles" ? keys.length : opens ? 1 : 0;
+  // a long timeline is rendered only as far as the model will go: some are asked for frames, others follow the clip
+  const real = path === "real" && (!model || model.parameters.some((p) => p.name === "num_frames"))
+    ? realParams(doc.timeline.duration, doc.timeline.fps) : null;
+  const longest = real?.seconds ?? slots.find((s) => ["control_video", "input_video"].includes(s.role))?.max_duration_s ?? Infinity;
+  const cut = real ? real.cut : doc.timeline.duration > longest;
 
   const body: RunCreate | null = ready && modelId && prompt.trim() ? {
     recipe: "jutsu3d",
@@ -71,7 +74,7 @@ export function MakeReal({ doc, handleRef, projectId }: {
       project_id: projectId, scene_version: ready.version, path, model_id: modelId, image_model_id: imageModel,
       prompt: prompt.trim(),
       // the scene's shape also sizes the redrawn opening frame; the recipe sends each model only what it takes
-      params: { ...(path === "real" ? real.params : {}), aspect_ratio: doc.settings.aspect_ratio },
+      params: { ...real?.params, aspect_ratio: doc.settings.aspect_ratio },
       stills: ready.stills.map((a) => ({ asset_id: a.id, time: Number(a.metadata?.time ?? 0) })),
       ...(ready.film ? { [path === "real" ? "render_asset_id" : "depth_asset_id"]: ready.film.id } : {}),
     },
@@ -91,8 +94,8 @@ export function MakeReal({ doc, handleRef, projectId }: {
       } else {
         const filmDoc = cut ? { ...doc, timeline: { ...doc.timeline, duration: longest } } : doc;
         const film = await renderScene(handleRef.current, filmDoc, projectId, v, [path === "real" ? "beauty" : "depth"], "film",
-                                       (f) => setRendering(opening ? f * 0.9 : f));
-        const first = opening ? await renderScene(handleRef.current, doc, projectId, v, ["beauty"], "stills", undefined, [0]) : [];
+                                       (f) => setRendering(opens ? f * 0.9 : f));
+        const first = opens ? await renderScene(handleRef.current, doc, projectId, v, ["beauty"], "stills", undefined, [0]) : [];
         setInputs({ path, stills: first.map((m) => m.asset), film: film[0]?.asset ?? null, version: v });
       }
     } catch (err) {
@@ -138,7 +141,7 @@ export function MakeReal({ doc, handleRef, projectId }: {
       </p>
       {path !== "angles" && (
         <label className="flex items-center gap-2 text-xs text-muted">
-          <input type="checkbox" checked={opening} onChange={(e) => setOpening(e.target.checked)} className="accent-[var(--color-tungsten)]" />
+          <input type="checkbox" checked={opens} disabled={mustOpen} onChange={(e) => setOpening(e.target.checked)} className="accent-[var(--color-tungsten)]" />
           Redraw the first frame and open on it
         </label>
       )}

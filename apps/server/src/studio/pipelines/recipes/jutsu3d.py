@@ -124,6 +124,9 @@ class Jutsu3dRecipe(Recipe):
                 f"{spec.name} can't end on a chosen frame, so it can't move between angles; "
                 "pick a model with start and end frames",
             }[inp.path])
+        elif inp.path in DRIVEN and not inp.stills and any(
+                s.role == "start_image" and s.required for s in self._video_mode(inp, spec).medias):
+            errors.append(f"{spec.name} takes its look from the finished first frame: render again with it redrawn")
         if inp.stills:
             image = reg.model(inp.image_model_id)
             if image is None or image.output_type != "image" or ref_mode(image) is None:

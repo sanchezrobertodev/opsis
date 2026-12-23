@@ -1,5 +1,5 @@
 {
- "endpoint": "veed/fabric-1.0",
+ "endpoint": "bytedance/omnihuman/v2",
  "variant": null,
  "input": {
   "audio_url": {
@@ -8,20 +8,16 @@
   "image_url": {
    "type": "string"
   },
-  "resolution": {
-   "type": "string",
-   "enum": [
-    "720p",
-    "480p"
-   ]
+  "prompt": {
+   "type": "null|string"
   }
  },
  "required": [
   "audio_url",
-  "image_url",
-  "resolution"
+  "image_url"
  ],
  "output": [
+  "duration",
   "video"
  ],
  "deprecated": false

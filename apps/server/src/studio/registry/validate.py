@@ -344,7 +344,7 @@ def normalize(
                 errors.append(f"{slot.label or slot.role} must be at least {slot.min_fps:g} fps; this one is "
                               f"{ref.fps:g} fps (raise its frame rate first)")
 
-    for rule in spec.rules:  # inputs some settings can't take (OmniHuman at 1080p: 30 s of audio; Marble: 4 pictures)
+    for rule in spec.rules:  # inputs some settings can't take (Kling 4.0: 30 s of reference clips; Marble: 4 pictures)
         context = {**out, "mode": mode_id}
         if (rule.max_input_seconds or rule.max_inputs) and all(
                 context.get(k) in (v if isinstance(v, list) else [v]) for k, v in rule.when.items()):

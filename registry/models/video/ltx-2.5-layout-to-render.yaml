@@ -1,0 +1,48 @@
+# yaml-language-server: $schema=../../schema/model.schema.json
+# Field names, limits and prices verified 2026-12-23 against fal's OpenAPI and model page
+# (lightricks/ltx-2.5/layout-to-render). Not tried live yet.
+id: ltx-2.5-layout-to-render
+name: LTX-2.5 layout to render
+family: ltx
+vendor: lightricks
+description: >-
+  Turns a 3D or CG render (a 3D blocking picture pass) into a finished shot in the look of one picture, which guides
+  its light, materials and style throughout. Keeps the render's camera, framing, size and length.
+output_type: video
+status: active
+license_tier: commercial_api
+tags: [render-to-real, control, ltx, 3d-blocking]
+prompt: {max_chars: 5000, dialect: default}
+
+modes:
+  - id: render_to_real
+    label: Render to real
+    ops: [render_to_real]
+    medias:
+      # up to 385 frames: 16 s at 24 fps
+      - {role: input_video, kinds: [video], label: 3D render, required: true, max_duration_s: 16, min_side: 512, min_fps: 20}
+      - {role: start_image, kinds: [image], label: First frame (the look), required: true, max_mb: 15}
+
+routes:
+  - id: ltx-2.5-layout-to-render@fal
+    provider: fal
+    modes:
+      render_to_real: {endpoint: lightricks/ltx-2.5/layout-to-render}
+    map:
+      media: {input_video: video_url, start_image: reference_image_url}
+    pricing:
+      # per second by the short side of the clip, which keeps the render's size
+      basis: formula
+      formula: "input_video_seconds * (0.15 if input_video_short <= 720 else 0.20 if input_video_short <= 1080 else 0.30)"
+      verified: 2026-12-23
+      source: https://fal.ai/models/lightricks/ltx-2.5/layout-to-render
+    timeout_s: 1800
+    output: {path: video.url, kind: video}
+
+examples:
+  - name: render_smoke
+    mode: render_to_real
+    prompt: A rain-soaked rooftop at night, a courier in a yellow jacket, neon signs below.
+    media: {input_video: "fixture:videos/clip_3s.mp4", start_image: "fixture:images/keyframe.png"}
+    smoke: true
+    expect: {cost_usd_range: [0, 0.6]}

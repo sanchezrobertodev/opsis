@@ -12,7 +12,7 @@ fields:
   - key: quality
     label: Model
     choices: eleven-dubbing.quality
-    default: dubbing_v2
+    default: dubbing_v2.5
   - key: lip_sync
     label: Lip sync
     default: "false"
