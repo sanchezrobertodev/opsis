@@ -525,7 +525,7 @@ class TemplateRenderIn(ApiModel):
 class EnhanceIn(ApiModel):
     model_id: str
     mode: str
-    prompt: str = Field(min_length=1, max_length=4000)
+    prompt: str = Field(min_length=1, max_length=50_000, description="Up to the model's own limit")
     direction: ShotDirection | None = None
 
 

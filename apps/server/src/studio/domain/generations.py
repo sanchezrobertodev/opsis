@@ -23,7 +23,7 @@ from studio.domain.enums import AssetStatus, AttemptStatus, GenStatus
 from studio.domain.health import load_health
 from studio.providers.factory import adapter_implemented
 from studio.providers.local_status import local_state
-from studio.registry.loader import Registry, get_registry
+from studio.registry.loader import MOCK_PROVIDER, Registry, get_registry
 from studio.registry.routing import Candidate, RoutingEnv, candidates, cheapest_live_estimate
 from studio.registry.schema import Mode, ModelSpec, ShotsParam
 from studio.registry.validate import MediaRef, NormalizedRequest, RequestError, normalize
@@ -418,7 +418,9 @@ async def quick_estimate(
     cands = candidates(reg, spec, req, await routing_env(session, reg))
     chosen = next((c for c in cands if c.eligible), None)
     if chosen is None:
-        raise GenerationRequestError([f"no route can run {spec.name} {m.label.lower()} right now"])
+        why = next((c.reason for c in cands if c.route.provider != MOCK_PROVIDER and mode in c.route.modes), None)
+        raise GenerationRequestError([f"no route can run {spec.name} {m.label.lower()} right now"
+                                      + (f": {why}" if why else "")])
     live = cheapest_live_estimate(cands)
     return (chosen.estimate.usd if chosen.estimate else Decimal("0"),
             live.estimate.usd if live and live.estimate else None)

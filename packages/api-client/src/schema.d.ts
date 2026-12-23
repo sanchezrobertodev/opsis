@@ -2799,7 +2799,10 @@ export interface components {
             model_id: string;
             /** Mode */
             mode: string;
-            /** Prompt */
+            /**
+             * Prompt
+             * @description Up to the model's own limit
+             */
             prompt: string;
             direction?: components["schemas"]["ShotDirection"] | null;
         };

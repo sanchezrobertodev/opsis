@@ -500,11 +500,11 @@ async def test_more_pictures_of_a_character_vary_and_join_its_pictures(client, i
     """Each picture is drawn from the character's own pictures with its own angle, expression and light, and kept
     after the ones it had, so a trained identity gets the varied photos it needs."""
     griffin = await make_griffin(client)
-    r = await client.post("/pipelines/estimate", json={"recipe": "character_photos", "input": {
-        "element_id": griffin["id"], "slug": griffin["slug"], "count": 3}})
-    assert r.status_code == 200 and r.json()["generations"] == 3, r.text
-    run = await start(client, "character_photos", element_id=griffin["id"], slug=griffin["slug"], count=3,
-                      vary=["angle", "expression"])
+    inp = {"element_id": griffin["id"], "slug": griffin["slug"], "count": 3, "vary": ["angle", "expression"],
+           "image_model_id": "gpt-image-2.6"}  # charges per picture it draws from
+    quote = await client.post("/pipelines/estimate", json={"recipe": "character_photos", "input": inp})
+    assert quote.status_code == 200 and quote.json()["generations"] == 3, quote.text
+    run = await start(client, "character_photos", **inp)
     await drain(in_memory_queue)
     done = await get(client, run["id"])
     assert done["status"] == "succeeded", done["error"]
@@ -531,6 +531,8 @@ async def test_more_pictures_of_a_character_vary_and_join_its_pictures(client, i
                                                    PipelineStep.key.like("pic[%")).values(status=StepStatus.failed))
     redo = await client.get(f"/pipelines/{run['id']}/retry/estimate")
     assert redo.status_code == 200 and redo.json()["generations"] == 3, redo.text
+    # with both of its pictures ($0.0083 each a take), not one; the prompts' own cents differ
+    assert redo.json()["live_estimate_usd"] == pytest.approx(quote.json()["live_estimate_usd"], abs=0.005)
 
 
 async def make_griffin(client):

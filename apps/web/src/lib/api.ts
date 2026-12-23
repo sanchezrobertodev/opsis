@@ -39,7 +39,19 @@ function describe(body: unknown): string | undefined {
   if (Array.isArray(b.errors) && b.errors.length) return b.errors.join(" ");
   if (typeof b.message === "string") return b.message;
   if (typeof b.detail === "string") return b.detail;
+  // FastAPI's own refusals: a list of {loc: ["body", "notes"], msg}
+  if (Array.isArray(b.detail) && b.detail.length) {
+    return (b.detail as { loc?: (string | number)[]; msg?: string }[])
+      .map((d) => [d.loc?.slice(1).join("."), d.msg].filter(Boolean).join(": ")).join(". ");
+  }
   return undefined;
+}
+
+/** Why no provider can run a request now, in the most useful route's words: the local engine's, else a real one's. */
+export function noRouteReason(candidates: Schemas["CandidateOut"][]): string {
+  return candidates.find((c) => c.provider_kind === "local")?.reason
+    ?? candidates.find((c) => !c.is_mock)?.reason
+    ?? "No provider can run this right now.";
 }
 
 /** openapi-fetch returns {data, error, response}; turn errors into exceptions for TanStack Query. */

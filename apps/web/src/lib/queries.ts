@@ -277,7 +277,10 @@ export function useCheckAgain() {
   return useMutation({
     mutationFn: (id: string) =>
       unwrap(api.POST("/generations/{generation_id}/check-again", { params: { path: { generation_id: id } } })),
-    onSuccess: (gen) => patchGeneration(qc, gen.id, gen),
+    onSuccess: (gen) => {
+      patchGeneration(qc, gen.id, gen);
+      for (const key of ["run", "runs", "to-check"]) void qc.invalidateQueries({ queryKey: [key] });
+    },
   });
 }
 

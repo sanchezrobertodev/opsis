@@ -17,6 +17,7 @@ import {
   useRun,
 } from "@/lib/runs";
 import { PlanBlocks, ScriptReview } from "@/components/faceless/ScriptReview";
+import { CheckAgain } from "@/components/takes/CheckAgain";
 import { Button, LoadFailed } from "@/components/ui/controls";
 import { type Quote, quotePrice, quoteText } from "./RunQuote";
 import { statusTone, WHEN } from "./Runs";
@@ -276,11 +277,13 @@ function StepRow({ run, step }: { run: Run; step: Step }) {
             ) : (
               <>
                 The provider hasn&rsquo;t confirmed this take stopped (its answer couldn&rsquo;t be read, or it ran out
-                of time), so it&rsquo;s held rather than tried again: a second try could be paid twice. If the provider
-                shows it failed or stopped, mark it failed and the run goes on without it.
+                of time), so it&rsquo;s held rather than tried again: a second try could be paid twice. Check again to
+                fetch a finished result; if the provider shows it failed or stopped, mark it failed and the run goes on
+                without it.
               </>
             )}
           </p>
+          {!step.held && <CheckAgain id={step.generation_id} />}
           <Button type="button" size="sm" disabled={resolve.isPending}
                   onClick={() => resolve.mutate(step.generation_id!, {
                     onError: (e) => toast.error(e instanceof Error ? e.message : "Couldn't mark it failed") })}>
