@@ -43,6 +43,15 @@ export function modelFor(models: ModelSummary[], id: string) {
   return models.find((m) => m.id === id) ?? models.find((m) => m.replaces?.includes(id));
 }
 
+/** A saved id as people read it: the model's name, or for one that was removed its own words, "kling-3.0" as "Kling 3.0",
+ * spelled like the model that took over ("gpt-image-2.5" as "GPT Image 2.5"). */
+export function modelName(models: ModelSummary[], id: string) {
+  const model = modelFor(models, id);
+  if (model?.id === id) return model.name;
+  const spelled = model?.name.split(" ") ?? [];
+  return id.split("-").map((w) => spelled.find((s) => s.toLowerCase() === w) ?? w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
+}
+
 /** Models with at least one mode doing one of `ops`, for this studio's output type. */
 export function modelsFor(models: ModelSummary[], kind: StudioKind, ops: string[] = KINDS[kind].ops) {
   return models.filter(

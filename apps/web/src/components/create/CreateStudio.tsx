@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { type Asset, isActive, viaName } from "@/lib/api";
 import { type Removal, useDeleteGenerations, useGenerations, useRegistry } from "@/lib/queries";
-import { KINDS, modelsFor, type StudioKind } from "@/lib/studioKinds";
+import { KINDS, modelFor, modelName, modelsFor, type StudioKind } from "@/lib/studioKinds";
 import { AssetViewer } from "@/components/library/AssetViewer";
 import { TakeCard } from "@/components/takes/TakeCard";
 import { Button, Dialog, LoadMore } from "@/components/ui/controls";
@@ -42,7 +42,7 @@ export function CreateStudio({
   const removal = useDeleteGenerations();
 
   const models = useMemo(() => modelsFor(registry?.models ?? [], studio, ops), [registry, studio, ops]);
-  const modelsById = useMemo(() => Object.fromEntries((registry?.models ?? []).map((m) => [m.id, m])), [registry]);
+  const registered = registry?.models ?? [];
   const items = gens?.items ?? [];
   // Take numbers count up from the oldest generation in view, like a shooting log.
   const total = items.length;
@@ -111,8 +111,8 @@ export function CreateStudio({
                   key={g.id}
                   gen={g}
                   takeNumber={total - i}
-                  modelName={viaName(g, modelsById[g.model_id]?.name ?? g.model_id)}
-                  modelFamily={modelsById[g.model_id]?.family}
+                  modelName={viaName(g, modelName(registered, g.model_id))}
+                  modelFamily={modelFor(registered, g.model_id)?.family}
                   onOpen={setOpen}
                   selecting={selection.selecting}
                   selected={selection.picked.has(g.id)}
