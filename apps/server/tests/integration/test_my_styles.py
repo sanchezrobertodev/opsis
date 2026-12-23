@@ -46,7 +46,7 @@ def live(monkeypatch):
     def install(look: StyleLook):
         messages = FakeMessages(
             SimpleNamespace(
-                model="claude-sonnet-5-5",
+                model="claude-sonnet-5-6",
                 stop_reason="end_turn",
                 stop_details=None,
                 content=[SimpleNamespace(type="text", text=look.model_dump_json())],
@@ -83,7 +83,7 @@ async def test_the_mock_describes_a_style_for_free_and_the_same_way_each_time(cl
     ]
     assert (await describe(client, picture)).json() == body
     calls = (await client.get("/llm/calls")).json()["calls"]
-    assert calls["style.describe"]["model"] == "claude-sonnet-5-5" and 0 < calls["style.describe"]["usd"] < 1
+    assert calls["style.describe"]["model"] == "claude-sonnet-5-6" and 0 < calls["style.describe"]["usd"] < 1
 
 
 async def test_a_picture_that_cant_go_is_refused_before_any_call(client):

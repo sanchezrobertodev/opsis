@@ -83,7 +83,7 @@ async def test_spend_by_feature_and_model(client):
         await charge(s, user, gen("sync-lipsync-3", "lipsync", project_id=film.id, shot_key="sone"), "0.40")
         await charge(s, user, gen("sync-lipsync-3", "lipsync"), "0.40")
         await charge(s, user, None, "0.03", provider="anthropic", basis={"purpose": "cinema.plan",
-                                                                         "model": "claude-opus-5-5"})
+                                                                         "model": "claude-opus-5-6"})
         await charge(s, user, gen("veo-3.1", "t2v"), "9.00", when=datetime.now(UTC) - timedelta(days=400))
         await s.commit()
 
@@ -98,7 +98,7 @@ async def test_spend_by_feature_and_model(client):
     assert usds == sorted(usds, reverse=True)  # most spent first
     models = delta(month, before, "models")
     assert models["veo-3.1"] == (1.6, 1, 1.6, "Veo 3.1") and models["sync-lipsync-3"][:2] == (0.8, 2)
-    assert models["claude-opus-5-5"][3] == "Claude Opus 5.5" and models["claude-opus-5-5"][0] == 0.03
+    assert models["claude-opus-5-6"][3] == "Claude Opus 5.6" and models["claude-opus-5-6"][0] == 0.03
 
     ever = (await client.get("/budget/breakdown?period=all")).json()
     assert ever["total_usd"] - before_all["total_usd"] == pytest.approx(11.43)

@@ -56,7 +56,7 @@ def test_every_op_in_the_registry_belongs_to_a_feature():
 def test_claude_models_read_as_names():
     from studio.budget.features import claude_name
 
-    assert claude_name("claude-opus-5-5") == "Claude Opus 5.5" and claude_name("claude-haiku-4-5") == "Claude Haiku 4.5"
+    assert claude_name("claude-opus-5-6") == "Claude Opus 5.6" and claude_name("claude-haiku-4-5") == "Claude Haiku 4.5"
 
 
 @pytest.fixture

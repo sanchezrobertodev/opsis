@@ -526,9 +526,9 @@ and action first, then camera, look, audio, extras).
 
 | Task | Model | Effort |
 |---|---|---|
-| Prompt enhance | `claude-sonnet-5-5` | low |
-| Scripts, shot plans, faceless briefs | `claude-opus-5-5` | high, streamed |
-| Take review, LoRA captions | `claude-sonnet-5-5` with vision | — |
+| Prompt enhance | `claude-sonnet-5-6` | low |
+| Scripts, shot plans, faceless briefs | `claude-opus-5-6` | high, streamed |
+| Take review, LoRA captions | `claude-sonnet-5-6` with vision | — |
 
 - Use structured outputs with Pydantic models.
 - Put dialect guides and vocabularies in a byte-stable cached system prefix.

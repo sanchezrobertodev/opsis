@@ -200,8 +200,8 @@ CLAUDE.md                         conventions + "how to add a model" checklist
      character_photos, character_figure) and the Cinema ones (cinema_frames, cinema_takes, cinema_scene,
      cinema_extend, cinema_edit, cinema_cast, cinema_export).
 7. **Claude usage.**
-   - `claude-sonnet-5-5` (Settings' "fast" model): prompt enhancement, vision take-review, rewording refused prompts.
-   - `claude-opus-5-5` (the "smart" model): scripts, shot plans, faceless briefs. Structured outputs via Pydantic.
+   - `claude-sonnet-5-6` (Settings' "fast" model): prompt enhancement, vision take-review, rewording refused prompts.
+   - `claude-opus-5-6` (the "smart" model): scripts, shot plans, faceless briefs. Structured outputs via Pydantic.
    - Load the `claude-api` skill when implementing `llm/client.py`, to get the current SDK specifics right.
 
 ### Data model (Postgres 18, SQLAlchemy 2, Alembic; UUIDv7, timestamptz, USD as `numeric(12,6)`)

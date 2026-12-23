@@ -42,7 +42,7 @@ class FakeMessages:
 
 
 def fake_response(*, text="A red kite climbs over the bay, tail ribbons snapping", stop="end_turn",
-                  model="claude-sonnet-5-5", parsed=True):
+                  model="claude-sonnet-5-6", parsed=True):
     answer = EnhancedPrompt(prompt=text, changes=["Added motion beats"]).model_dump_json()
     return SimpleNamespace(
         model=model, stop_reason=stop, stop_details=SimpleNamespace(category="general_harms") if stop == "refusal" else None,
@@ -83,9 +83,10 @@ def test_request_carries_dialect_direction_and_mention_rules():
 
 
 def test_token_pricing():
-    assert cost("claude-sonnet-5-5", input_tokens=1_000_000, output_tokens=0) == Decimal("2")
-    assert cost("claude-opus-5-5", input_tokens=0, output_tokens=1_000_000) == Decimal("20")
-    assert cost("claude-sonnet-5-5", input_tokens=0, output_tokens=0, cache_read=1_000_000) == Decimal("0.1")
+    assert cost("claude-sonnet-5-6", input_tokens=1_000_000, output_tokens=0) == Decimal("2")
+    assert cost("claude-opus-5-6", input_tokens=0, output_tokens=1_000_000) == Decimal("20")
+    assert cost("claude-sonnet-5-6", input_tokens=0, output_tokens=0, cache_read=1_000_000) == Decimal("0.1")
+    assert cost("claude-opus-5-5", input_tokens=0, output_tokens=1_000_000) == Decimal("20")  # still offered
     assert cost("claude-fable-5-2", input_tokens=1_000_000, output_tokens=1_000_000) == Decimal("48")
     # an id the table doesn't list (one named in .env) is booked at the dearest rates, never too low
     assert cost("claude-fable-9", input_tokens=1_000_000, output_tokens=1_000_000) == Decimal("60")
@@ -98,9 +99,9 @@ async def test_calls_name_the_model_and_a_typical_price(client):
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["mode"] == "mock"  # free now; the prices are what it would cost live
-    assert body["calls"]["enhance"] == {"model": "claude-sonnet-5-5", "name": "Claude Sonnet 5.5",
-                                        "usd": float(cost("claude-sonnet-5-5", input_tokens=1_200, output_tokens=600))}
-    assert body["calls"]["cinema.director"]["name"] == "Claude Opus 5.5"
+    assert body["calls"]["enhance"] == {"model": "claude-sonnet-5-6", "name": "Claude Sonnet 5.6",
+                                        "usd": float(cost("claude-sonnet-5-6", input_tokens=1_200, output_tokens=600))}
+    assert body["calls"]["cinema.director"]["name"] == "Claude Opus 5.6"
     assert all(0 < c["usd"] < 1 for c in body["calls"].values())
 
 
@@ -112,10 +113,11 @@ async def test_settings_pick_which_claude_writes(client, live):
     try:
         assert budget.status_code == 200, budget.text
         body = budget.json()
-        assert body["llm_fast_model"] == "claude-haiku-5-5" and body["llm_smart_model"] == "claude-opus-5-5"
-        assert [m["id"] for m in body["claude_models"]] == ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]
+        assert body["llm_fast_model"] == "claude-haiku-5-5" and body["llm_smart_model"] == "claude-opus-5-6"
+        assert [m["id"] for m in body["claude_models"]] == ["claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5",
+                                                             "claude-opus-5-5", "claude-sonnet-5-5"]
         calls = (await client.get("/llm/calls")).json()["calls"]
-        assert calls["enhance"]["model"] == "claude-haiku-5-5" and calls["faceless.script"]["model"] == "claude-opus-5-5"
+        assert calls["enhance"]["model"] == "claude-haiku-5-5" and calls["faceless.script"]["model"] == "claude-opus-5-6"
 
         r = await client.post("/llm/enhance", json={"model_id": "veo-3.1", "mode": "t2v", "prompt": "a kite, briefly"})
         assert r.status_code == 200, r.text
@@ -148,7 +150,7 @@ async def test_live_call_is_structured_charged_and_cached(client, live):
     assert r.json()["prompt"].startswith("A red kite climbs") and r.json()["mock"] is False
 
     call = messages.calls[0]
-    assert call["model"] == "claude-sonnet-5-5" and call["fallbacks"] == "default"
+    assert call["model"] == "claude-sonnet-5-6" and call["fallbacks"] == "default"
     assert call["betas"] == ["server-side-fallback-2026-07-01"]
     assert call["output_config"] == {"effort": "low", "format": {
         "type": "json_schema", "schema": anthropic.transform_schema(EnhancedPrompt)}}
@@ -156,8 +158,8 @@ async def test_live_call_is_structured_charged_and_cached(client, live):
     rows = await ledger()
     assert len(rows) == before + 1
     row = max(rows, key=lambda e: e.created_at)
-    assert row.amount_usd == cost("claude-sonnet-5-5", input_tokens=900, output_tokens=300)
-    assert row.basis["purpose"] == "enhance" and row.route_id == "anthropic/claude-sonnet-5-5"
+    assert row.amount_usd == cost("claude-sonnet-5-6", input_tokens=900, output_tokens=300)
+    assert row.basis["purpose"] == "enhance" and row.route_id == "anthropic/claude-sonnet-5-6"
 
     again = await client.post("/llm/enhance", json=payload)
     assert again.json()["prompt"] == r.json()["prompt"] and len(messages.calls) == 1  # cached, not re-billed
@@ -179,7 +181,7 @@ async def test_a_fallback_books_the_declined_attempt_too(client, live):
     r = await client.post("/llm/enhance", json={"model_id": "seedance-2.5", "mode": "t2v", "prompt": "a kite falls"})
     assert r.status_code == 200, r.text
     row = max(await ledger(), key=lambda e: e.created_at)
-    assert row.amount_usd == (cost("claude-sonnet-5-5", input_tokens=900, output_tokens=40)
+    assert row.amount_usd == (cost("claude-sonnet-5-6", input_tokens=900, output_tokens=40)
                               + cost("claude-opus-4-8", input_tokens=900, output_tokens=300))
     assert row.estimated  # served by another model than the one asked for
 
@@ -204,6 +206,15 @@ async def test_cut_off_answer_is_reported_and_still_billed(client, live, stop, s
     before = len(await ledger())
     r = await client.post("/llm/enhance", json={"model_id": "veo-3.1", "mode": "t2v", "prompt": "something"})
     assert r.status_code == 502 and says in r.json()["detail"]
+    assert len(await ledger()) == before + 1
+
+
+async def test_an_answer_outside_its_schema_is_thrown_away(client, live):
+    """`schema_enforcement_failed` is billed like any answer, and its text isn't used even when it happens to parse."""
+    live(fake_response(stop="schema_enforcement_failed"))
+    before = len(await ledger())
+    r = await client.post("/llm/enhance", json={"model_id": "veo-3.1", "mode": "t2v", "prompt": "something else"})
+    assert r.status_code == 502 and "expected shape" in r.json()["detail"]
     assert len(await ledger()) == before + 1
 
 
@@ -232,7 +243,7 @@ async def test_a_runs_claude_step_keeps_to_the_runs_cap(client, live):
     try:
         async with session_scope() as s:
             with pytest.raises(llm_client.BudgetBlocked, match=r"the run's \$0\.00 cap would be exceeded"):
-                await llm_client.structured(s, user, purpose="enhance", model="claude-sonnet-5-5", system="s",
+                await llm_client.structured(s, user, purpose="enhance", model="claude-sonnet-5-6", system="s",
                                             prompt="p", output=EnhancedPrompt, mock=lambda: None)
     finally:
         llm_client.CURRENT_RUN.reset(token)

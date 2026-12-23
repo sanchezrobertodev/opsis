@@ -329,7 +329,7 @@ async def test_live_the_references_go_first_and_the_take_last(client, monkeypatc
     )
     messages = FakeMessages(
         SimpleNamespace(
-            model="claude-sonnet-5-5",
+            model="claude-sonnet-5-6",
             stop_reason="end_turn",
             stop_details=None,
             content=[SimpleNamespace(type="text", text=answer.model_dump_json())],
@@ -348,7 +348,7 @@ async def test_live_the_references_go_first_and_the_take_last(client, monkeypatc
     r = await client.post(f"/elements/{ivy['id']}/check", json={"asset_id": picture})
     assert r.status_code == 200, r.text
     body = r.json()
-    assert (body["verdict"], body["mock"], body["model"]) == ("close", False, "claude-sonnet-5-5") and body[
+    assert (body["verdict"], body["mock"], body["model"]) == ("close", False, "claude-sonnet-5-6") and body[
         "cost_usd"
     ] > 0
     (call,) = messages.calls
@@ -362,7 +362,7 @@ async def test_live_the_references_go_first_and_the_take_last(client, monkeypatc
     assert "The first 2 pictures are the references" in content[-1]["text"]
     assert any(row.basis["purpose"] == "character.check" for row in await ledger())
     kept = (await client.get(f"/assets/{picture}")).json()["metadata"]["consistency"][ivy["id"]]
-    assert kept["verdict"] == "close" and kept["model"] == "claude-sonnet-5-5"
+    assert kept["verdict"] == "close" and kept["model"] == "claude-sonnet-5-6"
 
 
 # ---------------------------------------------------------------- quick actions

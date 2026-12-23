@@ -553,8 +553,8 @@ class DescribeStyleOut(ApiModel):
 
 
 class ClaudeCallOut(ApiModel):
-    model: str = Field(description="e.g. claude-sonnet-5-5")
-    name: str = Field(description="e.g. Claude Sonnet 5.5")
+    model: str = Field(description="e.g. claude-sonnet-5-6")
+    name: str = Field(description="e.g. Claude Sonnet 5.6")
     usd: float = Field(description="A typical call at live rates")
 
 
