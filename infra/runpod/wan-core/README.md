@@ -153,7 +153,7 @@ To set one up:
    /stage/models`, with a manifest (`WAN_CORE_MANIFEST`) of just the `ltx` and `vace` groups,
    `umt5_xxl_fp8_e4m3fn_scaled` and `wan_2.1_vae`, then `cp -r /stage/models /workspace/`.
 2. Create the endpoint with the volume attached (one Global Volume or network volumes, never both), the GPU pool and
-   CUDA version above, 100 GB of container disk for the copies, `WAN_CORE_COPY_READERS=32`, and workers 0 to 1: a
+   CUDA version above, 100 GB of container disk for the copies, `WAN_CORE_COPY_READERS=16`, and workers 0 to 1: a
    second worker would copy everything again, so a take waits for the warm one instead.
 3. In the studio's `.env`, set `RUNPOD_WAN_CORE_ENDPOINT` to its id and
    `RUNPOD_WAN_CORE_MODELS=ltx-2.5,wan-vace,wan-vace-depth`, which hides the models whose files it doesn't have.
@@ -161,6 +161,10 @@ To set one up:
 Images up to 0.4.0 don't have the copy step. Build one from this folder, or hand its handler to 0.4.0, as the reference
 endpoint does: `gzip -c handler.py | base64 -w0` in the endpoint's environment as `HANDLER_GZ`, with the start command
 `bash -c 'echo "$HANDLER_GZ" | base64 -d | gunzip > /handler.py && exec /start.sh'`.
+
+The volume's client (GeeseFS) refuses reads once the parts together have too much on the way: `Cannot allocate memory`,
+or an I/O error. With 32 parts at once that ended the first VACE take (2026-12-23) inside its 34.7 GB file, so use 16; the
+handler also tries a refused read again, for up to a minute.
 
 Two RunPod rules to know:
 
