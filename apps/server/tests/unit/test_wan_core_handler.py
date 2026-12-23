@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import errno
 import importlib.util
+import io
 import sys
 import threading
+import time
 import types
 from pathlib import Path
 
@@ -132,6 +135,50 @@ def test_a_file_that_stops_short_is_never_left_as_a_model(handler, volume, monke
     with pytest.raises(OSError, match=f"copied {size} of {size + 100}"):
         handler.copy_models(GRAPH)
     assert not list((handler.COMFY_DIR / "models" / "diffusion_models").iterdir())
+
+
+def read_with(handler, monkeypatch, reader: type[io.FileIO]) -> None:
+    monkeypatch.setattr(handler, "open", lambda path, mode, buffering=-1: reader(path) if mode == "rb"
+                        else open(path, mode, buffering), raising=False)
+
+
+@pytest.mark.parametrize("code, refusals", [(errno.ENOMEM, 3), (errno.EIO, 3), (errno.ENOMEM, 1000), (errno.ENOSPC, 1)])
+def test_a_refused_read_is_tried_again_at_its_place_but_not_forever(handler, volume, monkeypatch, code, refusals):
+    # a Global Volume's client (GeeseFS) refuses reads while the parts together have too much on the way
+    class Refusing(io.FileIO):
+        refused = 0
+
+        def read(self, size=-1):
+            data = super().read(size)  # a read that fails may still move the position
+            if self.refused < refusals:
+                self.refused += 1
+                raise OSError(code, "refused")
+            return data
+
+    read_with(handler, monkeypatch, Refusing)
+    monkeypatch.setattr(handler.time, "sleep", lambda s: None)
+    if refusals == 3:
+        handler.copy_models(GRAPH)
+        for name in ("diffusion_models/big.safetensors", "vae/tiny.safetensors"):
+            assert (handler.COMFY_DIR / "models" / name).read_bytes() == volume[name]
+    else:  # never let up, or an error that waiting can't fix
+        with pytest.raises(OSError, match="refused"):
+            handler.copy_models(GRAPH)
+
+
+def test_a_part_that_fails_stops_the_others(handler, volume, monkeypatch):
+    class FirstFails(io.FileIO):
+        def read(self, size=-1):
+            if self.tell() == 0:
+                raise OSError(errno.ENOTCONN, "volume gone")
+            time.sleep(0.01)  # a byte at a time: the other parts would need 26 s
+            return super().read(1)
+
+    read_with(handler, monkeypatch, FirstFails)
+    started = time.monotonic()
+    with pytest.raises(OSError, match="volume gone"):
+        handler.copy_models(GRAPH)
+    assert time.monotonic() - started < 10
 
 
 async def test_a_take_canceled_while_its_models_copy_is_never_queued(handler, volume, monkeypatch):

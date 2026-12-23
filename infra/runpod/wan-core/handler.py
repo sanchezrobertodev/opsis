@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import errno
 import mimetypes
 import os
 import re
@@ -139,16 +140,28 @@ def copy_models(workflow: dict[str, Any]) -> None:
     """Copy the model files this graph names to ComfyUI's own models folder, where it looks first. A Global Volume gives
     one reader (ComfyUI) about 30 MB/s, and many reads side by side several times that."""
     names = {v for node in workflow.values() for v in (node.get("inputs") or {}).values() if isinstance(v, str)}
-    started = time.monotonic()
+    started, failed = time.monotonic(), threading.Event()
 
     def part(src: Path, tmp: Path, start: int, end: int) -> int:
-        at = start
-        with open(src, "rb", buffering=0) as a, open(tmp, "r+b") as b:
-            a.seek(start)
-            b.seek(start)
-            while at < end and (chunk := a.read(min(4 << 20, end - at))):
-                b.write(chunk)
-                at += len(chunk)
+        at, tries = start, 0
+        with open(src, "rb", buffering=0) as a, open(tmp, "r+b", buffering=0) as b:
+            while at < end and not failed.is_set():
+                a.seek(at)
+                b.seek(at)
+                try:
+                    if not (chunk := a.read(min(4 << 20, end - at))):
+                        break
+                    at, tries = at + b.write(chunk), 0
+                except OSError as exc:
+                    # The volume's client (GeeseFS) refuses reads while the parts together have too much on the way. With
+                    # many parts of one file, the refusal can come out as an I/O error.
+                    if exc.errno not in (errno.ENOMEM, errno.EIO) or tries == 60:
+                        failed.set()  # the other parts would copy on for nothing, at the GPU's price
+                        raise
+                    if not tries:
+                        log(f"{src.name}: {exc.strerror} at {at / 1e9:.1f} GB, trying again")
+                    tries += 1
+                    time.sleep(1)
         return at - start
 
     with _copying:
