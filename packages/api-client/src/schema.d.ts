@@ -1662,12 +1662,18 @@ export interface components {
         };
         /** Body_import_element_elements_import_post */
         Body_import_element_elements_import_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
         };
         /** Body_set_thumbnail_assets__asset_id__thumbnail_post */
         Body_set_thumbnail_assets__asset_id__thumbnail_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
         };
         /** Body_upload_frames_projects__project_id__renders__render_id__frames_post */
@@ -1677,7 +1683,10 @@ export interface components {
         };
         /** Body_upload_uploads_post */
         Body_upload_uploads_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
         };
         /** BoolParam */

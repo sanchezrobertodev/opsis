@@ -6,7 +6,7 @@ import { api, API_URL, type Asset, mediaUrl, unwrap } from "./api";
 import { studioRoom } from "./room";
 
 const SIZE = 384;
-const ROOM_LIGHT = 0.4;
+const ROOM_LIGHT = 0.5;
 
 function blobOf(canvas: HTMLCanvasElement): Promise<Blob> {
   return new Promise((resolve, reject) =>
@@ -23,10 +23,10 @@ export async function modelThumbnail(url: string): Promise<Blob> {
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     const scene = new THREE.Scene();
     scene.background = new THREE.Color("#1c1d20");
-    // metal from picture-to-3D services reflects the room instead of going black
+    // metal from picture-to-3D services reflects the room instead of going black; the room is the fill light too, since
+    // a hemisphere light shows in metal as a flat white cap
     scene.environment = room;
     scene.environmentIntensity = ROOM_LIGHT;
-    scene.add(new THREE.HemisphereLight("#ffffff", "#2a2a2e", 2.2));
     const sun = new THREE.DirectionalLight("#fff4e0", 2.5);
     sun.position.set(3, 5, 4);
     scene.add(sun, gltf.scene);

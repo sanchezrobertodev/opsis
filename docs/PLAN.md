@@ -231,18 +231,29 @@ CLAUDE.md                         conventions + "how to add a model" checklist
 
 ## Phased roadmap (video-first; each phase ships something usable)
 
-**Where it stands (2026-12-12).** The phases below were the plan; all of P0-P7 shipped, and P8's operations work
+**Where it stands (2026-12-23).** The phases below were the plan; all of P0-P7 shipped, and P8's operations work
 continues. Since the open-source release, work ships as versions: each `release/<x.y>` branch collects its PRs and
 merges into `main` as one release. CLAUDE.md describes what the code does now; git history has the details.
 
 | Release | Merged | What it brought |
 |---|---|---|
+| 0.6.0 (`release/0.6`, PRs open) | | The newest models: Claude 5.6, Seedance 2.6, Kling 4.0, HappyWan, Nano Banana 3, GPT Image 2.6, Seedream 5.5, OmniHuman 2, Meshy 7.5. Iris360 panoramas and LTX-2.5 layout to render. Saved work keeps running when a model is replaced. Fixes from the 2026-12-23 analysis, every price checked again, all packages up to date. |
 | 0.5.0 | 2026-12-23 (#149) | Images and characters: one catalog of picture styles, My styles, the character designer's vocabulary and starter characters, looks, casts, profiles, the likeness check, quick actions, trained identities per LoRA base, character export and import. Also the fixes from the 2026-12-07 platform audit and new models (Gemini Omni Flash 1.2, Wan 3.0, FLUX 3.1, Seedance 2.5 at 1080p and 4K). |
 | 0.4.0 | 2026-11-17 (#127) | Settings in four tabs (General, Spending, Providers, Local models), Sign in with ChatGPT for Codex, local model Set up. |
 | 0.3.0 | 2026-11-10 (#124) | Characters' voices in Cinema dialogue; local voices (Qwen3-TTS) and local lip-sync (InfiniteTalk, InfiniteTalk dub); `scripts/setup_local.py`. |
 | 0.2.0 | 2026-11-04 (#117) | Codex in its own container, Kling 4.0 on Runway, your own models and workflows from `data/`, the ElevenLabs voice changer, price freshness checks, choosing a model's provider, the character designer's picture sets. |
 | Open-source release | 2026-10-30 (#72) | Apache-2.0, README, NOTICE, CI. |
 | Phases P0-P7 | 2026-10-06 to 10-29 | The roadmap below, built in mock mode first. |
+
+**Dates to plan for:**
+- **2026-12-31:** ElevenLabs' Default voices expire. The replacements must be deployed before then.
+- **2027-01-04:** fal removes Wan 2.2 and VACE. 0.6 no longer uses them there.
+- **2027-01-08:** World Labs ends the Marble API. Its successor, Atlas, is a separate API with its own account and
+  five steps per world, so explorable worlds need a new adapter and recipe; panoramas keep working.
+- **2027-02-08:** fal removes Hunyuan 3D 3.1, which hides itself that day.
+
+**Next, once tried on a GPU:** the Apache 2.0 speed-up LoRA in the VACE graphs and RealESRGAN for the upscaler
+(today's files are non-commercial), then ComfyUI 0.49 on the PC and in the `wan-core` image.
 
 - **Step 0 — Handoff:**
   1. Save the research reports to `docs/research/`.

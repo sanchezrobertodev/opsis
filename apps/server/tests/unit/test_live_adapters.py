@@ -13,7 +13,6 @@ import fal_client
 import httpx
 import pytest
 import respx
-from google.genai import types
 
 from studio.config import get_settings
 from studio.domain.enums import ErrorClass
@@ -256,14 +255,17 @@ async def test_fal_errors(keys):
     assert exc.value.error_class == ErrorClass.route_unavailable
 
 
-@respx.mock
-@pytest.mark.parametrize("error, ambiguous", [
-    (httpx.ConnectError("refused"), False),        # never reached fal: safe to try again
+DROPPED = pytest.mark.parametrize("error, ambiguous", [
+    (httpx.ConnectError("refused"), False),        # never reached the provider: safe to try again
     (httpx.ConnectTimeout("slow dns"), False),
-    (httpx.ReadTimeout("t"), True),                # sent, no answer: fal may have queued it
+    (httpx.ReadTimeout("t"), True),                # sent, no answer: the provider may have queued it
     (httpx.RemoteProtocolError("server disconnected"), True),
     (httpx.ReadError("reset"), True),
 ])
+
+
+@respx.mock
+@DROPPED
 async def test_a_dropped_submit_is_never_sent_twice(keys, error, ambiguous):
     submit = respx.post(f"{FQ}/fal-ai/x").mock(side_effect=error)
     with pytest.raises(AmbiguousSubmitError if ambiguous else ProviderError) as exc:
@@ -314,12 +316,8 @@ class FakeGenAI:
         self.generated = []
         self.image_bytes = image_bytes
         self.block = block
-        self.aio = SimpleNamespace(models=SimpleNamespace(generate_videos=self._gen_videos, generate_content=self._gen_content),
+        self.aio = SimpleNamespace(models=SimpleNamespace(generate_content=self._gen_content),
                                    operations=SimpleNamespace(get=self._get), files=SimpleNamespace(download=self._download))
-
-    async def _gen_videos(self, model, prompt, image, config):
-        self.generated.append({"model": model, "prompt": prompt, "image": image, "config": config})
-        return SimpleNamespace(name="models/veo-3.1/operations/op1")
 
     async def _get(self, op):
         return self.ops.pop(0)
@@ -342,23 +340,16 @@ def op(done, videos=None, error=None, filtered=None):
     return SimpleNamespace(done=done, error=error, response=resp, result=resp)
 
 
-async def test_veo_lifecycle_with_frames(tmp_path):
-    img = tmp_path / "f.png"
-    img.write_bytes(b"\x89PNG")
+async def test_google_makes_no_videos_but_an_old_take_can_be_checked(tmp_path):
+    with pytest.raises(ProviderError) as refused:
+        await GoogleGenAIAdapter(client=FakeGenAI()).submit(route(), "veo-3.1", {"prompt": "x"}, client_ref="c")
+    assert refused.value.error_class == ErrorClass.route_unavailable  # another route takes over
     video = SimpleNamespace(video=SimpleNamespace(uri="https://generativelanguage.googleapis.com/v1beta/files/v1:download",
                                                   mime_type="video/mp4"))
     fake = FakeGenAI(ops=[op(False), op(True, videos=[video])])
-    a, rt = GoogleGenAIAdapter(client=fake), route()
-    ref = {"inline": str(img), "mime": "image/png"}
-    res = await a.submit(rt, "veo-3.1-generate-preview", {
-        "prompt": "x", "duration_seconds": 8, "aspect_ratio": "16:9", "resolution": "720p", "seed": 3,
-        "image": ref, "last_frame": ref, "reference_images": [ref]}, client_ref="c")
-    call = fake.generated[0]
-    assert call["image"].image_bytes == b"\x89PNG"
-    assert call["config"].duration_seconds == 8 and call["config"].last_frame is not None
-    assert call["config"].reference_images[0].reference_type == types.VideoGenerationReferenceType.ASSET
-    assert (await a.poll(rt, res.job_id)).status == "running"
-    done = await a.poll(rt, res.job_id)
+    a, rt, job_id = GoogleGenAIAdapter(client=fake), route(), "models/veo-3.1/operations/op1"
+    assert (await a.poll(rt, job_id)).status == "running"
+    done = await a.poll(rt, job_id)
     assert done.status == "succeeded"
     dest = tmp_path / "v.mp4"
     assert await a.download(rt, done.outputs[0], dest, tmp_path) == "video/mp4"
@@ -395,6 +386,20 @@ async def test_nano_banana_keeps_a_set_seed(tmp_path):
     assert [g["config"].seed for g in fake.generated] == [42, 43]  # one per picture, so the two still differ
 
 
+@respx.mock
+@DROPPED
+async def test_a_dropped_google_call_is_never_sent_twice(keys, tmp_path, error, ambiguous):
+    """On the SDK's real client, so an upgrade that changes its HTTP library or resends on its own fails here."""
+    call = respx.post("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-image:generateContent")
+    call.mock(side_effect=error)
+    a = GoogleGenAIAdapter()
+    a.store.root = tmp_path / "results"
+    with pytest.raises(ProviderError) as exc:
+        await a.submit(route(kind="image", path="images"), "gemini-3.1-flash-image", {"prompt": "x"}, client_ref="c")
+    assert call.call_count == 1
+    assert exc.value.error_class == ErrorClass.transient and isinstance(exc.value, AmbiguousSubmitError) is ambiguous
+
+
 async def test_a_google_gateway_error_on_submit_is_never_resent(tmp_path):
     from google.genai import errors as genai_errors
 
@@ -402,12 +407,10 @@ async def test_a_google_gateway_error_on_submit_is_never_resent(tmp_path):
         raise genai_errors.ServerError(504, {"error": {"message": "Deadline exceeded", "status": "UNAVAILABLE"}})
 
     fake = FakeGenAI(ops=[])
-    fake.aio.models.generate_videos = fake.aio.models.generate_content = gateway
+    fake.aio.models.generate_content = gateway
     a = GoogleGenAIAdapter(client=fake)
     a.store.root = tmp_path / "results"
-    with pytest.raises(AmbiguousSubmitError):  # Veo may already be rendering (and billing) it
-        await a.submit(route(), "veo-3.1", {"prompt": "x"}, client_ref="c")
-    with pytest.raises(AmbiguousSubmitError):
+    with pytest.raises(AmbiguousSubmitError):  # it may be drawn (and billed) already
         await a.submit(route(kind="image", path="images"), "gemini-nano-banana-3", {"prompt": "x"}, client_ref="c")
     answers = iter([503, 504])
 

@@ -1,5 +1,5 @@
 # yaml-language-server: $schema=../../schema/model.schema.json
-# Prices from ElevenLabs' API pricing page, 2026-10-06. Voice ids are ElevenLabs' Infinity voices (kept for good,
+# Prices from ElevenLabs' API pricing page. Voice ids are ElevenLabs' Infinity voices (kept for good,
 # not for free accounts) and David, from its Voice Library; checked 2026-12-23.
 id: eleven-v4
 name: Eleven v4
@@ -82,7 +82,7 @@ routes:
       rates:
         - {when: {tier: standard}, usd: 0.08}
         - {when: {tier: turbo}, usd: 0.04}
-      verified: 2026-10-06
+      verified: 2026-12-23
       source: https://elevenlabs.io/pricing/api
     timeout_s: 300
     output: {path: audio, kind: audio}
