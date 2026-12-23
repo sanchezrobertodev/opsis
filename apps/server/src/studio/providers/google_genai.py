@@ -1,10 +1,10 @@
-"""Google Gemini API adapter (Veo video, Nano Banana images) via the official `google-genai` SDK.
+"""Google Gemini API adapter (Nano Banana images) via the official `google-genai` SDK.
 
-- Video routes (`output.kind: video`): `generate_videos` starts a long-running operation; the job id is the
-  operation name, polled with `operations.get`. Outputs are deleted by Google after 2 days.
-- Image routes: `generate_content` is synchronous, so submit does the work and parks the bytes in a
-  ResultStore; poll then reports success like any async job.
-Inputs are sent inline (bytes), so nothing is uploaded ahead of time.
+`generate_content` is synchronous, so submit does the work and parks the bytes in a ResultStore; poll then reports
+success like any async job. Inputs are sent inline (bytes), so nothing is uploaded ahead of time.
+
+Google closed Veo on this API on 2026-10-22 and SDK 3 refuses it, so nothing here makes a video. A take from before has
+its operation's name as job id, which poll can still check.
 """
 
 from __future__ import annotations
@@ -39,8 +39,6 @@ from studio.providers.common import (
 )
 from studio.registry.schema import Route
 
-VIDEO_CONFIG_KEYS = ("duration_seconds", "aspect_ratio", "resolution", "seed", "negative_prompt",
-                     "person_generation", "number_of_videos", "enhance_prompt", "fps", "generate_audio")
 IMAGE_SIZES = {"1k": "1K", "2k": "2K", "4k": "4K"}
 SYNC_PREFIX = "sync:"
 BLOCKED_REASONS = ("SAFETY", "PROHIBITED_CONTENT", "IMAGE_SAFETY", "BLOCKLIST", "SPII", "RECITATION")
@@ -89,42 +87,12 @@ class GoogleGenAIAdapter(ProviderAdapter):
             staged.setdefault(m.role, []).append({"inline": str(m.path), "mime": m.mime})
         return staged
 
-    @staticmethod
-    async def _image(ref: Any) -> types.Image | None:
-        if not ref:
-            return None
-        if isinstance(ref, list):
-            ref = ref[0]
-        data = await anyio.Path(ref["inline"]).read_bytes()
-        return types.Image(image_bytes=data, mime_type=ref["mime"])
-
     # ------------------------------------------------------------------ submit
 
     async def submit(self, route: Route, endpoint: str, payload: dict[str, Any], *, client_ref: str) -> SubmitResult:
-        if route.output.kind == "image":
-            return await self._generate_images(endpoint, payload)
-        config: dict[str, Any] = {k: payload[k] for k in VIDEO_CONFIG_KEYS if k in payload}
-        last = await self._image(payload.get("last_frame"))
-        if last is not None:
-            config["last_frame"] = last
-        refs = payload.get("reference_images") or []
-        if refs:
-            config["reference_images"] = [
-                types.VideoGenerationReferenceImage(image=await self._image(r),
-                                                    reference_type=types.VideoGenerationReferenceType.ASSET) for r in refs
-            ]
-        try:
-            op = await self.client.aio.models.generate_videos(
-                model=endpoint, prompt=payload.get("prompt"), image=await self._image(payload.get("image")),
-                config=types.GenerateVideosConfig(**config),
-            )
-        except TimeoutError as exc:
-            raise AmbiguousSubmitError(f"Google submit timed out: {exc!r}") from exc
-        except httpx.HTTPError as exc:
-            raise submit_failure("Google", exc) from exc
-        except Exception as exc:
-            raise self._error(exc, "submit", submitting=True) from exc
-        return SubmitResult(job_id=op.name, raw={"model": endpoint})
+        if route.output.kind != "image":
+            raise ProviderError(ErrorClass.route_unavailable, "Google's Gemini API no longer makes videos")
+        return await self._generate_images(endpoint, payload)
 
     async def _generate_images(self, model: str, payload: dict[str, Any]) -> SubmitResult:
         contents: list[Any] = [payload.get("prompt", "")]

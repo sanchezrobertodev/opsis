@@ -1,7 +1,7 @@
 """Provider payload contracts, verified 2026-10-06 against each provider's published schema.
 
 Sources: fal per-endpoint OpenAPI (https://fal.ai/api/openapi/queue/openapi.json?endpoint_id=...),
-Replicate model schema (bytedance/seedance-2.6), Runway OpenAPI (version 2024-11-06), google-genai 2.28.
+Replicate model schema (bytedance/seedance-2.6), Runway OpenAPI (version 2024-11-06).
 If a provider changes a field, update the registry YAML and the expectation here together.
 """
 
