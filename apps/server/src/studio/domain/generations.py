@@ -465,7 +465,7 @@ async def cancel_generation(session: AsyncSession, gen: Generation) -> Generatio
         remote = attempt.provider_job_id is not None
         attempt.status = AttemptStatus.canceled
         attempt.finished_at = datetime.now(UTC)  # the RunPod bill check shares an hour by who ran when
-        # Providers may bill partial work; P1 adapters report it. Until then release the reservation.
+        # its money is released; `gen_cancel_remote` books the estimate if the provider was already rendering it
         await guard.settle(session, gen.user_id, attempt, None, estimated=True)
         return attempt if remote else None
     return None

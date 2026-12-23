@@ -40,7 +40,7 @@ function clean(d: Direction | undefined): Record<string, unknown> {
     v !== null && v !== undefined && v !== "" && !(Array.isArray(v) && v.length === 0)));
 }
 
-/** The project's look with the shot's own choices on top (mirrors cinema/document.py:merged_direction). */
+/** The project's look with the shot's own choices on top. */
 export function mergedDirection(settings: CinemaSettings, shot: Shot): Record<string, unknown> {
   return { camera_moves: [], ...clean(settings.direction), ...clean(shot.direction) };
 }

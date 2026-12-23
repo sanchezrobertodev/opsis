@@ -40,7 +40,7 @@ in the server's `.env` at that machine's ComfyUI (over Tailscale, for example).
    fails it stops there, and the studio keeps running what it ran.
 6. Makes the new images `:latest`, keeping the ones they replace as `:previous`.
 7. Restarts the Codex runner, API, worker and web app.
-8. Sets the two `tailscale serve` ports once.
+8. Sets the two `tailscale serve` ports.
 9. Checks health, and that the worker stays up for 30 s (the API answers even while the worker crash-loops).
 
 ## Timers

@@ -1,8 +1,8 @@
 """Weekly provider check: what each route sends against the schema its provider publishes now, its price against
 the provider's price list, and its estimates against the bills.
 
-Reads only schema documents (fal per-endpoint OpenAPI, Runway's and ElevenLabs' OpenAPI, World Labs' docs pages;
-Replicate when its key is set), price lists (fal's pricing API, Pika's catalog, RunPod's GPU
+Reads only schema documents (fal per-endpoint OpenAPI and model pages, Runway's and ElevenLabs' OpenAPI, World Labs' docs
+pages; Replicate when its key is set), price lists (fal's pricing API, Pika's catalog, RunPod's GPU
 catalog; `studio/registry/prices.py`) and the spend ledger. Never submits a job, so it costs nothing, and never
 writes a route's price: a person reviews the report and fixes the YAML.
 
@@ -46,15 +46,18 @@ def fetcher(client: httpx.AsyncClient, limit: asyncio.Semaphore) -> drift.Fetch:
 
     async def get(url: str, headers: dict[str, str]) -> tuple[int, Any]:
         async with limit:
-            try:
-                r = await client.get(url, headers=headers)
-            except httpx.HTTPError as exc:
-                return 0, {"error": repr(exc)}
+            for wait in (5, 20, 60, 0):  # fal's price list answers 429 when asked too often
+                try:
+                    r = await client.get(url, headers=headers)
+                except httpx.HTTPError as exc:
+                    return 0, {"error": repr(exc)}
+                if r.status_code != 429 or not wait:
+                    break
+                await asyncio.sleep(wait)
         try:
             return r.status_code, r.json()
-        except ValueError:  # a docs page (World Labs publishes its OpenAPI inside one) comes back as text
-            text = r.headers.get("content-type", "").startswith(("text/plain", "text/markdown"))
-            return r.status_code, r.text if text else None
+        except ValueError:  # a page comes back as text: World Labs' docs hold its OpenAPI, fal's model pages its notices
+            return r.status_code, r.text if r.headers.get("content-type", "").startswith("text/") else None
 
     async def fetch(url: str, headers: dict[str, str]) -> tuple[int, Any]:
         # several routes share one document (Runway, ElevenLabs): read it once

@@ -219,7 +219,7 @@ class PromptSpec(_Strict):
     max_chars: int = 2000
     dialect: str = "default"
     supports_negative: bool = False
-    # speaks dialogue written into the prompt, with lip sync (Veo 3.1, Seedance 2.6, Kling 4.0)
+    # speaks dialogue written into the prompt, with lip sync
     dialogue: bool = False
 
 
@@ -388,7 +388,7 @@ class VirtualSpec(_Strict):
 class ModelSpec(_Strict):
     id: str
     name: str
-    kind: Literal["model", "virtual", "recipe"] = "model"
+    kind: Literal["model", "virtual"] = "model"
     family: str
     vendor: str
     description: str = ""
@@ -407,7 +407,6 @@ class ModelSpec(_Strict):
     camera: dict[str, Any] | None = None
     wraps: list[str] = []
     virtual: VirtualSpec | None = None
-    recipe_id: str | None = None
     routes: list[Route] = []
     examples: list[Example] = []
 

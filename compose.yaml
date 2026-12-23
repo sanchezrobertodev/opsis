@@ -17,7 +17,7 @@ x-server: &server
     DATABASE_URL: postgresql+asyncpg://studio:studio@postgres:5432/studio
     QUEUE_DATABASE_URL: postgresql://studio:studio@postgres:5432/studio
     WEB_ORIGIN: http://localhost:${OPSIS_WEB_PORT:-3000}
-    COMFYUI_URL: ${OPSIS_COMFYUI_URL:-http://host.docker.internal:8188}
+    COMFYUI_URL: ${OPSIS_COMFYUI_URL-http://host.docker.internal:8188}
     # backups run the Postgres 18 client in the worker itself
     PGHOST: postgres
     PGPASSWORD: studio

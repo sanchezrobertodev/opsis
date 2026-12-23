@@ -137,7 +137,7 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
   sung over its seconds and the song is as long as its sections together (it sets `duration`). Eleven Music's `song`
   mode parks them as `_song`; `transforms/music.py:song_plan` sends them as the composition plan (music_v2_5 chunks,
   the prompt as global styles) and drops the prompt and length, which a plan can't take.
-- `prompt.dialogue: true` marks models that speak lines written in their prompt (Veo 3.1, Seedance 2.6, Kling 4.0);
+- `prompt.dialogue: true` marks models that speak lines written in their prompt;
   the director writes `direction.dialogue` into their prompt dialect and warns on other models.
 - `elements: {voice_role: audio_references, voice_token: "Audio {n}"}` marks models that speak in a voice from a
   recording (MiniMax H3 and H3 Max reference, Seedance 2.6 omni): a mentioned character's voice sample attaches to that
@@ -459,6 +459,8 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
   ElevenLabs, World Labs from the OpenAPI block in its public docs pages; Replicate with its key) and reports gone or
   deprecated endpoints, fields a route sends that the endpoint doesn't take, required fields it never sends, choices
   the endpoint rejects (after the model's own rules), and changes since the baselines in `registry/provider-schemas/`.
+  fal announces an endpoint's end only on its model page, so those are read too: give the route a `sunset` with that
+  date and the notice is settled.
   It compares top-level fields only: of a nested one (Marble's `world_prompt`) it sees just the type, i.e. which
   prompt kinds exist, not the fields inside them. The contract tests check every route against those baselines offline. After a reviewed change, fix the
   YAML and run with `--update` (`--provider` limits it).
@@ -735,8 +737,8 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
   balance is billed to the card at month end: keep caps on.
 
 ## Local engine (ComfyUI)
-- `comfy_local` provider = your ComfyUI (0.34) at `COMFYUI_URL` (default http://127.0.0.1:8188; the README's "Open models on your
-  GPU" lists the model files). Local-only models: `wan-2.2-5b` (t2v/i2v), `flux-2-klein-4b` (t2i), `qwen3-tts` (tts
+- `comfy_local` provider = your ComfyUI (0.34) at `COMFYUI_URL` (empty is off; `.env.example` sets
+  http://127.0.0.1:8188; the README's "Open models on your GPU" lists the model files). Local-only models: `wan-2.2-5b` (t2v/i2v), `flux-2-klein-4b` (t2i), `qwen3-tts` (tts
   in nine stock voices, and `clone` from a 2-30 s recording, x-vector only so no transcript; the ComfyUI-Qwen-TTS node
   pack, which downloads its models on first use) and
   `esrgan-video` (op `upscale`: every frame through an upscale model, then scaled to the clip's size times `scale` by

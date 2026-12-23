@@ -3,7 +3,7 @@
 Rates and fields verified 2026-12-23 against Pika's live catalog; the quote behavior on 2026-10-25, with Seedance 2.5.
 No paid generation was run.
 
-Paste the key in **Settings > Keys**, or set `PIKA_API_KEY` in `.env`. No extra SDK is needed.
+Paste the key in **Settings > Providers**, or set `PIKA_API_KEY` in `.env`. No extra SDK is needed.
 Select Seedance 2.6 or 2.6 Flash and pin the Pika provider (`seedance-2.6@pika`, `seedance-2.6-flash@pika`). Without a
 key the live route is unavailable. Existing Mock/Mixed/Live controls still apply; for a restricted trial, use Mixed
 with `LIVE_ROUTE_ALLOWLIST=seedance-2.6@pika`. Cheapest-healthy routing may still prefer Replicate for text/image

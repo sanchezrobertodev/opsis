@@ -137,7 +137,8 @@ docker compose up --build
 ```
 
 Open http://localhost:3000. ComfyUI stays on your machine, next to the GPU: the containers reach it at
-`host.docker.internal:8188` (set `OPSIS_COMFYUI_URL` for another address; on Linux start ComfyUI with `--listen`).
+`host.docker.internal:8188` (set `OPSIS_COMFYUI_URL` for another address, or leave it empty to turn local models off;
+on Linux start ComfyUI with `--listen`).
 Media is kept in `./data` and the database is the same one `pnpm db:up` starts, so you can switch between this and
 `pnpm dev` (not both at once: they use the same ports). `OPSIS_WEB_PORT`, `OPSIS_API_PORT` and `OPSIS_DB_PORT`
 change the ports; rebuild after changing the API's, since the web app is built for it.
@@ -191,11 +192,13 @@ it.
 | LTX-2.5 | Text, a picture, or a first and last frame to video, with sound | 24 GB |
 | Wan Animate-2 | Motion transfer | 24 GB |
 | Wan VACE masked edit | Masked edits (Object swap) | 24 GB |
+| Wan VACE depth | A 3D scene's depth pass to video (3D blocking) | 24 GB |
 
-The memory figures and run times are estimates, apart from Wan 2.2 5B and FLUX.2 klein: the bigger graphs were tuned
-on RunPod's 96 GB card and haven't been measured on a consumer one. Weights larger than the card are streamed from
-system RAM, which is slower, so 64 GB of RAM helps. LTX-2.5 and Animate-2 use int8 files made for the comfy-kitchen
-kernels that ComfyUI 0.34's CUDA 13 build (the portable download) turns on. LTX-2.5's files are gated: accept the
+Opsis leaves a model out on a card smaller than its figure, except Wan 2.2 5B, FLUX.2 klein and Qwen3-TTS, which any
+card may try. The memory figures and run times are estimates, apart from Wan 2.2 5B and FLUX.2 klein: the bigger graphs
+were tuned on RunPod's 96 GB card and haven't been measured on a consumer one. Weights larger than the card are
+streamed from system RAM, which is slower, so 64 GB of RAM helps. LTX-2.5 and Animate-2 use int8 files made for the
+comfy-kitchen kernels that ComfyUI 0.34's CUDA 13 build (the portable download) turns on. LTX-2.5's files are gated: accept the
 license at [huggingface.co/Lightricks/LTX-2.5](https://huggingface.co/Lightricks/LTX-2.5) and set `HF_TOKEN` first,
 in the shell that starts `pnpm dev` or `setup_local.py` (a line in `.env` reaches only the compose containers).
 Every file, its folder and its source are listed in

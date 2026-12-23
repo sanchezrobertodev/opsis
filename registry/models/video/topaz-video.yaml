@@ -58,25 +58,28 @@ routes:
         interp_model: model
       media: {input_video: video_url}
     pricing:
-      # Upscales: per second, assuming up to 1080p output at 30 fps (4x lands near 4K), at least 5 s a job. fal bills
-      # per 10 s of output by resolution, "rounded once per job": a 3 s precision upscale of an 854x480 clip was billed
-      # $0.10 at 2x (1708x960) and $0.10 at 4x (3416x1920) (2026-10-08). Short clips cost $0.10 whatever the
-      # factor; the 4x rate below is a ceiling from the page's 4K price until a clip over 10 s shows the real one.
-      # Interpolation: per new frame, i.e. frames added beyond what the clip already has.
+      # Upscales: per second, assuming up to 1080p output (4x lands near 4K), more above 30 fps, at least 5 s a job.
+      # fal bills per 10 s of output by resolution, "rounded once per job": a 3 s precision upscale of an 854x480 clip
+      # was billed $0.10 at 2x (1708x960) and $0.10 at 4x (3416x1920) (2026-10-08). Short clips cost $0.10 whatever
+      # the factor; the 4x rate below is a ceiling from the page's 4K price until a clip over 10 s shows the real one.
+      # Interpolation: per new frame, i.e. frames added beyond what the clip already has, at least 150 a job. The page
+      # lists 10 s from 30 to 60 fps at 1080p: $0.20 (Aion $0.40); slow motion comes out cheaper than this.
       basis: per_request
       quantity: >-
-        input_video_seconds * max(target_fps * slowdown_factor - input_video_frames / max(input_video_seconds, 0.001), 0)
-        if mode == 'interpolate' else max(input_video_seconds, 5)
+        max(input_video_seconds * target_fps * slowdown_factor - input_video_frames, 150) if mode == 'interpolate'
+        else max(input_video_seconds, 5) * max(1, input_video_frames / max(input_video_seconds, 0.001) / 30)
       rates:
         - {usd: 0.02}
         - {when: {mode: upscale_precision}, usd: 0.02}
-        - {when: {mode: upscale_precision, upscale_factor: 4}, usd: 0.06}
+        - {when: {mode: upscale_precision, upscale_factor: 4}, usd: 0.05}
         - {when: {mode: upscale_generative}, usd: 0.12}
         - {when: {mode: upscale_generative, upscale_factor: 4}, usd: 0.26}
-        - {when: {mode: interpolate}, usd: 0.001}
-        - {when: {mode: interpolate, interp_model: Aion}, usd: 0.00167}
-      verified: 2026-10-08
-      source: https://fal.ai/models/topaz/upscale/video/precision; fal billing events for 3 s 2x and 4x upscales ($0.10 each)
+        - {when: {mode: interpolate}, usd: 0.00067}
+        - {when: {mode: interpolate, interp_model: Aion}, usd: 0.0014}
+      verified: 2026-12-23
+      source: >-
+        https://fal.ai/models/topaz/upscale/video/precision (and /generative, topaz/interpolate/video); fal billing
+        events for 3 s 2x and 4x upscales ($0.10 each)
     output: {path: video.url, kind: video}
 
 examples:

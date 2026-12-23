@@ -38,7 +38,7 @@ routes:
         - {when: {resolution: 512}, usd: 0.25}
         - {when: {resolution: 1024}, usd: 0.30}
         - {when: {resolution: 1536}, usd: 0.35}
-      verified: 2026-10-07
+      verified: 2026-12-23
       source: https://fal.ai/models/fal-ai/trellis-2
     timeout_s: 1800
     output: {path: model_glb.url, kind: model3d}

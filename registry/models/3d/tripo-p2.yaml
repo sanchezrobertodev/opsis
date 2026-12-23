@@ -43,7 +43,7 @@ routes:
         - {when: {texture: true, texture_quality: [fast, standard]}, usd: 1.10}
         - {when: {texture: true, texture_quality: detailed}, usd: 1.20}
         - {when: {texture: true, texture_quality: extreme}, usd: 1.30}
-      verified: 2026-10-07
+      verified: 2026-12-23
       source: https://fal.ai/models/tripo3d/p2/image-to-3d
     timeout_s: 1800
     output: {path: "model_urls.glb.url | model_mesh.url", kind: model3d}

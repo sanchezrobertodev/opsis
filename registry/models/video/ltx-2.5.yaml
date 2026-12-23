@@ -126,7 +126,7 @@ routes:
       rates:
         - {usd: 0.09}
         - {when: {resolution: "1080p"}, usd: 0.13}
-      verified: 2026-10-10
+      verified: 2026-12-23
       source: >-
         fal.ai/models/lightricks/ltx-2.5/text-to-video/fast ($0.09/s 720p, $0.13/s 1080p, audio included; the pricing
         API reports $0.01 units)

@@ -1,6 +1,6 @@
 # Local ComfyUI model storage
 
-Opsis's Settings > Local model storage lets you choose an absolute model folder on the
+Opsis's Settings > Local models lets you choose an absolute model folder on the
 API server's computer. Saving creates the model-type subfolders and checks write access. It changes future
 downloads after ComfyUI restarts; existing files are neither moved nor deleted. Previous locations remain
 in the shared YAML as additional model libraries.

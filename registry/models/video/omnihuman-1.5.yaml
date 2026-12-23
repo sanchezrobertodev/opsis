@@ -46,7 +46,7 @@ routes:
       quantity: input_audio_seconds
       rates:
         - {usd: 0.16}
-      verified: 2026-10-07
+      verified: 2026-12-23
       source: https://fal.ai/models/fal-ai/bytedance/omnihuman/v1.5
     timeout_s: 1800
     output: {path: video.url, kind: video}

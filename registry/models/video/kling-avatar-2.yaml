@@ -40,7 +40,7 @@ routes:
       rates:
         - {when: {tier: standard}, usd: 0.0562}
         - {when: {tier: pro}, usd: 0.115}
-      verified: 2026-11-03
+      verified: 2026-12-23
       source: https://fal.ai/models/fal-ai/kling-video/ai-avatar/v2/standard and /pro
     timeout_s: 1800
     output: {path: video.url, kind: video}

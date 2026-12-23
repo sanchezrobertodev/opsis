@@ -180,11 +180,3 @@ class CinemaDocument(_Doc):
 
     def shot(self, shot_id: str) -> Shot | None:
         return next((shot for _, shot in self.shots() if shot.id == shot_id), None)
-
-
-def merged_direction(settings: Settings, shot: Shot) -> dict[str, Any]:
-    """The project's look with the shot's own choices on top (a field the shot sets wins)."""
-    def chosen(d: ShotDirection) -> dict[str, Any]:  # lists left empty (moves, lights, emotions) choose nothing
-        return {k: v for k, v in d.model_dump(exclude_none=True).items() if v != []}
-
-    return {"camera_moves": [], **chosen(settings.direction), **chosen(shot.direction)}

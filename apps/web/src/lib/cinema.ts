@@ -7,9 +7,6 @@ import type { Direction } from "@/components/create/DirectorPanel";
 import { api, isActive, unwrap } from "./api";
 import { allShots, type Cut } from "./cut";
 
-export type ProjectSummary = Schemas["ProjectSummary"];
-export type Project = Schemas["ProjectOut"];
-export type Revision = Schemas["RevisionOut"];
 export type Take = Schemas["TakeOut"];
 
 /** One spoken line; voice_id overrides the speaker's own voice. */
@@ -214,7 +211,6 @@ export function usePlanShots(id: string) {
 }
 
 export type ProposedCharacter = Schemas["ProposedCharacter"];
-export type CastMember = Schemas["CastMember"];
 
 /** Save a plan's proposed characters as Elements; returns the scenes with their mentions pointed at them. */
 export function useSaveCast(id: string) {
