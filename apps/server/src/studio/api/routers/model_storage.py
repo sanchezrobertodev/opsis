@@ -41,7 +41,7 @@ async def status() -> ModelStorageOut:
     active = None
     try:
         async with httpx.AsyncClient(timeout=3.0) as client:
-            response = await client.get(settings.comfyui_url.rstrip("/") + "/system_stats")
+            response = await client.get(settings.comfyui_url.rstrip("/") + "/api/system_stats")
             response.raise_for_status()
             argv = response.json().get("system", {}).get("argv", [])
             if "--models-directory" in argv:

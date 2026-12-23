@@ -5,7 +5,8 @@
 # move = Wan-Move point trajectories (Wan 2.1 14B, 480p); vace = masked edits (Wan 2.1 VACE 14B, CausVid LoRA);
 # animate2 = Wan Animate-2 motion transfer (distilled, int8; reuses the text encoder, clip vision and VAE above);
 # uni3c = camera copied from a reference clip (Uni3C ControlNet on the core Wan 2.2 experts). Sizes for the last three
-# groups checked 2026-10-08. Licenses: Wan 2.1/2.2, Fun, Wan-Move, VACE, Animate, Uni3C, lightx2v, CausVid are Apache 2.0.
+# groups checked 2026-10-08. Licenses: Wan 2.1/2.2, Fun, Wan-Move, VACE, Animate, Uni3C, lightx2v are Apache 2.0.
+# Not for commercial use: the CausVid LoRA (vace; CC BY-NC 4.0) and the NMKD Siax upscaler (flux-klein).
 # ltx = LTX-2.5 22B distilled (int8) with its Gemma 4 12B text encoder, video and audio VAEs and x2 latent upscaler,
 # the open default for text and image to video since 2026-10-10 (sizes from the Hugging Face tree API that day). The
 # repo is gated: accept the license at huggingface.co/Lightricks/LTX-2.5 and pass HF_TOKEN to the fetcher. License:

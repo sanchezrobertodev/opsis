@@ -164,7 +164,8 @@ class FakeComfy:
         self.interrupted = False
 
     def handler(self, request: httpx.Request) -> httpx.Response:
-        path = request.url.path
+        assert request.url.path.startswith("/api/")  # ComfyUI 0.50 deprecates the bare paths
+        path = request.url.path.removeprefix("/api")
         if path == "/upload/image":
             self.uploads.append("x")
             return httpx.Response(200, json={"name": "abc.png", "subfolder": "opsis", "type": "input"})
@@ -212,8 +213,10 @@ class FakeComfy:
 def fake(monkeypatch):
     fake = FakeComfy()
 
+    real = ComfyLocalAdapter._client
+
     def client(self, timeout: float = 30.0):
-        return httpx.AsyncClient(base_url="http://comfy.test", transport=httpx.MockTransport(fake.handler))
+        return httpx.AsyncClient(base_url=real(self).base_url, transport=httpx.MockTransport(fake.handler))
 
     async def no_socket(self):  # tests feed the listener's events themselves
         return None
@@ -749,7 +752,7 @@ async def test_a_comfyui_too_busy_to_answer_reads_as_running(monkeypatch):
     url, stats = "http://comfy.test", {"devices": [{"name": "cuda:0 GPU"}]}
     monkeypatch.setattr(local_status, "_cache", {})
     with respx.mock:
-        route = respx.get(f"{url}/system_stats")
+        route = respx.get(f"{url}/api/system_stats")
         route.mock(return_value=httpx.Response(200, json=stats))
         assert await local_status.comfy_stats(url) == stats
         local_status._cache[url] = (0.0, stats)  # stale, so it asks again
