@@ -25,7 +25,7 @@ export function verdict(cost: number, balance: Balance | undefined, budget: Budg
   if (cost > today) {
     return {
       tone: "stop",
-      text: `Over today's limit (${usd(Math.max(0, today))} left): it would be held, not run. Raise the limit in Settings to run it.`,
+      text: `Over today's limit (${usd(Math.max(0, today))} left): it won't start. Raise the limit in Settings to run it.`,
     };
   }
   if (balance?.status === "ok" && balance.usd != null) return { tone: "ok", text: "You can afford this." };

@@ -5,7 +5,8 @@ family: esrgan
 vendor: community
 description: >-
   Sharper, larger clips on your own GPU: every frame goes through an ESRGAN upscale model in your ComfyUI
-  (4x NMKD Siax by default), keeping the frame rate and sound. Free; clips up to 5 s at 720p.
+  (4x NMKD Siax by default, licensed for non-commercial use only), keeping the frame rate and sound. Free; clips up
+  to 5 s at 720p.
 output_type: video
 status: preview
 license_tier: open_restricted   # depends on the upscale model; check its card (NMKD Siax: non-commercial)

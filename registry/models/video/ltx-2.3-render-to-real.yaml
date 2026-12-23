@@ -66,7 +66,7 @@ routes:
       formula: >-
         num_frames * (720 if resolution == '720p' else 480) ** 2 * input_video_aspect / 1000000 * 0.0024075
         * (4 if enable_detail_refine else 1)
-      verified: 2026-10-09
+      verified: 2026-12-23
       source: "https://api.fal.ai/v1/models/pricing?endpoint_id=fal-ai/ltx-2.3-quality/render-to-real ($0.0024075/MP)"
     timeout_s: 1800
     output: {path: video.url, kind: video}

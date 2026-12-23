@@ -2,7 +2,7 @@ id: crash-zoom-reveal
 name: Crash zoom reveal
 category: camera
 summary: The camera slams in on someone the moment they notice something.
-model_id: kling-3.0
+model_id: kling-4.0
 mode: i2v
 inputs:
   - {role: start_image, label: Your photo}

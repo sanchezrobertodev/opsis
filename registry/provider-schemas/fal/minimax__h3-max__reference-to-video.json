@@ -28,6 +28,10 @@
   "end_image_url": {
    "type": "null|string"
   },
+  "generate_audio": {
+   "type": "boolean",
+   "default": true
+  },
   "image_url": {
    "type": "null|string"
   },
@@ -42,6 +46,11 @@
   },
   "prompt_expansion_mode": {
    "type": "string",
+   "enum": [
+    "disabled",
+    "balanced",
+    "quality"
+   ],
    "default": "balanced"
   },
   "reference_audio_urls": {
@@ -74,11 +83,13 @@
   },
   "sync_mode": {
    "type": "boolean"
+  },
+  "target_audio_url": {
+   "type": "null|string"
   }
  },
  "required": [
-  "prompt",
-  "prompt_expansion_mode"
+  "prompt"
  ],
  "output": [
   "expanded_prompt",

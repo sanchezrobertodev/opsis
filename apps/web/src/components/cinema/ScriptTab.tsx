@@ -82,25 +82,26 @@ export function ScriptTab({ projectId, doc, update, onPlanned, launch }: {
       <div className="min-h-0 overflow-y-auto p-6 scrollbar-quiet">
         <div className="flex max-w-3xl flex-col gap-5">
           <Field label="Logline" htmlFor="logline">
-            <input id="logline" value={doc.logline} onChange={(e) => update((d) => ({ ...d, logline: e.target.value }))}
+            <input id="logline" value={doc.logline} maxLength={600} onChange={(e) => update((d) => ({ ...d, logline: e.target.value }))}
                    placeholder="One sentence: who wants what, and what stands in the way"
                    className="h-10 rounded-[var(--radius-control)] border border-line-soft bg-bay px-3 text-sm outline-none placeholder:text-faint focus:border-tungsten/60" />
           </Field>
           <Field label="Script" htmlFor="script" hint="Scene headings, action and dialogue. Plain prose works too.">
-            <textarea id="script" value={doc.script} onChange={(e) => update((d) => ({ ...d, script: e.target.value }))}
+            <textarea id="script" value={doc.script} maxLength={40000} onChange={(e) => update((d) => ({ ...d, script: e.target.value }))}
                       rows={20} placeholder={"EXT. HARBOUR - DAWN\n\nA fishing boat slips out past the breakwater..."}
                       className="resize-y rounded-[var(--radius-control)] border border-line-soft bg-bay px-3 py-2 font-mono text-[13px] leading-relaxed outline-none placeholder:text-faint focus:border-tungsten/60" />
           </Field>
         </div>
       </div>
       <aside className="flex min-h-0 flex-col gap-5 overflow-y-auto border-t border-line-soft p-5 scrollbar-quiet lg:border-t-0 lg:border-l">
-        <Field label="Cast" hint="Saved characters, places and props. Claude writes them into shots as @mentions.">
+        <Field label="Cast" hint={`Saved characters, places and props, up to ${MAX_CAST}. Claude writes them into shots as @mentions.`}>
           {elements?.length ? (
             <ul className="flex flex-wrap gap-1.5">
               {elements.map((e) => (
                 <li key={e.id}>
                   <button type="button" onClick={() => toggleCast(e.slug)} aria-pressed={doc.cast.includes(e.slug)}
-                          className={cn("rounded-full border px-2.5 py-1 text-xs transition-colors",
+                          disabled={room <= 0 && !doc.cast.includes(e.slug)}
+                          className={cn("rounded-full border px-2.5 py-1 text-xs transition-colors disabled:opacity-40",
                                         doc.cast.includes(e.slug) ? "border-tungsten/60 bg-raised text-chalk" : "border-line-soft text-muted hover:text-chalk")}>
                     @{e.slug}
                   </button>
@@ -113,7 +114,7 @@ export function ScriptTab({ projectId, doc, update, onPlanned, launch }: {
           <Slider value={maxShots} min={2} max={40} step={1} onChange={setMaxShots} format={(v) => `${v} shots`} />
         </Field>
         <Field label="Notes for the director (optional)" htmlFor="plan-notes">
-          <textarea id="plan-notes" value={notes} onChange={(e) => setNotes(e.target.value)} rows={3}
+          <textarea id="plan-notes" value={notes} maxLength={2000} onChange={(e) => setNotes(e.target.value)} rows={3}
                     placeholder="Mostly handheld; keep the lighthouse in frame"
                     className="resize-y rounded-[var(--radius-control)] border border-line-soft bg-bay px-3 py-2 text-sm outline-none placeholder:text-faint focus:border-tungsten/60" />
         </Field>

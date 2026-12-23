@@ -97,6 +97,7 @@ def lip_key(shot: str, n: int) -> str:
 
 
 LINE_GAP_S = 0.35
+MAX_RUN_SHOTS = 200  # as many as the cut holds (cinema/document.py:Cut.items)
 
 
 # ---------------------------------------------------------------- hero frames
@@ -110,8 +111,8 @@ class FrameShot(BaseModel):
 
 class CinemaFramesInput(BaseModel):
     project_id: uuid.UUID
-    shots: list[FrameShot] = Field(min_length=1, max_length=40)
-    image_model_id: str = "nano-banana-2"
+    shots: list[FrameShot] = Field(min_length=1, max_length=MAX_RUN_SHOTS)
+    image_model_id: str = "nano-banana-3"
     aspect_ratio: str = "16:9"
     count: int = Field(4, ge=1, le=9, description="Frames per shot: 4 makes a 2 x 2 grid, 9 a 3 x 3 one")
     which: Literal["start", "end"] = Field("start", description="Opening frames, or closing frames a take ends on")
@@ -330,7 +331,7 @@ class CinemaTakesInput(BaseModel):
     model_id: str
     params: dict[str, Any] = {}
     takes: int = Field(2, ge=1, le=4)
-    shots: list[TakeShot] = Field(min_length=1, max_length=40)
+    shots: list[TakeShot] = Field(min_length=1, max_length=MAX_RUN_SHOTS)
     voice_model: str = Field("eleven-v4", description="Voices dialogue on models that don't speak it themselves")
     lipsync_model_id: str = Field("sync-lipsync-3", description="Lip-syncs those takes to their dialogue")
     dialogue_voices: Literal["characters", "model"] = Field(
@@ -801,7 +802,7 @@ class CinemaExtendInput(BaseModel):
     model_id: str
     params: dict[str, Any] = {}
     duration: int = Field(5, ge=1, le=15)
-    image_model_id: str = Field("nano-banana-2", description="Before: draws the frame the new part starts on")
+    image_model_id: str = Field("nano-banana-3", description="Before: draws the frame the new part starts on")
 
 
 def lead_frame_prompt(prompt: str) -> str:

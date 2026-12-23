@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from studio.director.elements import IMAGES_PER_KIND, style_slug
-from studio.registry.schema import Mode, ModelSpec
+from studio.registry.schema import Mode, ModelSpec, PathsParam
 from studio.registry.virtual import fit_duration
 
 
@@ -15,10 +15,11 @@ def text_mode(spec: ModelSpec) -> Mode | None:
 
 
 def start_frame_mode(spec: ModelSpec) -> Mode | None:
-    """A mode driven by a start frame and a prompt, with no other required inputs."""
+    """A mode driven by a start frame and a prompt, with nothing else it needs (a clip to copy, paths to draw)."""
     for m in spec.modes:
         slot = m.slot("start_image")
-        if slot and m.prompt != "none" and all(s.role == "start_image" or not s.required for s in m.medias):
+        if (slot and m.prompt != "none" and all(s.role == "start_image" or not s.required for s in m.medias)
+                and not any(isinstance(p, PathsParam) and p.min_paths for p in spec.params_for(m.id))):
             return m
     return None
 

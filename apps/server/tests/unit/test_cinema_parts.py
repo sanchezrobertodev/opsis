@@ -5,9 +5,8 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from studio.cinema.document import CinemaDocument, Settings, Shot, merged_direction
+from studio.cinema.document import CinemaDocument
 from studio.cinema.planner import PlannedScene, PlannedShot, ShotPlan, mock_plan, to_scenes
-from studio.director.compiler import ShotDirection
 from studio.director.library import get_library
 from studio.media.timeline import join_graph
 
@@ -44,9 +43,6 @@ def test_document_rules():
         CinemaDocument.model_validate({"scenes": [{"id": "caaa", "shots": [{"id": "caaa"}]}]})
     with pytest.raises(ValidationError):
         CinemaDocument.model_validate({"scenes": [{"shots": [{"id": "Bad Id"}]}]})
-    settings = Settings(direction=ShotDirection(genre="noir", lighting="low_key"))
-    shot = Shot(direction=ShotDirection(lighting="golden_hour"))
-    assert merged_direction(settings, shot) == {"genre": "noir", "lighting": "golden_hour", "camera_moves": []}
 
 
 def test_join_graph_mixes_cuts_and_fades():
@@ -90,7 +86,7 @@ def test_a_chain_whose_first_shot_made_nothing_ends():
 
     from studio.pipelines.recipes.cinema import CinemaTakesInput, CinemaTakesRecipe, take_key
 
-    inp = CinemaTakesInput(project_id=uuid.uuid4(), model_id="kling-3.0", takes=2, shots=[
+    inp = CinemaTakesInput(project_id=uuid.uuid4(), model_id="kling-4.0", takes=2, shots=[
         {"key": "sone", "prompt": "a lighthouse"}, {"key": "stwo", "prompt": "the lamp", "continue_from": "sone"},
         {"key": "sthree", "prompt": "the sea", "continue_from": "stwo"}])
     refused = {take_key("sone", n): {"failed": "moderation"} for n in (1, 2)}

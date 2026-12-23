@@ -2,7 +2,7 @@
 
 Plans first and spends nothing unless --confirm-spend is given; never exceeds --cap (USD, estimated).
 
-    uv run python scripts/smoke_live.py --routes veo-3.1@fal,kling-3.0@fal --cap 3            # dry run
+    uv run python scripts/smoke_live.py --routes veo-3.1@fal,kling-4.0@fal --cap 3            # dry run
     uv run python scripts/smoke_live.py --routes veo-3.1@fal --cap 3 --confirm-spend         # spends
 
 The API and worker must be running with PROVIDER_MODE=mixed and the routes in LIVE_ROUTE_ALLOWLIST

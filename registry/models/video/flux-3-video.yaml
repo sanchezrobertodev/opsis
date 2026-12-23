@@ -3,7 +3,7 @@
 id: flux-3-video
 name: FLUX 3 Video Edit
 family: flux
-vendor: bfl
+vendor: black-forest-labs
 description: >-
   Black Forest Labs' video editor: fast, cheap instruction edits on clips under 15 s, and extension that
   continues a clip for up to 20 more seconds.
@@ -54,7 +54,7 @@ routes:
         - {when: {mode: edit}, usd: 0.03}
         - {when: {mode: extend, resolution: "720p"}, usd: 0.41}
         - {when: {mode: extend, resolution: "1080p"}, usd: 0.53}
-      verified: 2026-11-03
+      verified: 2026-12-23
       source: https://fal.ai/models/blackforestlabs/flux-3/edit-video and /extend-video; fal billing events for an edit ($0.09) and a 5 s 720p extend ($2.05)
     output: {path: video.url, kind: video}
 

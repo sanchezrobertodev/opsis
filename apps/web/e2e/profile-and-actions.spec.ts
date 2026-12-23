@@ -31,8 +31,8 @@ const LOOKS = ["moves", "shot_sizes", "angles", "lenses", "focal_lengths", "aper
   "light_sources", "light_positions", "light_colors", "palettes", "genres", "pacing", "emotions", "styles"];
 const LIBRARY = Object.fromEntries(LOOKS.map((s) => [s, []]));
 const CALLS = { mode: "mock", verified: "2026-11-01", calls: {
-  "character.profile": { model: "claude-sonnet-5-5", name: "Claude Sonnet 5.5", usd: 0.02 },
-  "character.check": { model: "claude-sonnet-5-5", name: "Claude Sonnet 5.5", usd: 0.03 } } };
+  "character.profile": { model: "claude-sonnet-5-6", name: "Claude Sonnet 5.6", usd: 0.02 },
+  "character.check": { model: "claude-sonnet-5-6", name: "Claude Sonnet 5.6", usd: 0.03 } } };
 const asset = (id: string, title: string) => ({
   id, kind: "image", status: "ready", source: "upload", mime: "image/webp", url: `/media/${id}.webp`, thumb_url: null,
   poster_url: null, filmstrip_url: null, filmstrip_frames: null, proxy_url: null, width: 256, height: 256, duration_ms: null,
@@ -83,10 +83,10 @@ async function studio(page: Page) {
     const request = route.request();
     const where = new URL(request.url()).pathname;
     keep(`${request.method()} ${where}`, request.postDataJSON() ?? {});
-    if (where.endsWith("/draft")) return route.fulfill({ json: { profile: DRAFT, model: "claude-sonnet-5-5", mock: true, cost_usd: 0 } });
+    if (where.endsWith("/draft")) return route.fulfill({ json: { profile: DRAFT, model: "claude-sonnet-5-6", mock: true, cost_usd: 0 } });
     if (where.endsWith("/check")) return route.fulfill({ json: { verdict: "different", summary: "This doesn't look like Maya.",
       differences: [{ aspect: "hair", detail: "long dark hair instead of short silver hair" }],
-      model: "claude-sonnet-5-5", mock: true, cost_usd: 0 } });
+      model: "claude-sonnet-5-6", mock: true, cost_usd: 0 } });
     return route.fulfill({ json: MAYA });
   });
   return sent;

@@ -47,7 +47,7 @@ routes:
     pricing:
       basis: per_output_second
       rates: [{usd: 0.06}]
-      verified: 2026-10-08
+      verified: 2026-12-23
       source: https://docs.runpod.io/public-endpoints/models/wan-2-2-i2v; live 16:9 and 9:16 takes charged $0.30 each (5 s)
     timeout_s: 1800
     output: {path: output.video_url | output.result, kind: video}  # RunPod public endpoints answer with output.result (2026-10-07)

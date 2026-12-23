@@ -1,8 +1,8 @@
 # yaml-language-server: $schema=../../schema/model.schema.json
-# Verified 2026-10-19: ElevenLabs Dubbing API (POST /v1/dubbing/project, multipart `file`, `target_language`, `model_id`
-# dubbing_v1 | dubbing_v2, optional `source_language`; the language target's `outputs.lossless_audio` is FLAC), the
-# supported-languages page (v1: base tags only) and the API pricing page (v2 $2.20/min; v1 $0.50/min without watermark,
-# per source minute and target language).
+# Verified 2026-12-23: ElevenLabs Dubbing API (POST /v1/dubbing/project, multipart `file`, `target_language`, `model_id`
+# dubbing_v1 | dubbing_v2 | dubbing_v2.5, optional `source_language`; the language target's `outputs.lossless_audio` is
+# FLAC), the supported-languages page (v1: base tags only) and the API pricing page (v2.5 and v2 $2.20/min; v1
+# $0.50/min without watermark, per source minute and target language).
 id: eleven-dubbing
 name: ElevenLabs Dubbing
 family: elevenlabs
@@ -37,14 +37,15 @@ parameters:
   - name: quality
     label: Model
     type: enum
-    default: dubbing_v2
-    options: [dubbing_v2, dubbing_v1]
-    labels: {dubbing_v2: "Dubbing v2: best, regional accents ($2.20/min)", dubbing_v1: "Dubbing v1: cheaper ($0.50/min)"}
+    default: dubbing_v2.5
+    options: [dubbing_v2.5, dubbing_v2, dubbing_v1]
+    labels: {dubbing_v2.5: "Dubbing v2.5: best, dubs singing too ($2.20/min)", dubbing_v2: "Dubbing v2 ($2.20/min)",
+             dubbing_v1: "Dubbing v1: cheaper ($0.50/min)"}
 
 rules:
   - when: {quality: dubbing_v1}
     require: {target_language: [es, en, pt, fr, de, it, ja, ko, zh, hi, ar, ru, nl, pl, tr, sv, id, fil, uk, vi]}
-    message: Dubbing v1 takes plain languages only; pick Dubbing v2 for a regional accent.
+    message: Dubbing v1 takes plain languages only; pick Dubbing v2.5 for a regional accent.
 
 modes:
   - id: dub
@@ -71,7 +72,7 @@ routes:
       rates:
         - {usd: 0.036667}  # $2.20 a minute
         - {when: {quality: dubbing_v1}, usd: 0.008333}  # $0.50 a minute
-      verified: 2026-10-19
+      verified: 2026-12-23
       source: https://elevenlabs.io/pricing/api
     eta: "60 + 2 * (input_audio_seconds + input_video_seconds)"
     timeout_s: 3600

@@ -164,7 +164,8 @@ class FakeComfy:
         self.interrupted = False
 
     def handler(self, request: httpx.Request) -> httpx.Response:
-        path = request.url.path
+        assert request.url.path.startswith("/api/")  # ComfyUI 0.50 deprecates the bare paths
+        path = request.url.path.removeprefix("/api")
         if path == "/upload/image":
             self.uploads.append("x")
             return httpx.Response(200, json={"name": "abc.png", "subfolder": "opsis", "type": "input"})
@@ -212,8 +213,10 @@ class FakeComfy:
 def fake(monkeypatch):
     fake = FakeComfy()
 
+    real = ComfyLocalAdapter._client
+
     def client(self, timeout: float = 30.0):
-        return httpx.AsyncClient(base_url="http://comfy.test", transport=httpx.MockTransport(fake.handler))
+        return httpx.AsyncClient(base_url=real(self).base_url, transport=httpx.MockTransport(fake.handler))
 
     async def no_socket(self):  # tests feed the listener's events themselves
         return None
@@ -566,8 +569,8 @@ def test_ltx_payloads_fill_their_wan_core_templates():
 
 
 def test_vace_depth_on_wan_core_keeps_an_opening_frame_or_plays_the_whole_depth():
-    """Jutsu 3D's depth pass after fal's VACE retires: with an opening frame it replaces the depth's first frame and a
-    one-frame mask keeps it; without, the depth plays from frame 0 and nothing is masked."""
+    """3D blocking's depth pass: an opening frame replaces the depth's first frame and a one-frame mask keeps it;
+    without one, the depth plays from frame 0 and nothing is masked."""
     spec = REG.models["wan-vace-depth"]
     route = spec.route("wan-vace-depth@wan_core")
     depth = MediaRef("control_video", "d", "video", duration_ms=4000, fps=24, width=1280, height=720)
@@ -590,22 +593,6 @@ def test_vace_depth_on_wan_core_keeps_an_opening_frame_or_plays_the_whole_depth(
     vace = graph["18"]["inputs"]
     assert warnings == [] and vace["control_video"] == ["12", 0] and graph["12"]["inputs"]["batch_index"] == 0
     assert "control_masks" not in vace and "reference_image" not in vace and "15" not in graph and "17" not in graph
-
-    # past 5 s, more than one reference or a set aspect it's fal's until fal retires it, then refused with the reason
-    from datetime import UTC, datetime
-
-    def routes(media, params, now):
-        e = RoutingEnv(provider_mode="live", live_allowlist=set(), has_key=lambda p: p != "comfy_local",
-                       has_adapter=lambda a: True, reachable=lambda p: p != "comfy_local", now=now)
-        cands = candidates(REG, spec, normalize(spec, "depth_video", "x", params, media), e)
-        return [c.route.id for c in cands if c.eligible], {c.route.id: c.reason for c in cands}
-
-    assert routes([depth], {}, datetime(2027, 1, 5, tzinfo=UTC))[0] == ["wan-vace-depth@wan_core"]
-    long = MediaRef("control_video", "d", "video", duration_ms=8000, fps=24, width=1280, height=720)
-    for media, params in (([long], {}), ([depth, ref, ref], {}), ([depth], {"aspect_ratio": "1:1"})):
-        assert routes(media, params, datetime(2026, 12, 20, tzinfo=UTC))[0] == ["wan-vace-depth@fal"]
-    eligible_after, why = routes([long], {}, datetime(2027, 1, 5, tzinfo=UTC))
-    assert eligible_after == [] and "takes at most 5 s of control_video" in why["wan-vace-depth@wan_core"]
 
 
 def test_ltx_fal_fallback_rounds_up_to_its_lengths_and_skips_square():
@@ -765,7 +752,7 @@ async def test_a_comfyui_too_busy_to_answer_reads_as_running(monkeypatch):
     url, stats = "http://comfy.test", {"devices": [{"name": "cuda:0 GPU"}]}
     monkeypatch.setattr(local_status, "_cache", {})
     with respx.mock:
-        route = respx.get(f"{url}/system_stats")
+        route = respx.get(f"{url}/api/system_stats")
         route.mock(return_value=httpx.Response(200, json=stats))
         assert await local_status.comfy_stats(url) == stats
         local_status._cache[url] = (0.0, stats)  # stale, so it asks again

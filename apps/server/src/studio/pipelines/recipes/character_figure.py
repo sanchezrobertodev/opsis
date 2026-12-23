@@ -80,7 +80,7 @@ class CharacterFigureInput(BaseModel):
 class CharacterFigureRecipe(Recipe):
     id = "character_figure"
     name = "3D figure"
-    summary = "A saved character as a 3D model (GLB), rigged to move, for 3D Jutsu."
+    summary = "A saved character as a 3D model (GLB), rigged to move, for 3D blocking."
     Input = CharacterFigureInput
 
     def title(self, inp: CharacterFigureInput) -> str:

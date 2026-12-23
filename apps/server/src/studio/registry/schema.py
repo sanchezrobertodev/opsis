@@ -29,8 +29,7 @@ MediaRole = Literal[
     "driving_video",  # motion transfer: whose movement is copied
     "input_image",  # an image a tool works on (segmentation)
     "training_data",  # a zip of pictures a trainer learns from (LoRA training)
-    "lora",  # LoRA weights; on two-expert models (Wan 2.2) the low-noise expert's
-    "lora_high",  # the high-noise expert's LoRA weights (Wan 2.2)
+    "lora",  # LoRA weights
     "input_model",  # a 3D model (GLB) a tool works on (rigging)
 ]
 # mask / mask_video: black-and-white mattes (white = the selected object), kept apart from ordinary media
@@ -191,7 +190,7 @@ class MediaSlot(_Strict):
     max_pixels: int | None = Field(default=None, gt=0)  # total width * height
     min_aspect: float | None = Field(default=None, gt=0)  # width / height, inclusive
     max_aspect: float | None = Field(default=None, gt=0)
-    min_fps: float | None = None  # for clips (Kling O3 Edit refuses under 23 fps, so 16 fps Wan clips too)
+    min_fps: float | None = None  # for clips (Kling 4.0's edit refuses under 23.9 fps, so 16 fps Wan clips too)
     auto: bool = False  # filled by the studio (a mentioned character's LoRA), never shown in the form
 
 
@@ -208,7 +207,7 @@ class Mode(_Strict):
 
 class Rule(_Strict):
     """Cross-param constraint, e.g. Veo: 1080p/4k require an 8 s duration. `max_input_seconds` limits how long an
-    input may be while the rule applies (OmniHuman: 30 s of audio at 1080p), `max_inputs` how many files a slot takes
+    input may be while the rule applies (Kling 4.0: 30 s of reference clips), `max_inputs` how many files a slot takes
     (Marble: 4 pictures, 8 in reconstruction mode)."""
 
     when: dict[str, Scalar | list[Scalar]]
@@ -222,7 +221,7 @@ class PromptSpec(_Strict):
     max_chars: int = 2000
     dialect: str = "default"
     supports_negative: bool = False
-    # speaks dialogue written into the prompt, with lip sync (Veo 3.1, Seedance 2.5, Kling 3.0 with audio on)
+    # speaks dialogue written into the prompt, with lip sync
     dialogue: bool = False
 
 
@@ -346,6 +345,9 @@ class Route(_Strict):
     output: OutputSpec = OutputSpec()
     notes: str | None = None
 
+    def retired(self, today: date) -> bool:
+        return self.sunset is not None and today >= self.sunset
+
 
 class Example(_Strict):
     name: str
@@ -388,12 +390,13 @@ class VirtualSpec(_Strict):
 class ModelSpec(_Strict):
     id: str
     name: str
-    kind: Literal["model", "virtual", "recipe"] = "model"
+    kind: Literal["model", "virtual"] = "model"
     family: str
     vendor: str
     description: str = ""
     output_type: OutputType
     status: Literal["active", "preview", "deprecated", "shutdown"] = "active"
+    replaces: list[str] = []  # ids of models removed from the registry whose saved films, presets and runs use this one
     license_tier: Literal["commercial_api", "open_permissive", "open_restricted", "non_commercial"] = "commercial_api"
     tags: list[str] = []
     prompt: PromptSpec = PromptSpec()
@@ -406,7 +409,6 @@ class ModelSpec(_Strict):
     camera: dict[str, Any] | None = None
     wraps: list[str] = []
     virtual: VirtualSpec | None = None
-    recipe_id: str | None = None
     routes: list[Route] = []
     examples: list[Example] = []
 

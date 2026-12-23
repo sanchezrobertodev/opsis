@@ -105,7 +105,8 @@ own and `local_only: true` (so it never goes onto the RunPod volume):
 
 ## 5. Try it and test it
 
-Start ComfyUI (Opsis looks for it at `COMFYUI_URL`, default `http://127.0.0.1:8188`), open the studio its ops
+Start ComfyUI (Opsis looks for it at `COMFYUI_URL`; `.env.example` has
+`http://127.0.0.1:8188`, and empty turns local models off), open the studio its ops
 belong to and pick the model. If ComfyUI lacks a node class or file, the route says which instead of failing
 mid-run. Then:
 

@@ -79,7 +79,7 @@ def test_extra_charges_add_per_reference():
     from studio.config import get_settings
     from studio.registry.loader import load_registry
 
-    route = load_registry(get_settings().resolve_registry_dir()).model("gpt-image-2.5").route("gpt-image-2.5@fal")
+    route = load_registry(get_settings().resolve_registry_dir()).model("gpt-image-2.6").route("gpt-image-2.6@fal")
     params = {"quality": "high", "aspect_ratio": "4:3", "num_images": 1}
     ref = {"role": "image_references", "kind": "image", "duration_ms": None, "width": 1024, "height": 1024}
     t2i = estimate(route.pricing, params, mode="t2i")

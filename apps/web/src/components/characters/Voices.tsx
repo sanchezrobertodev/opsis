@@ -5,7 +5,8 @@ import { useState } from "react";
 import { toast } from "sonner";
 import type { MediaSlot } from "@/lib/api";
 import type { SlotAsset } from "@/lib/draft";
-import { type Element, useCloneVoice, useCreateElement, useDeleteElement } from "@/lib/elements";
+import { type Element, useCloneVoice, useCreateElement, useDeleteElement, useElements } from "@/lib/elements";
+import { useChannels } from "@/lib/faceless";
 import { MediaSlotField } from "@/components/create/MediaSlots";
 import { VOICE_MODEL, VoicePicker } from "@/components/voice/VoicePicker";
 import { Button, Dialog, Segmented } from "@/components/ui/controls";
@@ -120,25 +121,46 @@ function CloneVoiceForm({ onDone }: { onDone: () => void }) {
   );
 }
 
+const voiceId = (e: Element | null) => (e?.voice as { params?: { voice_id?: string } } | null)?.params?.voice_id ?? null;
+
 /** One of your voices: hear it, or delete it (a clone made here also frees its slot on the voice service). */
 export function VoiceDialog({ voice, onClose }: { voice: Element | null; onClose: () => void }) {
-  const remove = useDeleteElement();
-  const id = (voice?.voice as { params?: { voice_id?: string } } | null)?.params?.voice_id ?? null;
   return (
     <Dialog open={voice !== null} onClose={onClose} title={voice?.name ?? ""}>
-      {voice && (
-        <div className="space-y-4">
-          <VoicePicker value={id} onChange={() => undefined} label="Hear it" />
-          <div className="flex justify-end">
-            <Button tone="quiet" disabled={remove.isPending} onClick={() => void remove.mutateAsync(voice.id)
-              .then(() => { toast(`${voice.name} deleted`); onClose(); })
-              .catch((err: unknown) => toast.error(err instanceof Error ? err.message : "Couldn't delete it"))}>
-              <Trash2 className="size-4" aria-hidden />
-              Delete this voice
-            </Button>
-          </div>
-        </div>
-      )}
+      {voice && <VoiceDetail key={voice.id} voice={voice} onClose={onClose} />}
     </Dialog>
+  );
+}
+
+function VoiceDetail({ voice, onClose }: { voice: Element; onClose: () => void }) {
+  const remove = useDeleteElement();
+  const { data: characters } = useElements("character");
+  const { data: channels } = useChannels();
+  const [confirming, setConfirming] = useState(false); // a clone can't be brought back, so the first press only asks
+  const id = voiceId(voice);
+  const cloned = Boolean(voice.attributes.samples);
+  const users = id === null ? [] : [
+    ...(characters ?? []).filter((c) => voiceId(c) === id).map((c) => c.name),
+    ...(channels ?? []).filter((c) => (c.defaults.voice as { voice_id?: string } | undefined)?.voice_id === id).map((c) => `the channel ${c.name}`),
+  ];
+  return (
+    <div className="space-y-4">
+      <VoicePicker value={id} onChange={() => undefined} label="Hear it" />
+      {confirming && (
+        <p className="text-sm leading-relaxed text-muted">
+          {cloned ? "The clone is removed for good. " : "It leaves this list and stays in your ElevenLabs account. "}
+          {users.length > 0 && `Speaking with it now: ${users.join(", ")}. ${cloned ? "They go back to the default voice until you pick another." : "They keep it."}`}
+        </p>
+      )}
+      <div className="flex justify-end gap-2">
+        {confirming && <Button tone="ghost" onClick={() => setConfirming(false)}>Keep it</Button>}
+        <Button tone={confirming ? "danger" : "quiet"} disabled={remove.isPending} onClick={() => (confirming ? void remove.mutateAsync(voice.id)
+          .then(() => { toast(`${voice.name} deleted`); onClose(); })
+          .catch((err: unknown) => toast.error(err instanceof Error ? err.message : "Couldn't delete it")) : setConfirming(true))}>
+          <Trash2 className="size-4" aria-hidden />
+          {confirming ? "Delete it" : "Delete this voice"}
+        </Button>
+      </div>
+    </div>
   );
 }

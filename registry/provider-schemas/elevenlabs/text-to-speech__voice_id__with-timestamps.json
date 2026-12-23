@@ -3,7 +3,8 @@
  "variant": null,
  "input": {
   "apply_language_text_normalization": {
-   "type": "boolean"
+   "type": "boolean",
+   "deprecated": true
   },
   "apply_text_normalization": {
    "type": "string",

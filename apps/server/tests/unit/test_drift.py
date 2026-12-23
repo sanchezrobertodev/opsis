@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date
 from types import SimpleNamespace
 from typing import Any
 
@@ -105,6 +106,25 @@ def test_diff_lists_what_changed():
     assert "`duration` choices: adds 10" in changes
     assert any(c.startswith("required fields:") for c in changes)
     assert drift.diff(old, summary()) == []
+
+
+async def test_a_run_reports_what_fal_is_about_to_remove(tmp_path):
+    page = (r'<script>self.__next_f.push([1,"\"endpointMessages\":[{\"kind\":\"deprecation\",\"type\":\"warning\",'
+            r'\"message\":\"This model will be removed on February 8, 2027.\",\"link\":{}}],\"releaseDate\":1"])</script>')
+
+    async def fetch(url: str, headers: dict[str, str]):
+        if url == "https://fal.ai/models/toy/t2v":
+            return 200, page
+        endpoint = url.split("endpoint_id=")[-1]
+        return (200, openapi(endpoint, GOOD, ["prompt"])) if "openapi" in url else (200, "<html></html>")
+
+    reg = Registry(models={"toy": SPEC}, providers={}, hash="test")
+    report = await drift.run(reg, fetch, SimpleNamespace(), tmp_path)
+    assert [(f.target, f.problem) for f in report.attention] == [
+        ("toy__t2v", "fal says: This model will be removed on February 8, 2027.")]
+    # once the route carries the date, the lint counts down to it
+    dated = SPEC.model_copy(update={"routes": [SPEC.routes[0].model_copy(update={"sunset": date(2027, 2, 8)})]})
+    assert not (await drift.run(Registry(models={"toy": dated}, providers={}, hash="x"), fetch, SimpleNamespace(), tmp_path)).attention
 
 
 async def test_a_run_reports_gone_endpoints_drift_and_needed_keys(tmp_path):
@@ -225,10 +245,10 @@ async def test_fal_treats_a_text_answer_as_gone():
 
 def test_a_field_that_takes_named_sizes_or_objects_accepts_objects():
     reg = load_registry(get_settings().resolve_registry_dir())
-    spec = reg.model("seedream-5")
-    route = spec.route("seedream-5@fal")
+    spec = reg.model("seedream-5.5")
+    route = spec.route("seedream-5.5@fal")
     summary = drift.Summary.from_json({"input": {
         "prompt": {"type": "string"}, "num_images": {"type": "integer"}, "image_urls": {"type": "array<string>"},
         "image_size": {"type": "object<ImageSize>|string", "enum": ["square_hd", "auto_2K"]}}, "required": ["prompt"]})
-    target = drift.Target("fal", "bytedance/seedream/v5/pro/text-to-image", None)
+    target = drift.Target("fal", "bytedance/seedream/v5.5/text-to-image", None)
     assert drift.check_route(spec, route, spec.mode("t2i"), summary, target, False) == []

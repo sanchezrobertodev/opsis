@@ -24,88 +24,25 @@ export type Studio = {
   name: string;
   href: string;
   icon: LucideIcon;
-  summary: string;
   group: "create" | "studios" | "manage";
 };
 
 export const STUDIOS: Studio[] = [
-  {
-    slug: "create-video", name: "Create video", href: "/create/video", icon: Clapperboard, group: "create",
-    summary: "Text, image or first-and-last frame to video across Veo, Kling, Seedance and more.",
-  },
-  {
-    slug: "create-image", name: "Create image", href: "/create/image", icon: ImageIcon, group: "create",
-    summary: "Keyframes and references for your shots.",
-  },
-  {
-    slug: "sequence", name: "Shot sequence", href: "/sequence", icon: GalleryHorizontalEnd, group: "create",
-    summary: "Shots that continue from each other's last frame, joined into one cut.",
-  },
-  {
-    slug: "templates", name: "Templates", href: "/templates", icon: Sparkles, group: "create",
-    summary: "One-click effects, looks and photo tricks, and guided stories like explainers, kids songs and talking " +
-      "photos. Fill in a blank or two and generate.",
-  },
-  {
-    slug: "edit", name: "Edit video", href: "/edit", icon: Scissors, group: "studios",
-    summary: "Change footage by instruction, restyle, relight, extend, reframe, upscale, smooth motion, " +
-      "remove backgrounds, add sound, or trim, retime, reverse, loop and stabilize on this computer.",
-  },
-  {
-    slug: "motion", name: "Motion control", href: "/motion", icon: Move3d, group: "studios",
-    summary: "A library of 65 camera moves (crash zoom, dolly zoom, bullet time, FPV, 360 orbit) you can stack.",
-  },
-  {
-    slug: "motion-transfer", name: "Motion transfer", href: "/motion-transfer", icon: PersonStanding,
-    group: "studios",
-    summary: "Make a character image perform a reference clip, or put your character into it. Kling Motion " +
-      "Control, Wan Animate and Runway Act-Two, with a library of the movement clips you've used.",
-  },
-  {
-    slug: "swap", name: "Object swap", href: "/swap", icon: Replace, group: "studios",
-    summary: "Click an object in a frame, track it through the clip, and replace or remove it while the " +
-      "camera, lighting and motion stay as filmed.",
-  },
-  {
-    slug: "characters", name: "Characters", href: "/characters", icon: UserRound, group: "studios",
-    summary: "Reusable characters, locations and props. Mention them with @name in any prompt and their " +
-      "references attach automatically. Character sheets and optional trained identities.",
-  },
-  {
-    slug: "worlds", name: "Worlds", href: "/worlds", icon: Globe2, group: "studios",
-    summary: "360° panoramas and explorable Gaussian-splat worlds. Grab views as start frames, save places " +
-      "as locations, or film a camera path through a world in 3D blocking.",
-  },
-  {
-    slug: "faceless", name: "Faceless studio", href: "/faceless", icon: Mic, group: "studios",
-    summary: "Topic or script to a finished narrated video: style, cast, script, clips or narrated stills, " +
-      "voiceover, music, captions and a thumbnail.",
-  },
-  {
-    slug: "cinema", name: "Cinema studio", href: "/cinema", icon: Film, group: "studios",
-    summary: "Scenes and shots on a storyboard, with camera body, lens, aperture, genre, era, lighting and " +
-      "palette controls. Hero frames, multi-shot takes and a timeline export.",
-  },
-  {
-    slug: "jutsu3d", name: "3D blocking", href: "/jutsu3d", icon: Box, group: "studios",
-    summary: "Block a scene in 3D with mannequins, props and a camera path, then turn the render into " +
-      "photoreal angles and animate them.",
-  },
-  {
-    slug: "lipsync", name: "Lipsync", href: "/lipsync", icon: MessageCircle, group: "studios",
-    summary: "Make an image or clip speak a script or recording: Sync lipsync-3, Kling Avatar, OmniHuman, " +
-      "VEED Fabric and InfiniteTalk.",
-  },
-  {
-    slug: "library", name: "Library", href: "/library", icon: LayoutGrid, group: "manage",
-    summary: "Every upload and generated take.",
-  },
-  {
-    slug: "runs", name: "Runs", href: "/runs", icon: Workflow, group: "manage",
-    summary: "Multi-step jobs: sequences and model comparisons, with their steps and results.",
-  },
-  {
-    slug: "settings", name: "Settings", href: "/settings", icon: Settings, group: "manage",
-    summary: "Spending limits and provider status.",
-  },
+  { slug: "create-video", name: "Create video", href: "/create/video", icon: Clapperboard, group: "create" },
+  { slug: "create-image", name: "Create image", href: "/create/image", icon: ImageIcon, group: "create" },
+  { slug: "sequence", name: "Shot sequence", href: "/sequence", icon: GalleryHorizontalEnd, group: "create" },
+  { slug: "templates", name: "Templates", href: "/templates", icon: Sparkles, group: "create" },
+  { slug: "edit", name: "Edit video", href: "/edit", icon: Scissors, group: "studios" },
+  { slug: "motion", name: "Motion control", href: "/motion", icon: Move3d, group: "studios" },
+  { slug: "motion-transfer", name: "Motion transfer", href: "/motion-transfer", icon: PersonStanding, group: "studios" },
+  { slug: "swap", name: "Object swap", href: "/swap", icon: Replace, group: "studios" },
+  { slug: "characters", name: "Characters", href: "/characters", icon: UserRound, group: "studios" },
+  { slug: "worlds", name: "Worlds", href: "/worlds", icon: Globe2, group: "studios" },
+  { slug: "faceless", name: "Faceless studio", href: "/faceless", icon: Mic, group: "studios" },
+  { slug: "cinema", name: "Cinema studio", href: "/cinema", icon: Film, group: "studios" },
+  { slug: "jutsu3d", name: "3D blocking", href: "/jutsu3d", icon: Box, group: "studios" },
+  { slug: "lipsync", name: "Lipsync", href: "/lipsync", icon: MessageCircle, group: "studios" },
+  { slug: "library", name: "Library", href: "/library", icon: LayoutGrid, group: "manage" },
+  { slug: "runs", name: "Runs", href: "/runs", icon: Workflow, group: "manage" },
+  { slug: "settings", name: "Settings", href: "/settings", icon: Settings, group: "manage" },
 ];

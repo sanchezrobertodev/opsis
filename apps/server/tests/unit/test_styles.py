@@ -102,23 +102,23 @@ def test_the_style_comes_right_after_the_prompt():
     d = ShotDirection(style="watercolor-chronicle", shot_size="wide", lighting="golden_hour")
     sentence = f"{WATERCOLOR[0].upper()}{WATERCOLOR[1:]}."
     # sentences: veo, runway, the image models and the default
-    for model_id in ("veo-3.1", "runway-gen-4.5", "nano-banana-2", "flux-2-klein-4b", "luma-ray-3.2"):
+    for model_id in ("veo-3.1", "runway-gen-4.5", "nano-banana-3", "flux-2-klein-4b", "luma-ray-3.2"):
         c = compiled(model_id, d)
         assert c.prompt.startswith(f"A lighthouse keeper climbs the stairs. {sentence} Wide shot."), model_id
         assert not c.warnings
-    assert compiled("seedance-2.5", d).prompt.splitlines()[:3] == [
+    assert compiled("seedance-2.6", d).prompt.splitlines()[:3] == [
         "A lighthouse keeper climbs the stairs.",
         f"Style: {WATERCOLOR}.",
         "Shot: wide shot.",
     ]
-    for model_id in ("kling-3.0", "wan-2.2-5b"):  # comma cues: the last one
+    for model_id in ("kling-4.0", "wan-2.2-5b"):  # comma cues: the last one
         assert compiled(model_id, d).prompt.endswith(f"golden-hour sunlight, {WATERCOLOR}"), model_id
 
     # a style written as a sentence keeps one full stop
     anime = ShotDirection(style="anime")
     assert compiled("veo-3.1", anime).prompt == f"A lighthouse keeper climbs the stairs. {ANIME}"
-    assert compiled("seedance-2.5", anime).prompt.splitlines()[1] == f"Style: {ANIME}"
-    assert compiled("kling-3.0", anime).prompt == f"{PROMPT}, {ANIME.rstrip('.')}"
+    assert compiled("seedance-2.6", anime).prompt.splitlines()[1] == f"Style: {ANIME}"
+    assert compiled("kling-4.0", anime).prompt == f"{PROMPT}, {ANIME.rstrip('.')}"
 
 
 def test_a_style_alone_is_direction():
@@ -134,12 +134,12 @@ def test_a_style_that_isnt_a_photograph_drops_the_lens_and_camera():
         camera_body="film_35",
         shot_size="wide",
     )
-    c = compiled("kling-3.0", d)
+    c = compiled("kling-4.0", d)
     assert c.prompt == f"{PROMPT}, wide shot, {WATERCOLOR}"
     assert c.warnings == [
         "lens and camera choices don't apply to the Watercolor chronicle style and were left out"
     ]
-    c = compiled("kling-3.0", d.model_copy(update={"style": "cinematic-still"}))  # a photograph keeps them
+    c = compiled("kling-4.0", d.model_copy(update={"style": "cinematic-still"}))  # a photograph keeps them
     assert "35mm lens" in c.prompt and "f/2" in c.prompt and not c.warnings
 
 
@@ -154,7 +154,7 @@ def test_an_unknown_style_is_reported_and_left_out():
 
 
 def test_the_style_is_never_shed():
-    spec = REG.model("kling-3.0").model_copy(deep=True)  # type: ignore[union-attr]
+    spec = REG.model("kling-4.0").model_copy(deep=True)  # type: ignore[union-attr]
     spec.prompt.max_chars = len(f"{PROMPT}, {WATERCOLOR}") + 5
     d = ShotDirection(style="watercolor-chronicle", shot_size="wide", lighting="golden_hour", genre="drama")
     c = compile_prompt(spec, PROMPT, d)

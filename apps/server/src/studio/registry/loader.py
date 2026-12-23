@@ -34,6 +34,17 @@ log = logging.getLogger(__name__)
 MOCK_PROVIDER = "mock"
 
 
+class Models(dict[str, ModelSpec]):
+    """Models by id. The id of one that was removed finds the model that took over (its `replaces`), so films,
+    channels, presets and runs saved with it keep working. `in`, `get()` and listing see only the models there are."""
+
+    def __missing__(self, model_id: str) -> ModelSpec:
+        for spec in self.values():
+            if model_id in spec.replaces:
+                return spec
+        raise KeyError(model_id)
+
+
 @dataclass
 class Registry:
     models: dict[str, ModelSpec]
@@ -47,7 +58,10 @@ class Registry:
     user_files: bool = False
 
     def model(self, model_id: str) -> ModelSpec | None:
-        return self.models.get(model_id)
+        try:
+            return self.models[model_id]  # not get(): a removed model's id finds its successor
+        except KeyError:
+            return None
 
 
 class RegistryError(Exception):
@@ -95,14 +109,14 @@ def _fill_director_options(models: dict[str, ModelSpec], lib: DirectorLibrary, e
                 p.labels = {i.id: i.label for i in items}
 
 
-def _fill_field_choices(models: dict[str, ModelSpec], cards: list[Any], errors: list[str]) -> None:
+def _fill_field_choices(reg: Registry, errors: list[str]) -> None:
     """Preset and template fields with `choices: model.param` take that enum param's options and labels."""
-    for card in cards:
+    for card in [*reg.presets.values(), *reg.templates.values()]:
         for f in card.fields:
             if not f.choices:
                 continue
             model_id, _, name = f.choices.rpartition(".")
-            spec = models.get(model_id)
+            spec = reg.model(model_id)
             p = spec.param(name) if spec else None
             if not isinstance(p, EnumParam):
                 errors.append(f"{card.id}: field {f.key} chooses from {f.choices!r}, which isn't an enum param")
@@ -173,7 +187,7 @@ def load_registry(root: Path, user_dir: Path | None = None) -> Registry:
     roots = [root, *([user_dir] if user_dir and user_dir.is_dir() else [])]
 
     providers: dict[str, ProviderSpec] = _load_specs(roots, "providers", ProviderSpec, errors, warnings)
-    models: dict[str, ModelSpec] = _load_specs(roots, "models", ModelSpec, errors, warnings)
+    models = Models(_load_specs(roots, "models", ModelSpec, errors, warnings))
     for spec in models.values():
         # a virtual model runs on its engines' routes (mock included), never its own
         if spec.kind != "virtual" and not any(r.provider == MOCK_PROVIDER for r in spec.routes):
@@ -196,13 +210,13 @@ def load_registry(root: Path, user_dir: Path | None = None) -> Registry:
     presets: dict[str, PresetSpec] = _load_specs(roots, "presets", PresetSpec, errors, warnings)
     templates: dict[str, TemplateSpec] = _load_specs(roots, "templates", TemplateSpec, errors, warnings)
 
-    _fill_field_choices(models, [*presets.values(), *templates.values()], errors)
+    reg = Registry(models=models, providers=providers, hash=_digest(roots), presets=presets, templates=templates,
+                   user_files=user_dir is not None)
+    _fill_field_choices(reg, errors)
 
     from studio.registry.lint import lint, lint_dialects  # local import: lint depends on Registry
     from studio.registry.presets import lint_presets, lint_templates
 
-    reg = Registry(models=models, providers=providers, hash=_digest(roots), presets=presets, templates=templates,
-                   user_files=user_dir is not None)
     lint_errors, lint_warnings = lint(reg)
     reg.errors = (errors + lint_errors + lint_dialects(reg, library) + lint_presets(reg, library)
                   + lint_templates(reg))

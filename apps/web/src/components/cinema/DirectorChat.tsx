@@ -13,6 +13,9 @@ type Message =
   | { role: "user"; text: string }
   | { role: "director"; text: string; answer: DirectorAnswer; basis: string; state: "open" | "applied" | "discarded" };
 
+const MAX_TURNS = 12;
+const MAX_MESSAGE = 4000;
+
 const FIELD: Record<string, string> = {
   action: "Action", shot_size: "Shot size", angle: "Angle", camera_moves: "Camera", duration: "Length",
   continuity: "Continuity", lines: "Lines", feelings: "Feelings", heading: "Heading", summary: "Summary",
@@ -40,7 +43,8 @@ export function DirectorChat({ projectId, doc, update, onClose }: {
   async function send() {
     const text = draft.trim();
     if (!text || ask.isPending) return;
-    const history: DirectorTurn[] = messages.map((m) => ({ role: m.role, text: m.text }));
+    // only the latest turns go back to Claude, each as long as the server takes
+    const history: DirectorTurn[] = messages.slice(-MAX_TURNS).map((m) => ({ role: m.role, text: m.text.slice(0, MAX_MESSAGE) }));
     setMessages((ms) => [...ms, { role: "user", text }]);
     setDraft("");
     try {
@@ -109,6 +113,7 @@ export function DirectorChat({ projectId, doc, update, onClose }: {
       <form className="border-t border-line-soft p-3" onSubmit={(e) => { e.preventDefault(); void send(); }}>
         <div className="flex items-end gap-2 rounded-[var(--radius-control)] border border-line-soft bg-panel p-2 focus-within:border-tungsten/60">
           <textarea value={draft} onChange={(e) => setDraft(e.target.value)} rows={2} aria-label="Message the director"
+                    maxLength={MAX_MESSAGE}
                     placeholder={doc.scenes.length ? "What should change?" : "Plan the script first, then ask for changes"}
                     onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(); } }}
                     className="min-h-[2.5rem] flex-1 resize-none bg-transparent text-sm outline-none placeholder:text-faint" />

@@ -23,7 +23,7 @@ test("comparing models waits for a pick, then keeps it", async ({ page }) => {
   await page.getByRole("radiogroup", { name: "Mode" }).getByRole("radio", { name: "Text to video" }).click();
   await page.getByPlaceholder(/Describe the shot/).fill(prompt);
   await page.getByRole("button", { name: "Compare with other models" }).click();
-  await page.getByRole("button", { name: /^Seedance 2\.5/ }).click();
+  await page.getByRole("button", { name: /^Seedance 2\.6(?! Flash)/ }).click();
   await page.getByRole("button", { name: "Compare 2 models" }).click();
 
   await expect(page).toHaveURL(/\/runs\/[0-9a-f-]+$/);

@@ -1,7 +1,7 @@
 """Face swap: the person in a picture or a clip becomes the person in a photo, or a saved character.
 
   a picture: swap (a reference-editing image model, `multi_ref`: the picture and the face, with an instruction)
-  a clip:    swap (a `person_swap` mode: the clip and the face; PixVerse Swap, H3 Max Recast or Wan Animate replace)
+  a clip:    swap (a `person_swap` mode: the clip and the face; PixVerse Swap or H3 Max Recast)
 
 A saved character stands in with their main picture, found when the run starts (`resolve`). Only swap people who
 agreed: the input carries that consent, like a voice clone's.

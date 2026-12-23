@@ -1,7 +1,6 @@
 """Claude token prices for the spend ledger (USD per million tokens).
 
-Verified against the claude-api skill's model table (Anthropic first-party API rates): Opus and Sonnet 2026-10-06,
-Haiku 5.5 2026-11-01, Fable 5.2 and the 5.5 cache-read rates 2026-12-10. Cache writes bill at 1.25x the input rate
+Checked against Anthropic's pricing page (SOURCE) on the VERIFIED date. Cache writes bill at 1.25x the input rate
 (5-minute TTL). Fallback models are listed because a refusal fallback can serve a request on a different model than the
 one asked for.
 """
@@ -11,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from decimal import Decimal
 
-VERIFIED = "2026-12-10"
+VERIFIED = "2026-12-23"
 SOURCE = "https://platform.claude.com/docs/en/about-claude/pricing"
 
 
@@ -26,6 +25,8 @@ class TokenRates:
 LONG_PROMPT = 100_000
 
 RATES: dict[str, TokenRates] = {
+    "claude-opus-5-6": TokenRates(Decimal("4"), Decimal("20"), Decimal("0.20")),
+    "claude-sonnet-5-6": TokenRates(Decimal("2"), Decimal("10"), Decimal("0.10")),
     "claude-opus-5-5": TokenRates(Decimal("4"), Decimal("20"), Decimal("0.20")),
     "claude-sonnet-5-5": TokenRates(Decimal("2"), Decimal("10"), Decimal("0.10")),
     "claude-haiku-5-5": TokenRates(Decimal("0.10"), Decimal("0.50"), Decimal("0.01"),
@@ -36,8 +37,9 @@ RATES: dict[str, TokenRates] = {
     "claude-opus-4-8": TokenRates(Decimal("5"), Decimal("25"), Decimal("0.50")),
     "claude-sonnet-5": TokenRates(Decimal("2"), Decimal("10"), Decimal("0.20")),
 }
-# What Settings offers for each kind of call, most capable first (.env's model is offered too when it isn't one)
-CHOICES = ("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5")
+# What Settings offers for each kind of call (.env's model is offered too when it isn't one). The 5.5 models stay: Opus
+# 5.6 keeps data for 30 days, so an organization with zero data retention can't call it.
+CHOICES = ("claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5", "claude-opus-5-5", "claude-sonnet-5-5")
 MILLION = Decimal(1_000_000)
 
 

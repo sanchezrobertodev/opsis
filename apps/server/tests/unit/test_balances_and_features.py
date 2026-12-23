@@ -17,13 +17,13 @@ REG = load_registry(get_settings().resolve_registry_dir())
 
 
 @pytest.mark.parametrize(("recipe", "kind", "model", "mode", "feature"), [
-    ("cinema_takes", None, "kling-3.0", "i2v", "cinema"),
+    ("cinema_takes", None, "kling-4.0", "i2v", "cinema"),
     ("faceless", None, "eleven-v4", "tts", "faceless"),     # the recipe wins over the model's own tags
     ("compare", None, "veo-3.1", "t2v", "create_video"),
-    ("compare", None, "nano-banana-2", "t2i", "create_image"),   # a compare from Create image
+    ("compare", None, "nano-banana-3", "t2i", "create_image"),   # a compare from Create image
     ("compare", None, "topaz-video", "upscale", "edit"),         # or from Edit video
-    ("sequence", None, "kling-3.0", "i2v", "create_video"),
-    ("character_look", None, "nano-banana-2", "edit", "characters"),
+    ("sequence", None, "kling-4.0", "i2v", "create_video"),
+    ("character_look", None, "nano-banana-3", "edit", "characters"),
     ("character_figure", None, "tripo-h3.1", "image_to_3d", "characters"),  # a character's 3D figure, not 3D blocking
     (None, "cinema", "sync-lipsync-3", "lipsync", "cinema"),  # a take of a film shot is the film's
     (None, None, "sync-lipsync-3", "lipsync", "lipsync"),
@@ -33,7 +33,7 @@ REG = load_registry(get_settings().resolve_registry_dir())
     (None, None, "marble", "text_to_world", "worlds"),
     (None, None, "trellis-2", "image_to_3d", "jutsu3d"),
     (None, None, "wan-vace-depth", "depth", "jutsu3d"),
-    (None, None, "nano-banana-2", "t2i", "create_image"),
+    (None, None, "nano-banana-3", "t2i", "create_image"),
     (None, None, "topaz-video", "upscale", "edit"),
     (None, None, "veo-3.1", "t2v", "create_video"),
     (None, None, None, None, "other"),
@@ -56,7 +56,7 @@ def test_every_op_in_the_registry_belongs_to_a_feature():
 def test_claude_models_read_as_names():
     from studio.budget.features import claude_name
 
-    assert claude_name("claude-opus-5-5") == "Claude Opus 5.5" and claude_name("claude-haiku-4-5") == "Claude Haiku 4.5"
+    assert claude_name("claude-opus-5-6") == "Claude Opus 5.6" and claude_name("claude-haiku-4-5") == "Claude Haiku 4.5"
 
 
 @pytest.fixture
@@ -76,8 +76,8 @@ def keys(monkeypatch):
 async def test_balances_from_the_providers_that_report_them(keys):
     fal = respx.get("https://api.fal.ai/v1/account/billing").respond(
         200, json={"username": "me", "credits": {"current_balance": 7.73, "currency": "USD"}})
-    respx.post("https://api.runpod.io/graphql").respond(
-        200, json={"data": {"myself": {"clientBalance": 16.16, "currentSpendPerHr": 0.013}}})
+    respx.get("https://api.runpod.io/v2/billing/balance").respond(
+        200, json={"balanceAmount": 16.16, "billingMode": "PREPAID"})
     respx.get("https://api.dev.runwayml.com/v1/organization").respond(200, json={"creditBalance": 862})
     respx.get("https://api.elevenlabs.io/v1/user/subscription").respond(
         200, json={"character_count": 704, "character_limit": 90000, "tier": "starter",
@@ -85,7 +85,7 @@ async def test_balances_from_the_providers_that_report_them(keys):
     got = {x.provider: x for x in await b.balances()}
     assert list(got) == ["fal", "runpod", "runway", "elevenlabs", "anthropic"]  # only providers with a key
     assert (got["fal"].amount, got["fal"].unit) == (7.73, "usd")
-    assert got["runpod"].usd == 16.16 and "0.013 an hour" in got["runpod"].detail
+    assert (got["runpod"].amount, got["runpod"].usd) == (16.16, 16.16)
     assert (got["runway"].amount, got["runway"].usd) == (862, 8.62)
     assert got["elevenlabs"].amount == 89296 and "starter plan" in got["elevenlabs"].detail
     assert got["anthropic"].status == "no_api" and got["anthropic"].link.startswith("https://")
@@ -148,7 +148,7 @@ async def test_codex_in_its_own_container_is_asked_through_the_runners_heartbeat
 @respx.mock
 async def test_one_provider_failing_hides_nothing_else(keys):
     respx.get("https://api.fal.ai/v1/account/billing").respond(403, json={"error": {"type": "authorization_error"}})
-    respx.post("https://api.runpod.io/graphql").mock(side_effect=httpx.ConnectTimeout("slow"))
+    respx.get("https://api.runpod.io/v2/billing/balance").mock(side_effect=httpx.ConnectTimeout("slow"))
     respx.get("https://api.dev.runwayml.com/v1/organization").respond(500)
     respx.get("https://api.elevenlabs.io/v1/user/subscription").respond(200, json={"character_count": 1,
                                                                                     "character_limit": 10})

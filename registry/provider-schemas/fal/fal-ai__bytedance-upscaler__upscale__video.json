@@ -61,6 +61,20 @@
    ],
    "default": "1080p"
   },
+  "video_bitrate_kbps": {
+   "type": "integer|null",
+   "minimum": 10,
+   "maximum": 50000
+  },
+  "video_output_type": {
+   "type": "null|string",
+   "enum": [
+    "h264_mp4",
+    "h265_mp4",
+    "h265_mov",
+    "prores_mov"
+   ]
+  },
   "video_url": {
    "type": "string"
   }

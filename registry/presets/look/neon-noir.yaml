@@ -2,7 +2,7 @@ id: neon-noir
 name: Neon noir
 category: look
 summary: Rain, reflections and hard neon. A detective-film night.
-model_id: seedance-2.5
+model_id: seedance-2.6
 mode: t2v
 fields:
   - key: subject

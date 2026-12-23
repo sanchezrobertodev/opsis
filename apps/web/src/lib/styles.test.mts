@@ -47,7 +47,7 @@ test("a saved style's @handle passes through the designer too", () => {
 
 test("several styles: one compare entry per style on the same model and settings, sharing the rest", () => {
   const take = {
-    model_id: "nano-banana-2", mode: "t2i", prompt: "A lighthouse at dusk", params: { aspect_ratio: "1:1" },
+    model_id: "nano-banana-3", mode: "t2i", prompt: "A lighthouse at dusk", params: { aspect_ratio: "1:1" },
     media: [{ role: "image_references", asset_id: "a1" }],
     direction: { style: "anime", lighting: "golden-hour" },
   };
@@ -58,8 +58,8 @@ test("several styles: one compare entry per style on the same model and settings
     input: {
       prompt: "A lighthouse at dusk",
       entries: [
-        { model_id: "nano-banana-2", mode: "t2i", params: { aspect_ratio: "1:1" }, direction: { style: "watercolor" }, label: "Watercolor" },
-        { model_id: "nano-banana-2", mode: "t2i", params: { aspect_ratio: "1:1" }, direction: { style: "@my-noir" }, label: "My noir" },
+        { model_id: "nano-banana-3", mode: "t2i", params: { aspect_ratio: "1:1" }, direction: { style: "watercolor" }, label: "Watercolor" },
+        { model_id: "nano-banana-3", mode: "t2i", params: { aspect_ratio: "1:1" }, direction: { style: "@my-noir" }, label: "My noir" },
       ],
       media: [{ role: "image_references", asset_id: "a1" }],
       direction: { lighting: "golden-hour" }, // the current style stays out: each take has its own
@@ -73,7 +73,7 @@ test("several styles: one compare entry per style on the same model and settings
 });
 
 test("a saved style named like another picked style is labelled with its handle too", () => {
-  const take = { model_id: "nano-banana-2", mode: "t2i", prompt: "A heron", params: {}, media: [] };
+  const take = { model_id: "nano-banana-3", mode: "t2i", prompt: "A heron", params: {}, media: [] };
   const labels = (styles: { id: string; label: string }[]) => stylesRun(take, styles, []).input.entries.map((e) => e.label);
   assert.deepEqual(labels([{ id: "watercolor", label: "Watercolor" }, { id: "@watercolor", label: "Watercolor" }]),
                    ["Watercolor", "Watercolor (@watercolor)"]);

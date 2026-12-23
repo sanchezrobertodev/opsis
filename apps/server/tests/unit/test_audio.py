@@ -200,7 +200,7 @@ async def test_the_voice_changer_uploads_the_recording(adapter, tmp_path):
     res = await adapter.submit(route(), endpoint, payload, client_ref="c")
     body = call.calls.last.request.content
     assert b'name="audio"; filename="line.mp3"' in body and b"ID3recording" in body
-    assert b'name="model_id"' in body and b"eleven_multilingual_sts_v2" in body
+    assert b'name="model_id"' in body and b"eleven_voice_changer_v2" in body
     assert b'name="remove_background_noise"' in body and b"true" in body
     assert (await adapter.poll(route(), res.job_id)).status == "succeeded"
     with pytest.raises(ProviderError, match="audio files"):

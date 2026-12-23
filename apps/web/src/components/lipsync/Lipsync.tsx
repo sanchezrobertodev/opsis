@@ -12,6 +12,7 @@ import { useDebounced } from "@/lib/hooks";
 import { useRegistry } from "@/lib/queries";
 import { type RunCreate, useAnswerCheckpoint, useEstimateRun, useStartRun } from "@/lib/runs";
 import { MediaSlotField } from "@/components/create/MediaSlots";
+import { defaultModel } from "@/components/create/ModelPicker";
 import { Button, Field, Segmented } from "@/components/ui/controls";
 import { VOICE_MODEL, VoicePicker } from "@/components/voice/VoicePicker";
 
@@ -50,7 +51,8 @@ export function Lipsync() {
   // pictures need a talking-portrait model, clips a lipsync model; both are picked by what their modes do
   const models = (registry?.models ?? []).filter((m) => m.output_type === "video" && m.modes.some(
     (x) => x.ops.includes("lipsync") && (isClip ? !x.ops.includes("avatar") : x.ops.includes("avatar"))));
-  const picked = (chosen ?? models.slice(0, 1).map((m) => m.id)).filter((id) => models.some((m) => m.id === id));
+  const first = defaultModel(models, isClip ? "sync-lipsync-3" : "kling-avatar-2");
+  const picked = (chosen ?? (first ? [first] : [])).filter((id) => models.some((m) => m.id === id));
   const hasSpeech = speech === "script" ? script.trim().length > 0 : recording.length > 0;
 
   const body: RunCreate | null = source && hasSpeech && picked.length ? {
@@ -179,6 +181,7 @@ function Result({ runId, source }: { runId: string; source: SlotAsset | undefine
   };
 
   if (run.status === "failed") return <p className="text-sm text-fault">{run.error}</p>;
+  if (run.status === "canceled") return <p className="text-sm text-muted">Canceled.</p>;
   if (pick) {
     return (
       <section className="flex flex-col gap-3">

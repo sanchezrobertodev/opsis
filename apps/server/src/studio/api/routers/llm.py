@@ -50,6 +50,8 @@ async def post_enhance(
     spec = get_registry().model(body.model_id)
     if spec is None or spec.mode(body.mode) is None:
         raise HTTPException(404, f"unknown model or mode {body.model_id}/{body.mode}")
+    if len(body.prompt) > spec.prompt.max_chars:
+        raise HTTPException(422, f"{spec.name} takes prompts of up to {spec.prompt.max_chars} characters")
     try:
         result, warnings = await enhance(session, user.id, spec, body.mode, body.prompt, body.direction)
     except BudgetBlocked as exc:

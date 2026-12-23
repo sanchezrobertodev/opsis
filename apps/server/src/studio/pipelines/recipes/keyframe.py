@@ -17,10 +17,10 @@ from studio.registry.schema import Mode, ModelSpec
 
 class KeyframeInput(BaseModel):
     model_id: str = Field(description="The video model that animates the frame")
-    prompt: str = Field(min_length=1, max_length=4000, description="The shot, with @mentions of saved characters")
+    prompt: str = Field(min_length=1, max_length=50_000, description="The shot, with @mentions of saved characters")
     params: dict[str, Any] = {}
     direction: dict[str, Any] | None = None
-    image_model_id: str = Field("nano-banana-2", description="Renders the opening frame from the references")
+    image_model_id: str = Field("nano-banana-3", description="Renders the opening frame from the references")
 
 
 def ref_image(spec: ModelSpec) -> tuple[Mode, str]:
@@ -34,6 +34,10 @@ def ref_mode(spec: ModelSpec) -> Mode | None:
     """The image model's mode that accepts reference images."""
     role = (spec.elements or {}).get("ref_role", "image_references")
     return next((m for m in spec.modes if m.slot(role)), None)
+
+
+def _frame_prompt(inp: KeyframeInput) -> str:
+    return f"The opening frame of a film shot: {inp.prompt}. Cinematic still, clear subject, natural light."
 
 
 class KeyframeRecipe(Recipe):
@@ -72,8 +76,10 @@ class KeyframeRecipe(Recipe):
         assert im and vm
         role = (image.elements or {}).get("ref_role", "image_references")
         aspect = self._aspect(inp, reg)
-        return [PlannedJob(image.id, im.id, {"aspect_ratio": aspect} if aspect else {}, (role,)),
-                PlannedJob(video.id, vm.id, inp.params, ("start_image",))]
+        # with the prompts' lengths, so one too long for either model is refused before anything runs
+        return [PlannedJob(image.id, im.id, {"aspect_ratio": aspect} if aspect else {}, (role,),
+                           prompt_chars=len(_frame_prompt(inp))),
+                PlannedJob(video.id, vm.id, inp.params, ("start_image",), prompt_chars=len(inp.prompt))]
 
     def plan(self, inp: KeyframeInput, settled: Settled, reg: Registry) -> list[StepSpec]:
         image, video = reg.models[inp.image_model_id], reg.models[inp.model_id]
@@ -82,7 +88,7 @@ class KeyframeRecipe(Recipe):
         aspect = self._aspect(inp, reg)
         specs = [StepSpec("keyframe", StepKind.generate, f"Opening frame on {image.name}", {
             "model_id": image.id, "mode": im.id, "media": [],  # the @mentions attach the references
-            "prompt": f"The opening frame of a film shot: {inp.prompt}. Cinematic still, clear subject, natural light.",
+            "prompt": _frame_prompt(inp),
             "params": {"aspect_ratio": aspect} if aspect else {}, "direction": None,
         })]
         frame = ok(settled, "keyframe")

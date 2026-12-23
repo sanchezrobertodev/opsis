@@ -11,6 +11,7 @@ description: >-
   character. The lora_train recipe runs it from a character's pictures.
 output_type: lora
 status: active
+replaces: [wan-2.2-lora-trainer]
 license_tier: commercial_api
 tags: [characters, identity, training]
 
@@ -45,7 +46,7 @@ routes:
       basis: per_request
       quantity: "max(100, steps)"
       rates: [{usd: 0.0043}]
-      verified: 2026-11-17
+      verified: 2026-12-23
       source: "https://fal.ai/models/blackforestlabs/flux-3/klein/base/trainer/llms.txt ($0.0043 per training step, minimum 100 steps; 1000 steps $4.30)"
     timeout_s: 7200
     # one file (the base model has a single transformer); its config file isn't kept

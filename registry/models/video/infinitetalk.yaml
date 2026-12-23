@@ -39,7 +39,7 @@ routes:
       rates:
         - {when: {resolution: "480p"}, usd: 0.25}
         - {when: {resolution: "720p"}, usd: 0.50}
-      verified: 2026-10-07
+      verified: 2026-12-23
       source: https://docs.runpod.io/public-endpoints/models/infinitetalk
     timeout_s: 1800
     output: {path: output.video_url | output.result, kind: video}  # live jobs answer with output.result (2026-10-07)

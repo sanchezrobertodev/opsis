@@ -34,8 +34,9 @@ routes:
     pricing:
       basis: formula
       formula: "0.375 + (0.15 if enable_pbr else 0)"
-      verified: 2026-10-07
+      verified: 2026-12-23
       source: https://fal.ai/models/fal-ai/hunyuan-3d/v3.1/pro/image-to-3d
+    sunset: 2027-02-08  # fal removes it; its v3.6 costs $1.40 with textures (2026-12-23), more than Meshy or Tripo
     timeout_s: 1800
     output: {path: model_glb.url, kind: model3d}
     notes: >-

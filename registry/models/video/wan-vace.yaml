@@ -5,10 +5,11 @@ family: wan
 vendor: alibaba
 description: >-
   Wan 2.1 VACE 14B on your own RunPod endpoint: changes what's under a mask in a clip (a tracked object) to match the
-  prompt and an optional reference picture, and keeps the rest. Clips up to 5 s, rendered at 16 fps.
+  prompt and an optional reference picture, and keeps the rest. Clips up to 5 s, rendered at 16 fps. Its speed-up
+  file (CausVid) is licensed for non-commercial use only.
 output_type: video
 status: active
-license_tier: open_permissive   # Apache 2.0 (Wan 2.1 VACE, CausVid)
+license_tier: open_restricted   # Wan 2.1 VACE is Apache 2.0, its CausVid LoRA CC BY-NC 4.0 (non-commercial)
 tags: [open-weights, self-hosted, vace, masked-edit, object-swap]
 prompt: {max_chars: 2000, dialect: wan, supports_negative: true}
 

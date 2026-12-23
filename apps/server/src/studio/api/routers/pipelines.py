@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import uuid
 from collections.abc import Sequence
 from datetime import datetime
@@ -56,8 +57,9 @@ from studio.pipelines.engine import (
     run_spent,
     runs_spent,
 )
-from studio.pipelines.recipe import PlannedJob, Recipe
+from studio.pipelines.recipe import PlannedJob, Recipe, asked_model
 from studio.pipelines.recipes import RECIPES, get_recipe
+from studio.pipelines.recipes.common import mention_refs
 from studio.registry.loader import Registry, get_registry
 from studio.worker.tasks.pipeline import apply, defer_advance
 
@@ -90,10 +92,11 @@ async def _estimate(session: AsyncSession, user: User, body: RunCreate) -> tuple
         raise GenerationRequestError(errors)
     policy = await guard.get_policy(session, user.id)
     cap = Decimal(str(body.cap_usd)) if body.cap_usd is not None else policy.default_run_cap_usd
-    return recipe, inp, await _priced(session, user, recipe.jobs(inp, reg), reg, cap, recipe.claude_calls(inp))
+    return recipe, inp, await _priced(session, user, recipe.jobs(inp, reg), inp.model_dump_json(), reg, cap,
+                                      recipe.claude_calls(inp))
 
 
-async def _priced(session: AsyncSession, user: User, jobs: list[PlannedJob], reg: Registry,
+async def _priced(session: AsyncSession, user: User, jobs: list[PlannedJob], saved: str, reg: Registry,
                   cap: Decimal, claude: Sequence[str] = ()) -> RunEstimateOut:
     # Claude writes first: a typical call per step on the model chosen for it, billed only when Claude is live
     m = await modes.current(session, user.id)
@@ -106,7 +109,8 @@ async def _priced(session: AsyncSession, user: User, jobs: list[PlannedJob], reg
     live_by_key: dict[str, Decimal] = {}
     for job in jobs:
         known = await resolve_media_kinds(session, user.id, [{"role": r, "asset_id": a} for r, a in job.media])             if job.media else None
-        usd, live_usd = await quick_estimate(session, job.model_id, job.mode, job.params, list(job.roles), reg,
+        usd, live_usd = await quick_estimate(session, asked_model(reg, saved, job.model_id), job.mode, job.params,
+                                             list(job.roles), reg,
                                              prompt="x" * job.prompt_chars if job.prompt_chars else "planned",
                                              known=known, seconds=dict(job.planned_seconds))
         total += usd
@@ -298,17 +302,15 @@ async def retry_estimate(run_id: uuid.UUID, session: AsyncSession = Depends(get_
         media = [(m["role"], str(m["asset_id"])) for m in st.input.get("media") or []]
         roles = tuple(r for r, _ in media)
         prompt = st.input.get("prompt") or ""
-        spec = reg.model(st.input["model_id"])
-        mode = spec.mode(st.input["mode"]) if spec else None
-        # @mentions attach their pictures when the take is made, so price them like the recipes' jobs() do
-        ref = (spec.elements or {}).get("ref_role", "image_references") if spec else ""
-        if mode and mentions(prompt) and mode.slot(ref) and ref not in roles:
-            roles += (ref,)
+        if spec := reg.model(st.input["model_id"]):
+            # @mentions attach their pictures when the take is made, so price them like the recipes' jobs() do
+            roles += mention_refs(spec, st.input["mode"], characters=len(mentions(prompt)),
+                                  style=(st.input.get("direction") or {}).get("style"), have=roles)
         jobs.append(PlannedJob(st.input["model_id"], st.input["mode"], st.input.get("params") or {}, roles,
                                prompt_chars=len(prompt), media=tuple(media)))
     policy = await guard.get_policy(session, user.id)
     cap = run.cap_usd if run.cap_usd is not None else policy.default_run_cap_usd
-    return await _priced(session, user, jobs, reg, cap)
+    return await _priced(session, user, jobs, json.dumps(run.input), reg, cap)
 
 
 @router.post("/{run_id}/retry", response_model=RunOut)

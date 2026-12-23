@@ -12,10 +12,10 @@ import { ModelSelect, quotePrice, quoteText, useRunQuote } from "@/components/ru
 import { Button } from "@/components/ui/controls";
 import { useModelsFor } from "./QuickGenerate";
 
-const FRAME_MODEL = "nano-banana-2"; // the keyframe recipe's own default
+const FRAME_MODEL = "nano-banana-3"; // the keyframe recipe's own default
 
 /**
- * For models that can't take reference images (Kling): when the prompt mentions a saved character with
+ * For models that can't take reference images (LTX-2.5, Runway Gen-4.5): when the prompt mentions a saved character with
  * pictures, offer to render the opening frame from those pictures first and animate that instead.
  */
 export function KeyframeHint({
@@ -72,7 +72,7 @@ export function KeyframeHint({
       </p>
       <ModelSelect id="keyframe-image-model" label="Start frame drawn with" models={imageModels} recommended={FRAME_MODEL}
                    value={imageModel} onChange={(id) => { setImageModel(id); setConfirm(null); }}
-                   tradeoff="Nano Banana 2 keeps their look at a low price; others differ in cost and can drift from their pictures." />
+                   tradeoff="Nano Banana 3 keeps their look at a low price; others differ in cost and can drift from their pictures." />
       <p className="text-2xs text-faint">
         One start frame on {imageName}, then one clip on {model.name}: {quoteText(quote, ["generation", "generations"])}
       </p>

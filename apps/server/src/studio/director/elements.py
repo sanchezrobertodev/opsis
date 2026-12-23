@@ -4,8 +4,8 @@ How a mention becomes something the model understands depends on the model's `el
 - refs_native: the element's images are attached as reference images (in the model's ref role, within the
   slot's limit) and the mention becomes its name plus the model's reference token, e.g. "Maya ([Image 1])".
 - lora: a character with a trained identity for the model's LoRA base (`element.lora` keeps one per base, from the
-  lora_train recipe) attaches its weights in the auto `lora` / `lora_high` slots and the mention carries its trigger
-  word, e.g. "Maya (mayaxq)".
+  lora_train recipe) attaches its weights in the auto `lora` slot and the mention carries its trigger word, e.g.
+  "Maya (mayaxq)".
 - keyframe_first / text_only: the mention becomes the name plus its short description, with a hint on how
   to get a consistent look.
 A model that also takes reference audio (`elements.voice_role`, e.g. MiniMax H3's reference mode) gets a character's
@@ -246,8 +246,8 @@ async def resolve_mentions(
     used = sum(1 for m in existing_media if m.get("role") == ref_role)
     capacity = max(0, (slot.max if slot else 0) - used)
     next_index = used + 1
-    lora_room = {r: max(0, (mode.slot(r).max if mode and mode.slot(r) else 0)
-                        - sum(1 for m in existing_media if m.get("role") == r)) for r in ("lora", "lora_high")}
+    lora_slot = mode.slot("lora") if mode else None
+    lora_room = max(0, (lora_slot.max if lora_slot else 0) - sum(1 for m in existing_media if m.get("role") == "lora"))
     lora_base = str((spec.elements or {}).get("lora_base") or "")
     trained = await _ready_loras(session, people, lora_base) if strategy == "lora" else set()
     voice_role = (spec.elements or {}).get("voice_role")
@@ -271,15 +271,12 @@ async def resolve_mentions(
     # the dialogue's speakers first, so someone who only appears in the shot can't take the room their voices need
     chosen, tried, vroom = pick_voices([e.id for e in sorted(everyone, key=lambda e: e.slug not in talking)], samples,
                                        vslot, vroom, vleft, set(vtokens)) if vslot else (set(), set(), vroom)
-    # lora_list pairs the two roles by position, so two-expert characters go first and single files after them
-    lora_pairs: list[tuple[str, str]] = []
-    lora_singles: list[str] = []
 
     def attach(element: Element, want: int, look: str | None, attached: list[str]) -> tuple[str, bool]:
         """Give one element up to `want` pictures (a look's first, then its main ones), its trained identity and
         its voice, adding what it attached to `attached`. Returns how the prompt names it, and whether a picture or
         an identity shows it (if not, it's described in words)."""
-        nonlocal capacity, next_index, vnext
+        nonlocal capacity, next_index, vnext, lora_room
         label, shown = element.name, False
         pictures = [*(images.get((element.id, look), []) if look else []), *images.get((element.id, None), [])]
         if strategy == "refs_native" and slot is not None and capacity > 0:
@@ -300,20 +297,15 @@ async def resolve_mentions(
             res.warnings.append(f"no reference slots left for @{element.slug}; described in words")
         elif strategy == "lora":
             lora = identities(element.lora).get(lora_base) or {}
-            low, high = str(lora.get("low") or ""), str(lora.get("high") or "")
-            if low in trained and lora_room["lora"] > 0:
+            weights = str(lora.get("low") or "")
+            if weights in trained and lora_room > 0:
                 shown = True
-                lora_room["lora"] -= 1
-                if high in trained and lora_room["lora_high"] > 0:
-                    lora_room["lora_high"] -= 1
-                    lora_pairs.append((low, high))
-                    attached += [low, high]
-                else:
-                    lora_singles.append(low)
-                    attached.append(low)
+                lora_room -= 1
+                res.media.append({"role": "lora", "asset_id": weights})
+                attached.append(weights)
                 if lora.get("trigger"):
                     label = f"{element.name} ({lora['trigger']})"
-            elif low in trained:
+            elif weights in trained:
                 res.warnings.append(f"no room for another character's identity, so @{element.slug} is described in words")
             elif element.kind.value == "character":
                 res.warnings.append(f"@{element.slug} has no trained identity for {spec.name}, so it's described in "
@@ -378,10 +370,6 @@ async def resolve_mentions(
         res.names[element.slug] = label
         res.elements.append({"id": str(element.id), "slug": element.slug, "name": element.name, "attached": attached,
                              "look": look})
-
-    for low, high in lora_pairs:
-        res.media += [{"role": "lora", "asset_id": low}, {"role": "lora_high", "asset_id": high}]
-    res.media += [{"role": "lora", "asset_id": low} for low in lora_singles]
 
     seen: set[str] = set()
 
@@ -459,8 +447,7 @@ async def voice_samples(session: AsyncSession, user_id: uuid.UUID, elements: Any
 
 async def _ready_loras(session: AsyncSession, rows: Any, base: str) -> set[str]:
     """The LoRA files of the mentioned elements' identities for `base` that still exist and are ready."""
-    ids = [uuid.UUID(str(v)) for e in rows for k, v in (identities(e.lora).get(base) or {}).items()
-           if k in ("low", "high") and v]
+    ids = [uuid.UUID(str(v)) for e in rows if (v := (identities(e.lora).get(base) or {}).get("low"))]
     if not ids:
         return set()
     found = (await session.execute(select(Asset.id).where(

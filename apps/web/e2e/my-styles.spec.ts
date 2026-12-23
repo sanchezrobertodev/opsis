@@ -47,7 +47,7 @@ async function studio(page: Page) {
   await page.route("**/registry/estimate", (route) => route.fulfill({ json: ESTIMATE }));
   await page.route("**/director/library", (route) => route.fulfill({ json: LIBRARY }));
   await page.route("**/llm/calls", (route) => route.fulfill({ json: { mode: "mock", verified: "2026-11-01",
-    calls: { "style.describe": { model: "claude-sonnet-5-5", name: "Claude Sonnet 5.5", usd: 0.012 } } } }));
+    calls: { "style.describe": { model: "claude-sonnet-5-6", name: "Claude Sonnet 5.6", usd: 0.012 } } } }));
   await page.route("**/assets?*", (route) => route.fulfill({ json: { items: [STREET], next_cursor: null } }));
   // a wide picture (640 x 360) for "wide", else a square one
   await page.route("**/media/*", (route) => route.fulfill({ path: path.join(PUBLIC, route.request().url().includes("wide")
@@ -61,7 +61,7 @@ async function studio(page: Page) {
   await page.route("**/llm/describe-style", (route) => {
     keep("describe", route.request().postDataJSON());
     return route.fulfill({ json: { name: "Faded film", category: "retro", summary: "Warm, grainy colour like an old print.",
-                                   look: LOOK, model: "claude-sonnet-5-5", mock: true, cost_usd: 0 } });
+                                   look: LOOK, model: "claude-sonnet-5-6", mock: true, cost_usd: 0 } });
   });
   await page.route(/\/elements(\?.*)?$/, (route) => {
     if (route.request().method() !== "POST") return route.fulfill({ json: saved });

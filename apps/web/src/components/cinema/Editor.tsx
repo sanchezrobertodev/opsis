@@ -29,6 +29,7 @@ export function CinemaEditor({ id }: { id: string }) {
   const [edited, setEdited] = useState<{ doc: CinemaDoc; title: string } | null>(null);
   const [tab, setTab] = useState<Tab>("storyboard");
   const [runIds, setRunIds] = useState<string[]>([]);
+  const [refused, setRefused] = useState<typeof edited>(null);  // what the server wouldn't take: sent again once it changes
   const [history, setHistory] = useState(false);
   const [director, setDirector] = useState(false);
   const { active: mine, runs } = useRunsActive(runIds);
@@ -40,7 +41,7 @@ export function CinemaEditor({ id }: { id: string }) {
   const title = edited?.title ?? project?.title ?? "";
 
   // save a moment after the last edit, and at once on leaving; a newer edit waits for the save in flight
-  useAutosave(Boolean(edited && project), save.isPending, edited, () => {
+  useAutosave(Boolean(edited && project), save.isPending || refused === edited, edited, () => {
     if (!edited || !project) return;
     save.mutate({ version: project.version, document: edited.doc, title: edited.title || project.title }, {
       onSuccess: () => setEdited((cur) => (cur && cur.doc === edited.doc && cur.title === edited.title ? null : cur)),
@@ -50,7 +51,8 @@ export function CinemaEditor({ id }: { id: string }) {
           setEdited(null);
           void refetch();
         } else {
-          toast.error(err instanceof Error ? err.message : "Couldn't save the film");
+          if (err instanceof ApiError && err.status === 422) setRefused(edited);
+          toast.error(err instanceof Error ? `Couldn't save the film: ${err.message}` : "Couldn't save the film");
         }
       },
     });
@@ -81,7 +83,8 @@ export function CinemaEditor({ id }: { id: string }) {
     }
   };
 
-  const status = save.isPending ? "Saving…" : edited ? "Unsaved changes" : `Saved, version ${project.version}`;
+  const status = save.isPending ? "Saving…" : !edited ? `Saved, version ${project.version}`
+    : refused === edited ? "Not saved" : "Unsaved changes";
   return (
     <div className="flex h-full flex-col">
       <div className="flex flex-wrap items-center gap-3 border-b border-line-soft px-6 py-3">
@@ -89,6 +92,7 @@ export function CinemaEditor({ id }: { id: string }) {
           value={title}
           onChange={(e) => setEdited({ doc: edited?.doc ?? doc, title: e.target.value })}
           aria-label="Film title"
+          maxLength={200}
           className="type-title min-w-64 flex-1 bg-transparent text-lg outline-none focus:text-chalk"
         />
         <span className={cn("tabular text-2xs", edited ? "text-tungsten" : "text-faint")} aria-live="polite">{status}</span>
@@ -142,7 +146,10 @@ export function HistoryDialog({ id, open, onClose, onRestored }: { id: string; o
             <span className="tabular text-2xs text-faint">{r.shots ? `${r.shots} shots, ` : ""}{WHEN.format(new Date(r.created_at))}</span>
             {i > 0 && (
               <Button size="sm" tone="ghost" disabled={restore.isPending}
-                      onClick={() => restore.mutate(r.version, { onSuccess: () => { onRestored(); onClose(); toast(`Restored version ${r.version}`); } })}>
+                      onClick={() => restore.mutate(r.version, {
+                        onSuccess: () => { onRestored(); onClose(); toast(`Restored version ${r.version}`); },
+                        onError: (e) => toast.error(e instanceof Error ? e.message : "Couldn't restore that version"),
+                      })}>
                 Restore
               </Button>
             )}

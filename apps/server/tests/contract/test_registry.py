@@ -70,8 +70,8 @@ def test_every_model_has_a_smoke_example():
 
 
 def test_every_choice_a_model_offers_has_a_route_that_takes_it():
-    """A choice no route accepts can only fail with "no route can run" (Kling 3.0 listed 720p; its route renders
-    1080p only), so the model must not offer it."""
+    """A choice no route accepts can only fail with "no route can run" (Kling 3.0 once listed 720p while its route
+    rendered 1080p only), so the model must not offer it."""
     unroutable = []
     for spec in REG.models.values():
         routes = [r for r in spec.routes if r.provider != MOCK_PROVIDER]

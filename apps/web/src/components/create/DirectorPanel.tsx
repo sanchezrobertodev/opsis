@@ -3,6 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, Plus, X } from "lucide-react";
 import { useMemo, useState } from "react";
+import { toast } from "sonner";
 import type { Schemas } from "@opsis/api-client";
 import { api, unwrap } from "@/lib/api";
 import { cn } from "@/lib/cn";
@@ -54,6 +55,7 @@ export function mentionSlugs(text: string): string[] {
 }
 
 export const MAX_MOVES = 3;
+const MAX_FEELINGS = 6;
 
 export function useDirectorLibrary() {
   return useQuery({
@@ -95,6 +97,10 @@ export function DirectorPanel({
   const setFeeling = (person: string, emotion: string | null) => {
     if (person === SUBJECT) return onChange({ ...direction, emotion });
     const rest = feelings.filter((f) => f.who.toLowerCase() !== person.toLowerCase());
+    if (emotion && rest.length >= MAX_FEELINGS) {
+      toast.error(`A shot holds the feelings of up to ${MAX_FEELINGS} people. Clear someone else's first.`);
+      return;
+    }
     onChange({ ...direction, cast_emotions: emotion ? [...rest, { who: person, emotion }] : rest });
   };
   const current = people.includes(who) ? who : SUBJECT;

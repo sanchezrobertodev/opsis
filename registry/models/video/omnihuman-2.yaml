@@ -1,0 +1,48 @@
+# yaml-language-server: $schema=../../schema/model.schema.json
+# Field names, limits and price verified 2026-12-23 against fal's OpenAPI and model page (bytedance/omnihuman/v2).
+id: omnihuman-2
+name: OmniHuman 2
+family: omnihuman
+vendor: bytedance
+description: >-
+  A full-body performance from one picture and a voice track, with gestures that follow the speech, for 4 seconds to
+  5 minutes. The prompt can direct the scene, the movement and the camera.
+output_type: video
+status: active
+license_tier: commercial_api
+tags: [lipsync, avatar, full-body, long]
+prompt: {max_chars: 2000, dialect: default}
+replaces: [omnihuman-1.5]
+
+modes:
+  - id: avatar
+    label: Talking performance
+    ops: [lipsync, avatar]
+    prompt: optional
+    medias:
+      - {role: character_image, kinds: [image], label: Picture, required: true, max_mb: 30, min_side: 300}
+      - {role: input_audio, kinds: [audio], label: Speech, required: true, min_duration_s: 4, max_duration_s: 300, max_mb: 15}
+
+routes:
+  - id: omnihuman-2@fal
+    provider: fal
+    modes:
+      avatar: {endpoint: bytedance/omnihuman/v2}
+    map:
+      media: {character_image: image_url, input_audio: audio_url}
+    pricing:
+      basis: per_output_second
+      quantity: input_audio_seconds
+      rates:
+        - {usd: 0.105}
+      verified: 2026-12-23
+      source: https://fal.ai/models/bytedance/omnihuman/v2
+    timeout_s: 3600
+    output: {path: video.url, kind: video}
+
+examples:
+  - name: avatar_smoke
+    mode: avatar
+    media: {character_image: "fixture:images/person.jpg", input_audio: "fixture:audio/line.mp3"}
+    smoke: true
+    expect: {cost_usd_range: [0, 1.0]}

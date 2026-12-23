@@ -11,7 +11,7 @@ import { ModelSelect, quoteText, useRunQuote } from "@/components/runs/RunQuote"
 
 /** Draws a character's front portrait from its name and description and keeps it as its picture (the same run that
  * draws a film's new cast). The card shows it when the run is done. */
-export const PORTRAIT_MODEL = "nano-banana-2"; // cinema_cast's own default
+export const PORTRAIT_MODEL = "nano-banana-3"; // cinema_cast's own default
 
 function portraitRun(e: Pick<Element, "id" | "slug"> & Partial<Pick<Element, "attributes">>, modelId: string): RunCreate {
   // in the picture style and with the expression the designer gave it, which stay out of its description
@@ -32,7 +32,7 @@ export function PortraitModel({ value, onChange }: { value: string; onChange: (i
     <div className="space-y-1">
       <ModelSelect id="portrait-model" label="Portrait drawn with" models={models} recommended={PORTRAIT_MODEL}
                    value={value} onChange={onChange}
-                   tradeoff="Nano Banana 2 follows a description closely at a low price; others differ in look and cost." />
+                   tradeoff="Nano Banana 3 follows a description closely at a low price; others differ in look and cost." />
       <p className="text-2xs text-faint">{quoteText(quote, ["portrait", "portraits"])}</p>
     </div>
   );

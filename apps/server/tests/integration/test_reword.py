@@ -75,7 +75,7 @@ def test_a_multi_shot_takes_shot_prompts_are_what_gets_reworded():
     from studio.pipelines.engine import _texts, _with_texts
 
     step = PipelineStep(key="scene[c1:1]", kind=StepKind.generate, input={
-        "model_id": "kling-3.0", "mode": "multi_shot", "prompt": "",
+        "model_id": "kling-4.0", "mode": "multi_shot", "prompt": "",
         "params": {"duration": 8, "shots": [{"prompt": "a fall", "duration": 4}, {"prompt": "", "duration": 4}]}})
     texts = _texts(step)
     assert texts == [("shots", 0, "a fall")]

@@ -1,0 +1,60 @@
+{
+ "endpoint": "kling/v4/flash/reference-to-video",
+ "variant": null,
+ "input": {
+  "aspect_ratio": {
+   "type": "string",
+   "enum": [
+    "auto",
+    "16:9",
+    "9:16",
+    "1:1",
+    "4:3",
+    "3:4",
+    "21:9"
+   ],
+   "default": "16:9"
+  },
+  "duration": {
+   "type": "integer",
+   "default": 5,
+   "minimum": 3,
+   "maximum": 20
+  },
+  "elements": {
+   "type": "array<object<KlingV4FlashElement>>|null",
+   "maxItems": 7
+  },
+  "image_urls": {
+   "type": "array<string>|null",
+   "maxItems": 10
+  },
+  "keep_audio": {
+   "type": "boolean"
+  },
+  "prompt": {
+   "type": "string"
+  },
+  "resolution": {
+   "type": "string",
+   "enum": [
+    "720p"
+   ],
+   "default": "720p"
+  },
+  "start_image_url": {
+   "type": "null|string"
+  },
+  "video_urls": {
+   "type": "array<string>|null",
+   "maxItems": 5
+  }
+ },
+ "required": [
+  "prompt"
+ ],
+ "output": [
+  "video"
+ ],
+ "deprecated": false
+}

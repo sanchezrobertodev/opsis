@@ -445,21 +445,19 @@ async def lora_dataset(session: AsyncSession, run: PipelineRun, step: PipelineSt
 
 async def attach_lora(session: AsyncSession, run: PipelineRun, step: PipelineStep) -> dict[str, Any]:
     """Store a trained identity on the character, next to those it has for other bases (one for this base is
-    replaced): the LoRA files for each expert, the base and the trigger word."""
+    replaced): the LoRA file (`low`: Wan 2.2's identities had a `high` one too), the base and the trigger word."""
     inp = step.input
     files = await _assets(session, run, inp["assets"])
-    by_expert = {str((a.metadata_ or {}).get("expert") or "low"): a for a in files if a.kind == AssetKind.lora}
-    low = by_expert.get("low")
-    if low is None:
+    weights = next((a for a in files if a.kind == AssetKind.lora), None)
+    if weights is None:
         raise StepFailed("the trainer returned no LoRA file")
-    base = (low.metadata_ or {}).get("base")
+    base = (weights.metadata_ or {}).get("base")
     if not base:
         raise StepFailed("the trainer's LoRA doesn't say which model it's for")
     element = await _character(session, run, inp["element_id"])
     await session.refresh(element, ["lora"], with_for_update=True)  # another base's training may be finishing too
-    high = by_expert.get("high")
-    lora = {"base": base, "trigger": inp["trigger"], "low": str(low.id), "high": str(high.id) if high else None,
-            "steps": inp.get("steps"), "run_id": str(run.id), "trained_at": datetime.now(UTC).isoformat()}
+    lora = {"base": base, "trigger": inp["trigger"], "low": str(weights.id), "steps": inp.get("steps"),
+            "run_id": str(run.id), "trained_at": datetime.now(UTC).isoformat()}
     element.lora = {**identities(element.lora), base: lora}
     return lora
 

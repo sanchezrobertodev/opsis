@@ -47,7 +47,7 @@ def live(monkeypatch):
     def install(parsed, stop="end_turn"):
         messages = FakeMessages(
             SimpleNamespace(
-                model="claude-sonnet-5-5",
+                model="claude-sonnet-5-6",
                 stop_reason=stop,
                 stop_details=SimpleNamespace(category="general_harms") if stop == "refusal" else None,
                 content=[SimpleNamespace(type="text", text=parsed.model_dump_json())] if parsed is not None else [],
@@ -107,7 +107,7 @@ async def test_the_mock_drafts_from_a_sentence_for_free_and_the_same_way_each_ti
     assert (await draft(client, text="An elderly woman with silver hair")).json() == body
     calls = (await client.get("/llm/calls")).json()["calls"]
     for purpose in ("character.from_photo", "character.from_text"):
-        assert calls[purpose]["model"] == "claude-sonnet-5-5" and 0 < calls[purpose]["usd"] < 1
+        assert calls[purpose]["model"] == "claude-sonnet-5-6" and 0 < calls[purpose]["usd"] < 1
 
 
 async def test_the_mock_drafts_from_a_picture_the_same_way_each_time(client):

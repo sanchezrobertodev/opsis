@@ -211,7 +211,6 @@ async def _handle_failure(
     routing = dict(gen.routing or {})
     retries = dict(routing.get("retries", {}))
     tried = list(routing.get("tried", []))
-    allow_failover = bool(gen.request.get("allow_failover", True))
 
     if error == ErrorClass.transient and not accepted and retries.get(attempt.route_id, 0) < MAX_TRANSIENT_RETRIES:
         n = retries.get(attempt.route_id, 0) + 1
@@ -221,7 +220,7 @@ async def _handle_failure(
         return float(2 ** n)
 
     failover_ok = error in (ErrorClass.transient, ErrorClass.route_unavailable, ErrorClass.timeout) and (
-        not accepted or (allow_failover and not (route and route.charges_on_failure))
+        not accepted or not (route and route.charges_on_failure)
     )
     if failover_ok:
         tried.append(attempt.route_id)
@@ -261,7 +260,7 @@ async def run_submit(gen_id: uuid.UUID) -> None:
         gen = await s.get(Generation, gen_id, with_for_update=True)
         if gen is None or gen.status != GenStatus.queued:
             return
-        spec = reg.model(gen.model_id)
+        spec = reg.models.get(gen.model_id)  # never its successor: this request was made and priced for that model
         if spec is None:
             await fsm.transition(s, gen, GenStatus.failed,
                                  error=(ErrorClass.invalid_request, f"model {gen.model_id} is no longer in the registry"))

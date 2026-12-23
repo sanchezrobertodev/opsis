@@ -33,7 +33,7 @@ class CastRef(BaseModel):
 class CinemaCastInput(BaseModel):
     project_id: uuid.UUID | None = None
     characters: list[CastRef] = Field(min_length=1, max_length=12)
-    image_model_id: str = "nano-banana-2"
+    image_model_id: str = "nano-banana-3"
     aspect_ratio: str = "3:4"
 
 

@@ -68,7 +68,7 @@ class ComfyLocalAdapter(ProviderAdapter):
     # ------------------------------------------------------------------ http
 
     def _client(self, timeout: float = 30.0) -> httpx.AsyncClient:
-        return httpx.AsyncClient(base_url=self.base, timeout=timeout)
+        return httpx.AsyncClient(base_url=f"{self.base}/api", timeout=timeout)  # bare paths are deprecated in 0.50
 
     def _offline(self) -> ProviderError:
         return ProviderError(

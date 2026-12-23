@@ -2,7 +2,7 @@ id: timelapse-sky
 name: Day-to-night timelapse
 category: effects
 summary: Clouds race and lights come on as a place goes from day to night.
-model_id: wan-2.2-5b
+model_id: ltx-2.5
 mode: t2v
 fields:
   - key: place
@@ -11,7 +11,7 @@ fields:
 prompt: >-
   Timelapse of {place} from late afternoon into night, clouds streaming across the sky, shadows
   sweeping, windows and streetlights switching on
-params: {duration: 5, quality: standard}
+params: {duration: 6}
 direction:
   camera_moves: [{id: timelapse_landscape, speed: normal}]
-tags: [free, timelapse]
+tags: [timelapse]
