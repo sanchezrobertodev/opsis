@@ -52,6 +52,8 @@ modes:
       - {role: start_image, kinds: [image], label: First frame, required: true}
       - {role: end_image, kinds: [image], label: Last frame, required: true}
 
+elements: {strategy: keyframe_first}  # no reference pictures: a mentioned character gets a drawn start frame
+
 routes:
   - &wan_core
     id: ltx-2.5@wan_core

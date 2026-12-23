@@ -7,7 +7,7 @@ input). A listed price is compared with the route's YAML:
   on, the one mode that calls the endpoint), else with any of the route's rates, multiplied or not. Only a
   single-rate route can be found "changed"; one priced by tier, resolution or audio is flagged "check by hand" when
   the listed price matches none of the rates that apply (fal's one base price per endpoint isn't always a tier's);
-- a formula route: the listed number has to appear in the formula (Seedance on Pika: $11.235 per M tokens);
+- a formula route: the listed number has to appear in the formula (Seedance on Pika: $11.3 per M tokens);
 - a unit the route isn't priced by: check by hand.
 Our RunPod endpoint's `gpu_usd_per_hour` is compared with RunPod's GPU catalog (serverless USD per GPU-hour).
 Providers without a price list are listed with each route's `verified` date. Only price lists are read: nothing here
@@ -182,8 +182,8 @@ def compare(route: Route, p: Price, opts: dict[str, Any], provider: str) -> tupl
         return None
     if len(pricing.rates) == 1 and not pricing.multipliers:
         return "changed", f"the YAML says ${yaml[0]:g} per {unit}, {provider} lists {p.label}"
-    # one listed price can't settle a tiered route: fal lists $0.14/s for every Kling 3.0 tier, while its bills match
-    # the YAML's $0.112 and $0.168
+    # one listed price can't settle a tiered route: fal listed $0.14/s for every Kling 3.0 tier, while its bills matched
+    # $0.112 and $0.168
     shown = " or ".join(f"${y:g}" for y in yaml)
     if top:
         options = ", ".join(f"{k} {opts[k]}" for k in rates[0].when)

@@ -162,7 +162,7 @@ async def test_a_cast_stands_for_its_characters(client):
     assert by[crew["slug"]]["attached"] == [*ia, *ib, *ic] and by[place["slug"]]["attached"] == ip
     e = await estimate(
         client,
-        model_id="seedance-2.5",
+        model_id="seedance-2.6",
         mode="omni_reference",
         prompt=f"{at} walk into {place['handle']}",
         params={"duration": 4},

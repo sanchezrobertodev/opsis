@@ -1,5 +1,5 @@
 {
- "endpoint": "bytedance/seedance-2.5/text-to-video",
+ "endpoint": "bytedance/seedance-2.6/reference-to-video",
  "variant": null,
  "input": {
   "aspect_ratio": {
@@ -14,6 +14,9 @@
     "9:16"
    ],
    "default": "auto"
+  },
+  "audio_urls": {
+   "type": "array<string>"
   },
   "bitrate_mode": {
    "type": "string",
@@ -31,9 +34,6 @@
     "H265"
    ],
    "default": "auto"
-  },
-  "draft": {
-   "type": "boolean"
   },
   "duration": {
    "type": "string",
@@ -76,6 +76,9 @@
    "type": "boolean",
    "default": true
   },
+  "image_urls": {
+   "type": "array<string>"
+  },
   "output_format": {
    "type": "string",
    "enum": [
@@ -85,12 +88,11 @@
    "default": "mp4"
   },
   "prompt": {
-   "type": "string"
+   "type": "null|string"
   },
   "resolution": {
    "type": "string",
    "enum": [
-    "480p",
     "720p",
     "1080p",
     "4k"
@@ -99,13 +101,26 @@
   },
   "return_last_frame": {
    "type": "boolean"
+  },
+  "seed": {
+   "type": "integer|null"
+  },
+  "task": {
+   "type": "string",
+   "enum": [
+    "auto",
+    "reference",
+    "editing",
+    "extension"
+   ],
+   "default": "reference"
+  },
+  "video_urls": {
+   "type": "array<string>"
   }
  },
- "required": [
-  "prompt"
- ],
+ "required": [],
  "output": [
-  "draft_id",
   "last_frame",
   "seed",
   "video"

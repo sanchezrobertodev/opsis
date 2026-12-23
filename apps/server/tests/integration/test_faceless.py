@@ -258,7 +258,7 @@ async def test_a_creature_documentary_stars_a_saved_creature_and_keeps_the_clips
 
     griffin = await make_element(client, "Griffin", description="a lion's body with an eagle's head and wings")
     rendered = await client.post("/templates/creature-documentary/render", json={
-        "fields": {"topic": "A griffin defends its cliff nest", "footage": "kling-3.0", "shape": "9:16"},
+        "fields": {"topic": "A griffin defends its cliff nest", "footage": "seedance-2.6-flash", "shape": "9:16"},
         "media": {"character": griffin["slug"]}})
     assert rendered.status_code == 200, rendered.text
     inp = {**rendered.json()["input"], "music": False, "captions": False, "review_script": False, "minutes": 0.5}
@@ -326,7 +326,7 @@ async def test_the_creature_template_runs_without_a_saved_creature(client):
     r = await client.post("/templates/creature-documentary/render", json={"fields": {"topic": "Thunderbirds"}})
     assert r.status_code == 200, r.text
     inp = r.json()["input"]
-    assert "character" not in inp and inp["aspect_ratio"] == "9:16" and inp["video_model"] == "kling-3.0"
+    assert "character" not in inp and inp["aspect_ratio"] == "9:16" and inp["video_model"] == "kling-4.0"
     est = await client.post("/pipelines/estimate", json=r.json())
     assert est.status_code == 200, est.text
 

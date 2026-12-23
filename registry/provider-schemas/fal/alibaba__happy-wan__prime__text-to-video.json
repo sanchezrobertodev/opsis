@@ -1,11 +1,12 @@
 {
- "endpoint": "alibaba/wan-3.0/text-to-video",
+ "endpoint": "alibaba/happy-wan/prime/text-to-video",
  "variant": null,
  "input": {
   "aspect_ratio": {
    "type": "string",
    "enum": [
     "adaptive",
+    "21:9",
     "16:9",
     "4:3",
     "1:1",
@@ -22,17 +23,13 @@
    "type": "integer|null",
    "default": 5,
    "minimum": 2,
-   "maximum": 30
-  },
-  "enable_prompt_expansion": {
-   "type": "boolean",
-   "default": true
+   "maximum": 45
   },
   "enable_safety_checker": {
    "type": "boolean",
    "default": true
   },
-  "enable_thinking": {
+  "hdr": {
    "type": "boolean"
   },
   "prompt": {
@@ -43,23 +40,17 @@
    "enum": [
     "480p",
     "720p",
-    "1080p"
+    "1080p",
+    "4k"
    ],
    "default": "1080p"
-  },
-  "seed": {
-   "type": "integer|null",
-   "minimum": 0,
-   "maximum": 2147483647
   }
  },
  "required": [
   "prompt"
  ],
  "output": [
-  "actual_prompt",
   "duration",
-  "seed",
   "video"
  ],
  "deprecated": false

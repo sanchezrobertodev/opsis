@@ -1,7 +1,7 @@
 """Provider payload contracts, verified 2026-10-06 against each provider's published schema.
 
 Sources: fal per-endpoint OpenAPI (https://fal.ai/api/openapi/queue/openapi.json?endpoint_id=...),
-Replicate model schema (bytedance/seedance-2.5), Runway OpenAPI (version 2024-11-06), google-genai 2.28.
+Replicate model schema (bytedance/seedance-2.6), Runway OpenAPI (version 2024-11-06), google-genai 2.28.
 If a provider changes a field, update the registry YAML and the expectation here together.
 """
 
@@ -21,7 +21,7 @@ IMG = "https://example.test/a.png"
 def payload(model_id: str, route_id: str, mode: str, params: dict | None = None, media: dict | None = None,
             prompt: str = "a test shot", negative: str | None = None):
     spec = REG.model(model_id)
-    refs = [MediaRef(role=r, asset_id=f"{r}-{i}", kind="video" if "video" in r else "image")
+    refs = [MediaRef(role=r, asset_id=f"{r}-{i}", kind="video" if "video" in r else "image", width=1280, height=720)
             for r, n in (media or {}).items() for i in range(n)]
     req = normalize(spec, mode, prompt, params or {}, refs, negative)
     staged = {}
@@ -90,25 +90,25 @@ def test_veo_reference_mode_requires_8_seconds():
 
 
 def test_kling_fal_uses_start_and_end_image_url():
-    endpoint, p, _ = payload("kling-3.0", "kling-3.0@fal", "i2v", {"duration": 5}, {"start_image": 1, "end_image": 1})
-    assert endpoint == "fal-ai/kling-video/v3/pro/image-to-video"
+    endpoint, p, _ = payload("kling-4.0", "kling-4.0@fal", "i2v", {"duration": 5}, {"start_image": 1, "end_image": 1})
+    assert endpoint == "kling/v4/image-to-video"
     assert p["start_image_url"] == IMG and p["end_image_url"] == IMG
-    assert p["duration"] == "5" and "seed" not in p and "resolution" not in p
+    assert p["duration"] == 5 and p["resolution"] == "720p" and "seed" not in p
 
 
 def test_seedance_fal_fields_and_seed_only_on_reference():
-    _, p, _ = payload("seedance-2.5", "seedance-2.5@fal", "i2v", {"duration": 4}, {"start_image": 1, "end_image": 1})
+    _, p, _ = payload("seedance-2.6", "seedance-2.6@fal", "i2v", {"duration": 4}, {"start_image": 1, "end_image": 1})
     assert p["image_url"] == IMG and p["end_image_url"] == IMG and p["duration"] == "4" and "seed" not in p
-    _, p, _ = payload("seedance-2.5", "seedance-2.5@fal", "omni_reference", {"duration": 4},
+    _, p, _ = payload("seedance-2.6", "seedance-2.6@fal", "omni_reference", {"duration": 4},
                       {"image_references": 2, "video_references": 1})
     assert p["image_urls"] == [IMG, IMG] and p["video_urls"] == [IMG] and p["task"] == "reference"
     assert "seed" in p
 
 
 def test_seedance_replicate_frames_need_adaptive_aspect():
-    endpoint, p, _ = payload("seedance-2.5", "seedance-2.5@replicate", "i2v", {"duration": 4},
+    endpoint, p, _ = payload("seedance-2.6", "seedance-2.6@replicate", "i2v", {"duration": 4},
                              {"start_image": 1, "end_image": 1})
-    assert endpoint == "bytedance/seedance-2.5"
+    assert endpoint == "bytedance/seedance-2.6"
     assert p["image"] == IMG and p["last_frame_image"] == IMG and p["aspect_ratio"] == "adaptive"
     assert p["duration"] == 4  # Replicate takes an integer
 
@@ -162,15 +162,41 @@ def price(model_id: str, route_id: str, mode: str, params: dict, media: list) ->
 
 
 def clip(role="input_video", seconds=10.0, fps=None):
-    return MediaRef(role, f"{role}-0", "video", duration_ms=int(seconds * 1000), fps=fps)
+    return MediaRef(role, f"{role}-0", "video", width=1280, height=720, duration_ms=int(seconds * 1000), fps=fps)
 
 
-def test_kling_o3_edit_tier_picks_the_endpoint_and_bills_the_clip():
-    endpoint, p, _ = payload("kling-o3-edit", "kling-o3-edit@fal", "edit", {"tier": "pro"},
-                             {"input_video": 1, "image_references": 2})
-    assert endpoint == "fal-ai/kling-video/o3/pro/video-to-video/edit"
-    assert p == {"prompt": "a test shot", "video_url": IMG, "image_urls": [IMG, IMG], "keep_audio": True}
-    assert price("kling-o3-edit", "kling-o3-edit@fal", "edit", {"tier": "standard"}, [clip()]) == pytest.approx(1.26)
+def test_kling_4_edits_and_references_bill_the_clip_as_well():
+    endpoint, p, _ = payload("kling-4.0", "kling-4.0@fal", "edit", {}, {"input_video": 1, "image_references": 2})
+    assert endpoint == "kling/v4/video-to-video/edit"
+    assert p == {"prompt": "a test shot", "video_url": IMG, "image_urls": [IMG, IMG], "keep_audio": True,
+                 "resolution": "720p"}
+    args, flash = ("kling-4.0", "kling-4.0@fal"), ("kling-4-flash", "kling-4-flash@fal")
+    assert price(*args, "edit", {}, [clip()]) == pytest.approx(20 * 0.094)  # the clip and as much output
+    assert price(*flash, "edit", {}, [clip()]) == pytest.approx(20 * 0.063)
+    # a reference clip counts as at least as long as the output; pictures alone don't change the price
+    assert price(*args, "reference", {"duration": 5}, [clip("video_references", 3)]) == pytest.approx(10 * 0.094)
+    assert price(*args, "reference", {"duration": 5}, [clip("video_references", 8)]) == pytest.approx(13 * 0.094)
+    assert price(*args, "reference", {"duration": 5, "resolution": "4k"},
+                 [MediaRef("image_references", "a", "image")]) == pytest.approx(5 * 0.549)
+
+
+def test_happy_wan_tier_picks_the_route_and_4k_needs_prime():
+    from studio.registry.routing import RoutingEnv, candidates
+
+    spec = REG.model("happy-wan")
+    env = RoutingEnv(provider_mode="live", live_allowlist=set(), has_key=lambda _p: True, has_adapter=lambda _a: True)
+    for tier, route in (("standard", "happy-wan@fal"), ("prime", "happy-wan-prime@fal")):
+        found = candidates(REG, spec, normalize(spec, "t2v", "x", {"tier": tier}, []), env)
+        assert [c.route.id for c in found if c.eligible] == [route]
+    with pytest.raises(Exception, match="4K on Prime only"):
+        normalize(spec, "t2v", "x", {"resolution": "4k"}, [])
+    endpoint, p, _ = payload("happy-wan", "happy-wan-prime@fal", "extend", {"tier": "prime", "duration": 5}, {"input_video": 1})
+    assert endpoint == "alibaba/happy-wan/prime/extend-video"
+    assert p == {"prompt": "a test shot", "video_url": IMG, "duration": 5, "resolution": "720p", "audio": True}
+    # clips given bill too: at the output's rate on standard, at their own on Prime
+    assert price("happy-wan", "happy-wan@fal", "video_edit", {}, [clip()]) == pytest.approx(20 * 0.10)
+    assert price("happy-wan", "happy-wan-prime@fal", "extend", {"tier": "prime", "duration": 5, "resolution": "4k"},
+                 [clip()]) == pytest.approx(5 * 0.51 + 10 * 0.31)  # fal's own example: $5.65
 
 
 def test_kling_motion_control_caps_billing_by_orientation():
@@ -199,15 +225,16 @@ def test_luma_modify_and_reframe():
 
 
 def test_seedance_edit_and_extend_are_tasks_with_a_video_list():
-    _, p, _ = payload("seedance-2.5", "seedance-2.5@fal", "video_edit", {}, {"input_video": 1, "image_references": 1})
+    _, p, _ = payload("seedance-2.6", "seedance-2.6@fal", "video_edit", {}, {"input_video": 1, "image_references": 1})
     assert p["task"] == "editing" and p["video_urls"] == [IMG] and p["image_urls"] == [IMG]
     assert p["duration"] == "auto" and p["aspect_ratio"] == "auto"
-    _, p, _ = payload("seedance-2.5", "seedance-2.5@fal", "extend", {"duration": 6}, {"input_video": 1})
+    _, p, _ = payload("seedance-2.6", "seedance-2.6@fal", "extend", {"duration": 6}, {"input_video": 1})
     assert p["task"] == "extension" and p["video_urls"] == [IMG] and p["duration"] == "6"
-    args = ("seedance-2.5", "seedance-2.5@fal")
-    assert price(*args, "video_edit", {"resolution": "720p"}, [clip()]) == pytest.approx(20 * 0.2838)
-    assert price(*args, "extend", {"resolution": "720p", "duration": 5}, [clip()]) == pytest.approx(15 * 0.2838)
-    assert price(*args, "t2v", {"resolution": "720p", "duration": 5}, []) == pytest.approx(5 * 0.473)
+    args = ("seedance-2.6", "seedance-2.6@fal")
+    assert price(*args, "video_edit", {"resolution": "720p"}, [clip()]) == pytest.approx(20 * 0.3024)
+    assert price(*args, "extend", {"resolution": "720p", "duration": 5}, [clip()]) == pytest.approx(15 * 0.3024)
+    assert price(*args, "t2v", {"resolution": "720p", "duration": 5}, []) == pytest.approx(5 * 0.50544)
+    assert price(*args, "t2v", {"resolution": "4k", "duration": 5}, []) == pytest.approx(5 * 2.02176)
 
 
 def test_flux_3_edit_and_extend():

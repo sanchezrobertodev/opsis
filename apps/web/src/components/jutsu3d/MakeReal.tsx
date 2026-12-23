@@ -22,7 +22,7 @@ type Path = "angles" | "depth" | "real";
 /** `film`: the pass of the whole timeline a driven path sends (depth, or the picture for real) */
 type Inputs = { path: Path; stills: Asset[]; film: Asset | null; version: number };
 const PREFERRED: Record<string, string> = {
-  i2v: "kling-3.0", flf2v: "kling-3.0", depth_to_video: "wan-vace-depth", render_to_real: "ltx-2.3-render-to-real",
+  i2v: "kling-4.0", flf2v: "kling-4.0", depth_to_video: "wan-vace-depth", render_to_real: "ltx-2.3-render-to-real",
 };
 const PATH_LABEL: Record<Path, string> = { angles: "Angles", depth: "Depth", real: "Real" };
 const FRAME_MODEL = "nano-banana-3"; // the jutsu3d recipe's own default

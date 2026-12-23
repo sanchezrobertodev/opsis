@@ -72,7 +72,7 @@ export function viaOf(gen: Pick<Generation, "request">): Via | null {
   return ((gen.request ?? {}) as { via?: Via | null }).via ?? null;
 }
 
-/** "Cinema Studio on Kling 3.0" for a take made through a virtual model, else the model's own name. */
+/** "Cinema Studio on Kling 4.0" for a take made through a virtual model, else the model's own name. */
 export function viaName(gen: Pick<Generation, "request">, modelName: string): string {
   const via = viaOf(gen);
   return via ? `${via.name} on ${modelName}` : modelName;

@@ -42,14 +42,14 @@ def test_veo_uses_sentences_in_order():
 
 
 def test_kling_and_wan_use_comma_cues():
-    for model in ("kling-3.0", "wan-2.2-5b"):
+    for model in ("kling-4.0", "wan-2.2-5b"):
         p = compile_prompt(REG.model(model), PROMPT, SHOT).prompt
         assert p.startswith(f"{PROMPT}, wide shot, camera: crane shot")
         assert "." not in p.replace("oval bokeh", "")  # no sentence breaks
 
 
 def test_seedance_uses_labelled_lines():
-    p = compile_prompt(REG.model("seedance-2.5"), PROMPT, SHOT).prompt
+    p = compile_prompt(REG.model("seedance-2.6"), PROMPT, SHOT).prompt
     assert p.splitlines()[0] == f"{PROMPT}."
     assert any(line.startswith("Camera: crane shot") for line in p.splitlines())
     assert any(line.startswith("Mood:") for line in p.splitlines())
@@ -68,7 +68,7 @@ def test_unknown_ids_warn_instead_of_failing():
 
 
 def test_speed_and_subject_defaults():
-    c = compile_prompt(REG.model("kling-3.0"), "x", ShotDirection(camera_moves=[{"id": "dolly_in", "speed": "fast"}]))
+    c = compile_prompt(REG.model("kling-4.0"), "x", ShotDirection(camera_moves=[{"id": "dolly_in", "speed": "fast"}]))
     assert "dolly in toward the subject, fast" in c.prompt
 
 
@@ -78,7 +78,7 @@ def test_too_many_moves_rejected():
 
 
 def test_long_prompts_shed_soft_cues_first():
-    spec = REG.model("kling-3.0").model_copy(deep=True)
+    spec = REG.model("kling-4.0").model_copy(deep=True)
     spec.prompt.max_chars = 260
     c = compile_prompt(spec, PROMPT, SHOT)
     assert "crane" in c.prompt  # camera moves are never dropped

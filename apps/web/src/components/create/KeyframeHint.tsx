@@ -15,7 +15,7 @@ import { useModelsFor } from "./QuickGenerate";
 const FRAME_MODEL = "nano-banana-3"; // the keyframe recipe's own default
 
 /**
- * For models that can't take reference images (Kling): when the prompt mentions a saved character with
+ * For models that can't take reference images (LTX-2.5, Runway Gen-4.5): when the prompt mentions a saved character with
  * pictures, offer to render the opening frame from those pictures first and animate that instead.
  */
 export function KeyframeHint({

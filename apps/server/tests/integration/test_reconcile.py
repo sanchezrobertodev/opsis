@@ -86,7 +86,7 @@ async def test_charges_are_corrected_to_the_bills_once(client, keys):
     async with session_scope() as s:
         cheap = await attempt(s, user, provider="fal", route="sam-3-video@fal", job=f"fal-ai/sam-3::{rid_cheap}",
                               usd="0.025", when=now - timedelta(hours=3))
-        failed = await attempt(s, user, provider="fal", route="kling-3.0@fal", job=f"fal-ai/kling::{rid_failed}",
+        failed = await attempt(s, user, provider="fal", route="kling-4.0@fal", job=f"fal-ai/kling::{rid_failed}",
                                when=now - timedelta(hours=3))  # fal billed it; the studio charged nothing
         # with the 60 s idle tail: w1 runs 6 min and w2 6 min in the first hour; w3 3 min there and 4 in the next
         w1 = await attempt(s, user, **wan, job="ep-wan::j1", usd="0.09", when=m(10), ran=(m(5), m(10)))
@@ -250,7 +250,7 @@ async def test_a_job_still_being_saved_is_compared_once_it_is_charged(client, ke
     user, now = get_settings().owner_user_id, long_ago()
     rid = str(uuid.uuid4())
     async with session_scope() as s:
-        saving = await attempt(s, user, provider="fal", route="kling-3.0@fal", job=f"fal-ai/kling::{rid}",
+        saving = await attempt(s, user, provider="fal", route="kling-4.0@fal", job=f"fal-ai/kling::{rid}",
                                when=now - timedelta(hours=2), status=GenStatus.ingesting)
     respx.get("https://api.fal.ai/v1/models/billing-events").respond(200, json={"next_cursor": None, "billing_events": [
         {"request_id": rid, "endpoint_id": "fal-ai/kling-video/v3", "cost_total": 0.42}]})
@@ -262,7 +262,7 @@ async def test_a_job_still_being_saved_is_compared_once_it_is_charged(client, ke
     async with session_scope() as s:  # ingest finishes and charges the estimate
         (await s.get(Generation, saving.generation_id)).status = GenStatus.succeeded
         s.add(SpendLedger(user_id=user, entry_type=LedgerEntry.charge, amount_usd=Decimal("0.40"), provider="fal",
-                          route_id="kling-3.0@fal", generation_attempt_id=saving.id, estimated=True,
+                          route_id="kling-4.0@fal", generation_attempt_id=saving.id, estimated=True,
                           created_at=now - timedelta(hours=2)))
     async with session_scope() as s:
         later = {r.provider: r for r in await reconcile(s, days=1, now=now)}["fal"]
@@ -279,11 +279,11 @@ async def test_a_held_jobs_bill_takes_the_place_of_its_hold(client, keys):
     rid = str(uuid.uuid4())
     async with session_scope() as s:
         before = (await summary(s, user)).reserved_usd
-        held = await attempt(s, user, provider="fal", route="kling-3.0@fal", job=f"fal-ai/kling::{rid}",
+        held = await attempt(s, user, provider="fal", route="kling-4.0@fal", job=f"fal-ai/kling::{rid}",
                              when=now - timedelta(hours=2), status=GenStatus.canceled)
         (await s.get(GenerationAttempt, held.id)).status = AttemptStatus.unknown
         s.add(SpendLedger(user_id=user, entry_type=LedgerEntry.reservation, amount_usd=Decimal("0.40"), provider="fal",
-                          route_id="kling-3.0@fal", generation_attempt_id=held.id, estimated=True))
+                          route_id="kling-4.0@fal", generation_attempt_id=held.id, estimated=True))
     async with session_scope() as s:
         assert (await summary(s, user)).reserved_usd - before == Decimal("0.40")
     respx.get("https://api.fal.ai/v1/models/billing-events").respond(200, json={"next_cursor": None, "billing_events": [
@@ -305,11 +305,11 @@ async def test_an_unknown_takes_bill_is_booked_and_stays_its_only_charge(client,
     user, now = get_settings().owner_user_id, long_ago()
     rid = str(uuid.uuid4())
     async with session_scope() as s:
-        unknown = await attempt(s, user, provider="fal", route="kling-3.0@fal", job=f"fal-ai/kling::{rid}",
+        unknown = await attempt(s, user, provider="fal", route="kling-4.0@fal", job=f"fal-ai/kling::{rid}",
                                 when=now - timedelta(hours=2), status=GenStatus.unknown)
         (await s.get(GenerationAttempt, unknown.id)).status = AttemptStatus.unknown
         s.add(SpendLedger(user_id=user, entry_type=LedgerEntry.reservation, amount_usd=Decimal("0.40"), provider="fal",
-                          route_id="kling-3.0@fal", generation_attempt_id=unknown.id, estimated=True))
+                          route_id="kling-4.0@fal", generation_attempt_id=unknown.id, estimated=True))
     respx.get("https://api.fal.ai/v1/models/billing-events").respond(200, json={"next_cursor": None, "billing_events": [
         {"request_id": rid, "endpoint_id": "fal-ai/kling-video/v3", "cost_total": 0.42}]})
     respx.get("https://api.runpod.io/v2/billing/serverless").respond(200, json={"records": []})
@@ -333,7 +333,7 @@ async def test_the_check_waits_for_a_take_being_settled(client, keys):
     user, now = get_settings().owner_user_id, long_ago()
     rid = str(uuid.uuid4())
     async with session_scope() as s:
-        a = await attempt(s, user, provider="fal", route="kling-3.0@fal", job=f"fal-ai/kling::{rid}",
+        a = await attempt(s, user, provider="fal", route="kling-4.0@fal", job=f"fal-ai/kling::{rid}",
                           when=now - timedelta(hours=2), status=GenStatus.unknown)
     respx.get("https://api.fal.ai/v1/models/billing-events").respond(200, json={"next_cursor": None, "billing_events": [
         {"request_id": rid, "endpoint_id": "fal-ai/kling-video/v3", "cost_total": 0.42}]})
@@ -350,7 +350,7 @@ async def test_the_check_waits_for_a_take_being_settled(client, keys):
         assert not running.done()
         gen.status = GenStatus.succeeded
         ingest.add(SpendLedger(user_id=user, entry_type=LedgerEntry.charge, amount_usd=Decimal("0.40"),
-                               provider="fal", route_id="kling-3.0@fal", generation_attempt_id=a.id, estimated=True,
+                               provider="fal", route_id="kling-4.0@fal", generation_attempt_id=a.id, estimated=True,
                                created_at=now - timedelta(hours=2)))
     assert (await running).booked_usd == pytest.approx(0.02)
 

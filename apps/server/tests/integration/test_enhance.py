@@ -132,7 +132,7 @@ async def test_settings_pick_which_claude_writes(client, live):
 
 
 async def test_mock_mode_is_free_and_keeps_mentions(client):
-    r = await client.post("/llm/enhance", json={"model_id": "kling-3.0", "mode": "t2v", "prompt": "@juno runs"})
+    r = await client.post("/llm/enhance", json={"model_id": "kling-4.0", "mode": "t2v", "prompt": "@juno runs"})
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["mock"] is True and body["cost_usd"] == 0
@@ -142,7 +142,7 @@ async def test_mock_mode_is_free_and_keeps_mentions(client):
 async def test_live_call_is_structured_charged_and_cached(client, live):
     messages = live(fake_response())
     before = len(await ledger())
-    payload = {"model_id": "seedance-2.5", "mode": "t2v", "prompt": "a kite over the bay"}
+    payload = {"model_id": "seedance-2.6", "mode": "t2v", "prompt": "a kite over the bay"}
     r = await client.post("/llm/enhance", json=payload)
     assert r.status_code == 200, r.text
     assert r.json()["prompt"].startswith("A red kite climbs") and r.json()["mock"] is False
@@ -176,7 +176,7 @@ async def test_a_fallback_books_the_declined_attempt_too(client, live):
         SimpleNamespace(type="fallback_message", model="claude-opus-4-8", input_tokens=900, output_tokens=300,
                         cache_read_input_tokens=0, cache_creation_input_tokens=0)]
     live(response)
-    r = await client.post("/llm/enhance", json={"model_id": "seedance-2.5", "mode": "t2v", "prompt": "a kite falls"})
+    r = await client.post("/llm/enhance", json={"model_id": "seedance-2.6", "mode": "t2v", "prompt": "a kite falls"})
     assert r.status_code == 200, r.text
     row = max(await ledger(), key=lambda e: e.created_at)
     assert row.amount_usd == (cost("claude-sonnet-5-5", input_tokens=900, output_tokens=40)

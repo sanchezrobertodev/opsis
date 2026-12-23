@@ -1,11 +1,12 @@
 {
- "endpoint": "alibaba/wan-3.0/reference-to-video",
+ "endpoint": "alibaba/happy-wan/image-to-video",
  "variant": null,
  "input": {
   "aspect_ratio": {
    "type": "string",
    "enum": [
     "adaptive",
+    "21:9",
     "16:9",
     "4:3",
     "1:1",
@@ -22,36 +23,17 @@
    "type": "integer|null",
    "default": 5,
    "minimum": 2,
-   "maximum": 30
-  },
-  "enable_prompt_expansion": {
-   "type": "boolean",
-   "default": true
+   "maximum": 45
   },
   "enable_safety_checker": {
    "type": "boolean",
    "default": true
   },
-  "enable_thinking": {
-   "type": "boolean"
-  },
-  "file_url": {
+  "end_image_url": {
    "type": "null|string"
   },
   "prompt": {
-   "type": "null|string"
-  },
-  "reference_audio_urls": {
-   "type": "array<string>",
-   "maxItems": 5
-  },
-  "reference_image_urls": {
-   "type": "array<string>",
-   "maxItems": 10
-  },
-  "reference_video_urls": {
-   "type": "array<string>",
-   "maxItems": 5
+   "type": "string"
   },
   "resolution": {
    "type": "string",
@@ -62,20 +44,15 @@
    ],
    "default": "1080p"
   },
-  "seed": {
-   "type": "integer|null",
-   "minimum": 0,
-   "maximum": 2147483647
-  },
-  "web_url": {
+  "start_image_url": {
    "type": "null|string"
   }
  },
- "required": [],
+ "required": [
+  "prompt"
+ ],
  "output": [
-  "actual_prompt",
   "duration",
-  "seed",
   "video"
  ],
  "deprecated": false

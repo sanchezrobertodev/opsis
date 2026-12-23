@@ -17,12 +17,12 @@ REG = load_registry(get_settings().resolve_registry_dir())
 
 
 @pytest.mark.parametrize(("recipe", "kind", "model", "mode", "feature"), [
-    ("cinema_takes", None, "kling-3.0", "i2v", "cinema"),
+    ("cinema_takes", None, "kling-4.0", "i2v", "cinema"),
     ("faceless", None, "eleven-v4", "tts", "faceless"),     # the recipe wins over the model's own tags
     ("compare", None, "veo-3.1", "t2v", "create_video"),
     ("compare", None, "nano-banana-3", "t2i", "create_image"),   # a compare from Create image
     ("compare", None, "topaz-video", "upscale", "edit"),         # or from Edit video
-    ("sequence", None, "kling-3.0", "i2v", "create_video"),
+    ("sequence", None, "kling-4.0", "i2v", "create_video"),
     ("character_look", None, "nano-banana-3", "edit", "characters"),
     ("character_figure", None, "tripo-h3.1", "image_to_3d", "characters"),  # a character's 3D figure, not 3D blocking
     (None, "cinema", "sync-lipsync-3", "lipsync", "cinema"),  # a take of a film shot is the film's

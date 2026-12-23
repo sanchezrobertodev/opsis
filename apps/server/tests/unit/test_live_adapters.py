@@ -65,7 +65,7 @@ def test_extract_outputs_shapes():
 def test_fal_app_base():
     assert app_base("fal-ai/veo3.1/image-to-video") == "fal-ai/veo3.1"
     assert app_base("fal-ai/kling-video/v3/pro/text-to-video") == "fal-ai/kling-video"
-    assert app_base("bytedance/seedance-2.5/text-to-video") == "bytedance/seedance-2.5"
+    assert app_base("bytedance/seedance-2.6/text-to-video") == "bytedance/seedance-2.6"
 
 
 # ---------------------------------------------------------------- Replicate (respx)
@@ -75,7 +75,7 @@ R = "https://api.replicate.com/v1"
 
 @respx.mock
 async def test_replicate_lifecycle(keys, tmp_path):
-    submit = respx.post(f"{R}/models/bytedance/seedance-2.5/predictions").respond(
+    submit = respx.post(f"{R}/models/bytedance/seedance-2.6/predictions").respond(
         201, json={"id": "pred1", "status": "starting"})
     status = respx.get(f"{R}/predictions/pred1")
     status.side_effect = [
@@ -86,7 +86,7 @@ async def test_replicate_lifecycle(keys, tmp_path):
     ]
     respx.get("https://replicate.delivery/x/out.mp4").respond(200, content=b"mp4", headers={"content-type": "video/mp4"})
     a, rt = ReplicateAdapter(), route()
-    res = await a.submit(rt, "bytedance/seedance-2.5", {"prompt": "x", "duration": 4}, client_ref="c")
+    res = await a.submit(rt, "bytedance/seedance-2.6", {"prompt": "x", "duration": 4}, client_ref="c")
     assert json.loads(submit.calls.last.request.content) == {"input": {"prompt": "x", "duration": 4}}
     assert submit.calls.last.request.headers["authorization"] == "Bearer test-key"
     assert (await a.poll(rt, res.job_id)).status == "queued"

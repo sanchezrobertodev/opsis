@@ -66,8 +66,8 @@ def test_a_compare_without_entry_directions_plans_exactly_as_before(direction):
         prompt="a paper boat in the rain",
         direction=direction,
         entries=[
-            {"model_id": "kling-3.0"},
-            {"model_id": "seedance-2.5"},
+            {"model_id": "kling-4.0"},
+            {"model_id": "seedance-2.6"},
             {"model_id": "veo-3.1", "params": {"duration": 4}},
         ],
     )
@@ -78,7 +78,7 @@ def test_a_compare_without_entry_directions_plans_exactly_as_before(direction):
     ]  # old runs keep their takes
     settled = {s.key: {"asset_id": f"a{i}"} for i, s in enumerate(steps)}
     pick = RECIPE.plan(inp, settled, REG)[-1]
-    assert [o["label"] for o in pick.input["options"]] == ["Kling 3.0", "Seedance 2.5", "Veo 3.1"]
+    assert [o["label"] for o in pick.input["options"]] == ["Kling 4.0", "Seedance 2.6", "Veo 3.1"]
 
 
 def test_each_style_is_a_take_with_its_own_direction_and_name():

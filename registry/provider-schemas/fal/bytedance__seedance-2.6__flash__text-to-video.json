@@ -1,11 +1,17 @@
 {
- "endpoint": "bytedance/seedance-2.5/image-to-video",
+ "endpoint": "bytedance/seedance-2.6/flash/text-to-video",
  "variant": null,
  "input": {
   "aspect_ratio": {
-   "type": "str",
+   "type": "string",
    "enum": [
-    "auto"
+    "auto",
+    "21:9",
+    "16:9",
+    "4:3",
+    "1:1",
+    "3:4",
+    "9:16"
    ],
    "default": "auto"
   },
@@ -25,9 +31,6 @@
     "H265"
    ],
    "default": "auto"
-  },
-  "draft": {
-   "type": "boolean"
   },
   "duration": {
    "type": "string",
@@ -63,18 +66,12 @@
    ],
    "default": "auto"
   },
-  "end_image_url": {
-   "type": "null|string"
-  },
   "end_user_id": {
    "type": "null|string"
   },
   "generate_audio": {
    "type": "boolean",
    "default": true
-  },
-  "image_url": {
-   "type": "string"
   },
   "output_format": {
    "type": "string",
@@ -85,15 +82,13 @@
    "default": "mp4"
   },
   "prompt": {
-   "type": "null|string"
+   "type": "string"
   },
   "resolution": {
    "type": "string",
    "enum": [
-    "480p",
     "720p",
-    "1080p",
-    "4k"
+    "1080p"
    ],
    "default": "720p"
   },
@@ -102,10 +97,9 @@
   }
  },
  "required": [
-  "image_url"
+  "prompt"
  ],
  "output": [
-  "draft_id",
   "last_frame",
   "seed",
   "video"
