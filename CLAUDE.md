@@ -65,6 +65,9 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
 3. Run `uv run pytest apps/server/tests/contract -k <id>` and the registry lint (`uv run python scripts/lint_registry.py`).
 4. Optional live check: `uv run python scripts/smoke_live.py --routes <route-id> --cap 0.50 --confirm-spend`.
 5. Run `pnpm gen` if the API schema changed.
+6. When it takes over from a model, delete the old one's YAML and list its id under `replaces`: films, channels, presets
+   and runs that name it then use the new model, their params fitted to it. Keep the same mode ids where you can. A
+   route's `sunset` (its last day) takes it out of routing, and a model with no route left out of the pickers.
 
 - **A deployment's own models** go in `data/registry/` (`USER_REGISTRY_DIR`; `models/<type>/`, `presets/`,
   `templates/`, `providers/`, laid out like `registry/`) and their ComfyUI graphs in `data/workflows/comfy/`
