@@ -10,7 +10,7 @@ description: >-
   and sound. The best-looking swap, and the priciest.
 output_type: video
 status: active
-replaces: [wan-2.2-animate]
+replaces: [wan-2.2-animate]  # in saved face swaps; its takes had other modes and inputs, so they can't be redone here
 license_tier: commercial_api
 tags: [swap, face-swap, recast]
 prompt: {max_chars: 2000, dialect: default}
