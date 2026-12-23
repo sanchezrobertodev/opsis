@@ -141,8 +141,17 @@ the two VACE models need 9 of the files, 81.7 GB, so keeping them costs nothing,
 volume above. The price is a slower first take: ComfyUI reads a file with one reader, which gets about 30 MB/s from
 such a volume, so the handler first gets the files a graph names onto the worker's disk, each in many parts at once. It
 downloads them from Hugging Face (the links in `models.yaml`) and copies from the volume only what it can't get there.
-Copying alone is too uneven to count on: on 2026-12-23 it gave LTX-2.5's files 210 MB/s and, hours later, VACE's 42 GB
-41 MB/s, so that take was stopped after 500 s of GPU time and $0.62.
+
+How long that takes depends on the machine. Measured on 2026-12-23, with VACE's 42 GB and LTX-2.5's 40 GB:
+
+| Machine | From Hugging Face | From the volume |
+|---|---|---|
+| Two pods in US-PA-1 | VACE in 62 s (16 parts), then 36 s (32 parts, every file matching its published checksum) | |
+| A worker in US-PA-1 | | LTX-2.5 in 191 s, about 210 MB/s |
+| A worker in US-NC-3 | under 45 MB/s | about 41 MB/s |
+
+Two VACE takes on that US-NC-3 worker were stopped before their files were in: $0.62 from the volume, $0.24 from
+Hugging Face. No VACE take has finished on such an endpoint yet.
 
 | LTX-2.5, 720p 2 s, cold worker | Its 40 GB of weights | Run time | Cost |
 |---|---|---|---|
@@ -156,7 +165,7 @@ To set one up:
    /stage/models`, with a manifest (`WAN_CORE_MANIFEST`) of just the `ltx` and `vace` groups,
    `umt5_xxl_fp8_e4m3fn_scaled` and `wan_2.1_vae`, then `cp -r /stage/models /workspace/`.
 2. Create the endpoint with the volume attached (one Global Volume or network volumes, never both), the GPU pool and
-   CUDA version above, 100 GB of container disk for the files, `WAN_CORE_COPY_READERS=16`, and workers 0 to 1: a
+   CUDA version above, 100 GB of container disk for the files, `WAN_CORE_COPY_READERS=32`, and workers 0 to 1: a
    second worker would fetch everything again, so a take waits for the warm one instead. Add
    `HF_TOKEN={{ RUNPOD_SECRET_hf_token }}` (above): without it LTX-2.5's gated files come from the volume.
 3. In the studio's `.env`, set `RUNPOD_WAN_CORE_ENDPOINT` to its id and
@@ -167,8 +176,8 @@ endpoint does: `gzip -c handler.py | base64 -w0` in the endpoint's environment a
 `bash -c 'echo "$HANDLER_GZ" | base64 -d | gunzip > /handler.py && exec /start.sh'`.
 
 The volume's client (GeeseFS) refuses reads once the parts together have too much on the way: `Cannot allocate memory`,
-or an I/O error. With 32 parts at once that ended the first VACE take (2026-12-23) inside its 34.7 GB file, so use 16; the
-handler also tries a refused read again, for up to a minute.
+or an I/O error. That ended the first VACE take (2026-12-23) inside its 34.7 GB file, so the handler tries a refused read
+again, for up to a minute.
 
 Two RunPod rules to know:
 

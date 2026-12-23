@@ -207,8 +207,8 @@ def copy(read: Read, dest: Path, size: int) -> None:
 
 def copy_models(workflow: dict[str, Any]) -> None:
     """Get the model files this graph names into ComfyUI's own models folder, where it looks first: from where they were
-    published, else from the volume. ComfyUI itself reads a Global Volume at about 30 MB/s, and even many reads at once
-    got anything from 40 to 210 MB/s (2026-12-23), where Hugging Face gave about 590."""
+    published, else from the volume. ComfyUI itself reads a Global Volume at about 30 MB/s; many reads at once got 40 to
+    210 MB/s and Hugging Face under 45 to over 1,000, depending on the machine (2026-12-23)."""
     from fetch_models import MANIFEST, load
 
     names = {v for node in workflow.values() for v in (node.get("inputs") or {}).values() if isinstance(v, str)}
