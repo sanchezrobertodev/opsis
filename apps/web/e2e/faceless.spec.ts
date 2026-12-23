@@ -1,5 +1,19 @@
 import { expect, test } from "@playwright/test";
 
+const API = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8400";
+
+test("Faceless: a channel saved with a voice since retired shows the one that speaks now", async ({ page, request }) => {
+  const name = `Old voice ${Date.now()}`;
+  const channel = await (await request.post(`${API}/faceless/channels`, { data: {
+    name, theme: "history", style: "poster-vector", defaults: { voice: { voice_id: "JBFqnCBsd6RMkjVDRZzb" } } } })).json();
+  await page.goto("/faceless");
+  await expect(page.getByLabel("Narrator")).toHaveValue("6WwXjDDEMyNmFG95zycZ"); // storytelling's own
+  await page.getByLabel("Narrator").selectOption("BNgbHR0DNeZixGQVzloa");
+  await page.getByLabel("Channel", { exact: true }).selectOption({ label: name });
+  await expect(page.getByLabel("Narrator")).toHaveValue("6WwXjDDEMyNmFG95zycZ");
+  await request.delete(`${API}/faceless/channels/${channel.id}`);
+});
+
 test("Faceless: suggested topic, edited script, approval, finished captioned episode", async ({ page }) => {
   test.setTimeout(180_000);
   await page.goto("/faceless");

@@ -160,5 +160,5 @@ def test_a_choice_field_takes_one_of_its_options():
     strict = vlog.model_copy(update={"fields": [closed if f.key == "voice" else f for f in vlog.fields]})
     with pytest.raises(PresetError, match="pick one of the listed options"):
         render_template(strict, {"idea": "x", "voice": "not-a-voice"}, media)
-    rachel = "21m00Tcm4TlvDq8ikWAM"
-    assert render_template(vlog, {"idea": "x", "voice": rachel}, media)["input"]["voice"] == {"voice_id": rachel}
+    janet = "eLDc7xhWxG2FElT3kUTj"
+    assert render_template(vlog, {"idea": "x", "voice": janet}, media)["input"]["voice"] == {"voice_id": janet}

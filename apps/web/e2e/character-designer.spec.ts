@@ -31,10 +31,10 @@ const CATALOG = {
              trait("features", "Features (pick any number)", ["antlers", "wings"], { multi: true })],
   voice_model: "eleven-v4",
   starters: [
-    { id: "iris-vale", name: "Iris Vale", summary: "A botanist.", style: "photoreal", voice_id: "pFZP5JQG7iQjIQuC4Bku",
+    { id: "iris-vale", name: "Iris Vale", summary: "A botanist.", style: "photoreal", voice_id: "22N9cF8z0o7y23njdyaY",
       traits: { presentation: "woman", age: "elderly", hair: "braided", hair_color: "silver", expression: "smiling",
                 outfit: "work overalls", accessory: "wool scarf" } },
-    { id: "kai-mendes", name: "Kai Mendes", summary: "A skater.", style: "anime", voice_id: "IKne3meq5aSn9XLyUdCD",
+    { id: "kai-mendes", name: "Kai Mendes", summary: "A skater.", style: "anime", voice_id: "jSuBIjxMKhqIfb0wCK1F",
       traits: { presentation: "man", age: "young", hair: "short curly", hair_color: "black", expression: "smirking",
                 outfit: "naval uniform", accessory: "headphones" } },
   ],
@@ -161,7 +161,7 @@ test("starters: one added with its portrait, voice and picks, another opened in 
     description: "an elderly woman, braided silver hair, wearing work overalls, with a wool scarf",
     attributes: { traits: { ...CATALOG.starters[0].traits, style: "photoreal" } },
     images: [{ asset_id: "portrait", view: "front" }],
-    voice: { model_id: "eleven-v4", params: { voice_id: "pFZP5JQG7iQjIQuC4Bku" } },
+    voice: { model_id: "eleven-v4", params: { voice_id: "22N9cF8z0o7y23njdyaY" } },
   }]);
 
   await starters.getByRole("button", { name: "Open in designer: Kai Mendes" }).click();

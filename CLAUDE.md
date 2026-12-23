@@ -94,6 +94,8 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
 - `type: points` params are clicks on an image (`[[x, y, label]]`, 0-1, label 1 = this, 0 = not this); routes turn
   them into pixels using the input's `width`/`height` on the request media (SAM: `transforms/segment.py`).
 - Enum params can carry `labels` (option -> what the user sees) for options that are ids, e.g. voices.
+  `replaced` (retired option -> its replacement) keeps values saved before an option went working: the request uses the
+  new one with a warning, and the pickers show it (ElevenLabs' Default voices, gone after 2026-12-31).
 - Media kinds include `mask` and `mask_video` (white = the selected object), so a matte is never passed where a
   picture is expected. Outputs of `output_type: mask` models are stored with those kinds.
 - Ops for audio and selection: `tts`, `sfx`, `music`, `segment`, `track`. Edit modes that can change one object in a

@@ -9,6 +9,7 @@ import httpx
 import pytest
 import respx
 
+from studio.api.routers.elements import _portable_voice
 from studio.config import get_settings
 from studio.domain.enums import ErrorClass
 from studio.media.speech import estimate_words, spoken_seconds, words_from_characters
@@ -21,7 +22,7 @@ from studio.registry.schema import OutputSpec, Pricing, Rate, Route, RouteMode
 from studio.registry.validate import MediaRef, normalize
 
 REG = load_registry(get_settings().resolve_registry_dir())
-GEORGE = "JBFqnCBsd6RMkjVDRZzb"
+ELDRIN = "6WwXjDDEMyNmFG95zycZ"
 
 
 def route() -> Route:
@@ -67,9 +68,9 @@ async def test_tts_with_timestamps_parks_audio_and_alignment(adapter, tmp_path):
     body = {"audio_base64": base64.b64encode(b"ID3fake").decode(),
             "alignment": {"characters": list("Go now"), "character_start_times_seconds": [0, .1, .2, .3, .4, .5],
                           "character_end_times_seconds": [.1, .2, .3, .4, .5, .6]}}
-    call = respx.post(f"{BASE_URL}/text-to-speech/{GEORGE}/with-timestamps").respond(
+    call = respx.post(f"{BASE_URL}/text-to-speech/{ELDRIN}/with-timestamps").respond(
         200, json=body, headers={"request-id": "r1", "x-character-count": "6"})
-    res = await adapter.submit(route(), f"text-to-speech/{GEORGE}/with-timestamps",
+    res = await adapter.submit(route(), f"text-to-speech/{ELDRIN}/with-timestamps",
                                {"text": "Go now", "model_id": "eleven_v4"}, client_ref="c")
     sent = call.calls.last.request
     assert sent.headers["xi-api-key"] == "test-key" and sent.url.params["output_format"] == "mp3_44100_128"
@@ -121,7 +122,7 @@ def payload(model_id: str, mode: str, prompt: str, params: dict):
 
 def test_eleven_v4_payload_puts_the_voice_in_the_path():
     (endpoint, p, _), _ = payload("eleven-v4", "tts", "Hello there.", {"tier": "turbo", "speed": 1.1})
-    assert endpoint == f"text-to-speech/{GEORGE}/with-timestamps"
+    assert endpoint == f"text-to-speech/{ELDRIN}/with-timestamps"
     assert p["text"] == "Hello there." and p["model_id"] == "eleven_v4_turbo" and "voice_id" not in p
     assert p["voice_settings"] == {"speed": 1.1, "stability": 0.5} and "tier" not in p
 
@@ -176,16 +177,25 @@ def test_a_cloned_voice_id_passes_where_a_voice_is_picked():
         normalize(REG.model("eleven-v4"), "tts", "hi", {"tier": "ultra"}, [])
 
 
+def test_a_retired_voice_speaks_as_its_replacement():
+    """ElevenLabs switched its Default voices off at the end of 2026; saved characters and films still name them."""
+    george = "JBFqnCBsd6RMkjVDRZzb"
+    req = normalize(REG.model("eleven-v4"), "tts", "hi", {"voice_id": george}, [])
+    assert req.params["voice_id"] == ELDRIN and "Eldrin" in req.warnings[0]
+    kept = _portable_voice({"model_id": "eleven-v4", "params": {"voice_id": george}})
+    assert kept and kept.params == {"voice_id": george}  # an exported character doesn't lose it either
+
+
 @respx.mock
 async def test_the_voice_changer_uploads_the_recording(adapter, tmp_path):
     rec = tmp_path / "line.mp3"
     rec.write_bytes(b"ID3recording")
     staged = await adapter.stage_inputs(route(), [ResolvedMedia("input_audio", "a", rec, "audio/mpeg", "audio")])
     spec = REG.model("eleven-voice-changer")
-    req = normalize(spec, "change", "", {"voice_id": "cgSgspJ2msm6clMCkdW9", "remove_background_noise": True},
+    req = normalize(spec, "change", "", {"voice_id": "g7LVvkPWALzPxOQbF6OE", "remove_background_noise": True},
                     [MediaRef(role="input_audio", asset_id="a", kind="audio")])
     endpoint, payload, _ = build_payload(spec, spec.route("eleven-voice-changer@elevenlabs"), req, staged)
-    assert endpoint == "voice-changer/cgSgspJ2msm6clMCkdW9"
+    assert endpoint == "voice-changer/g7LVvkPWALzPxOQbF6OE"
     call = respx.post(f"{BASE_URL}/{endpoint}").respond(200, content=b"ID3changed", headers={"content-type": "audio/mpeg"})
     res = await adapter.submit(route(), endpoint, payload, client_ref="c")
     body = call.calls.last.request.content
@@ -217,10 +227,10 @@ async def test_cloning_and_deleting_a_voice(monkeypatch, tmp_path):
 async def test_a_prompt_that_looks_like_a_path_is_never_read(adapter, tmp_path):
     secret = tmp_path / "secret.txt"
     secret.write_text("do not send")
-    call = respx.post(f"{BASE_URL}/text-to-speech/{GEORGE}/with-timestamps").respond(
+    call = respx.post(f"{BASE_URL}/text-to-speech/{ELDRIN}/with-timestamps").respond(
         200, json={"audio_base64": base64.b64encode(b"ID3").decode()})
     for text in (f"file://{secret}", f"staged-file:{'0' * 32}"):  # not a token this adapter issued
-        await adapter.submit(route(), f"text-to-speech/{GEORGE}/with-timestamps", {"text": text}, client_ref="c")
+        await adapter.submit(route(), f"text-to-speech/{ELDRIN}/with-timestamps", {"text": text}, client_ref="c")
         sent = call.calls.last.request
         assert sent.headers["content-type"] == "application/json" and b"do not send" not in sent.content
 
@@ -291,8 +301,8 @@ async def test_uploads_are_streamed_not_read_whole(adapter, tmp_path, monkeypatc
 def test_a_voice_id_cant_rewrite_the_elevenlabs_address():
     from studio.registry.mapping import endpoint_for
 
-    assert endpoint_for("text-to-speech/{voice_id}/with-timestamps", {"voice_id": GEORGE}) == \
-        f"text-to-speech/{GEORGE}/with-timestamps"
+    assert endpoint_for("text-to-speech/{voice_id}/with-timestamps", {"voice_id": ELDRIN}) == \
+        f"text-to-speech/{ELDRIN}/with-timestamps"
     for sneaky in ("../../voices/abc/edit?x=", "..", "."):
         url = endpoint_for("text-to-speech/{voice_id}/with-timestamps", {"voice_id": sneaky})
         segment = url.removeprefix("text-to-speech/").removesuffix("/with-timestamps")

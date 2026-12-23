@@ -55,7 +55,7 @@ function VoiceIdForm({ onDone }: { onDone: () => void }) {
       </label>
       <label className="flex flex-col gap-1.5 text-xs text-muted">
         <span>Voice ID</span>
-        <input value={id} onChange={(e) => setId(e.target.value)} maxLength={40} placeholder="e.g. JBFqnCBsd6RMkjVDRZzb"
+        <input value={id} onChange={(e) => setId(e.target.value)} maxLength={40} placeholder="e.g. 6WwXjDDEMyNmFG95zycZ"
                aria-invalid={id.trim() !== "" && !valid} spellCheck={false}
                className="h-10 rounded-[var(--radius-control)] border border-line-soft bg-bay px-3 font-mono text-sm text-chalk outline-none placeholder:text-faint focus:border-tungsten/60" />
         {id.trim() !== "" && !valid && <span className="text-2xs text-fault">A voice ID is 10 to 40 letters and digits, like the example.</span>}

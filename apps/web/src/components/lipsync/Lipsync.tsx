@@ -20,7 +20,7 @@ const WHO: MediaSlot = { role: "character_image", kinds: ["image", "video"], lab
 const RECORDING: MediaSlot = { role: "input_audio", kinds: ["audio"], label: "Recorded speech", min: 1, max: 1,
                                required: true, auto: false };
 const MAX_MODELS = 3;
-const DEFAULT_VOICE = "JBFqnCBsd6RMkjVDRZzb";
+const DEFAULT_VOICE = "6WwXjDDEMyNmFG95zycZ";
 
 function useLiveRun(id: string | null) {
   return useQuery({
