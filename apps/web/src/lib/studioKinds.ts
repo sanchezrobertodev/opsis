@@ -38,9 +38,14 @@ export function modeMatches(mode: { ops: string[] }, ops: string[]) {
   return mode.ops.some((o) => ops.includes(o));
 }
 
+/** The model a saved id runs on: that one, or the one that took over when it was removed. */
+export function modelFor(models: ModelSummary[], id: string) {
+  return models.find((m) => m.id === id) ?? models.find((m) => m.replaces?.includes(id));
+}
+
 /** Models with at least one mode doing one of `ops`, for this studio's output type. */
 export function modelsFor(models: ModelSummary[], kind: StudioKind, ops: string[] = KINDS[kind].ops) {
   return models.filter(
-    (m) => m.output_type === KINDS[kind].output && m.status !== "shutdown" && m.modes.some((mode) => modeMatches(mode, ops)),
+    (m) => m.output_type === KINDS[kind].output && m.modes.some((mode) => modeMatches(mode, ops)),
   );
 }

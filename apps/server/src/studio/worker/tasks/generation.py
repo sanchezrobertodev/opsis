@@ -261,7 +261,7 @@ async def run_submit(gen_id: uuid.UUID) -> None:
         gen = await s.get(Generation, gen_id, with_for_update=True)
         if gen is None or gen.status != GenStatus.queued:
             return
-        spec = reg.model(gen.model_id)
+        spec = reg.models.get(gen.model_id)  # never its successor: this request was made and priced for that model
         if spec is None:
             await fsm.transition(s, gen, GenStatus.failed,
                                  error=(ErrorClass.invalid_request, f"model {gen.model_id} is no longer in the registry"))

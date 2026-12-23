@@ -17,7 +17,7 @@ import { defaultsFor, isVisible, ParamField } from "./ParamField";
 /** The models with a mode doing `op`, current ones first. */
 export function useModelsFor(op: string): ModelSummary[] {
   const { data } = useRegistry();
-  return useMemo(() => (data?.models ?? []).filter((m) => m.status !== "shutdown" && m.kind !== "virtual"
+  return useMemo(() => (data?.models ?? []).filter((m) => m.kind !== "virtual"
     && m.modes.some((mode) => modeMatches(mode, [op]))), [data, op]);
 }
 

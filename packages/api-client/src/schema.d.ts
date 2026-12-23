@@ -3546,6 +3546,12 @@ export interface components {
             license_tier: string;
             /** Tags */
             tags: string[];
+            /**
+             * Replaces
+             * @description Ids of removed models that now run on this one, for saved work
+             * @default []
+             */
+            replaces: string[];
             /** Modes */
             modes: components["schemas"]["ModeSummary"][];
             /**

@@ -22,6 +22,7 @@ import { useDebounced } from "@/lib/hooks";
 import { useModel, useRegistry, useRemove } from "@/lib/queries";
 import { useEstimateRun } from "@/lib/runs";
 import type { RunCreate } from "@/lib/runs";
+import { modelFor } from "@/lib/studioKinds";
 import { type Direction, DirectorPanel, mentionSlugs } from "@/components/create/DirectorPanel";
 import { modelOptions } from "@/components/create/ModelPicker";
 import { AspectPicker, Button, Field, Segmented, Select, Slider } from "@/components/ui/controls";
@@ -836,13 +837,14 @@ function FilmSettings({ doc, update }: { doc: CinemaDoc; update: Update }) {
   const withVoices = (registry?.models ?? []).filter((m) => m.voices).map((m) => m.name);
   const voices = s.dialogue_voices ?? "characters";
   const virtual = model?.id === s.model_id ? model.virtual : null;
+  const current = (id: string) => modelFor(registry?.models ?? [], id)?.id ?? id;  // a removed model's successor
   const engineParam = virtual?.engine_param ?? "engine";
   const engine = String(s.model_params?.[engineParam] ?? virtual?.engines[0]?.id ?? "");
   return (
     <div className="flex flex-col gap-5">
       <h2 className="type-title text-base">Film settings</h2>
       <Field label="Filmed on" htmlFor="film-model">
-        <Select id="film-model" value={s.model_id} onChange={(v) => set({ model_id: v, model_params: {} })}
+        <Select id="film-model" value={current(s.model_id)} onChange={(v) => set({ model_id: v, model_params: {} })}
                 options={video.map((m) => ({ value: m.id, label: m.name }))} />
       </Field>
       {virtual && (
@@ -864,18 +866,18 @@ function FilmSettings({ doc, update }: { doc: CinemaDoc; update: Update }) {
              hint={speakers.find((m) => m.id === (s.voice_model ?? "eleven-v4"))?.runs_on === "local"
                ? "Speaks each line the take doesn't say, in its speaker's voice sample (set on their page), else its default voice."
                : "Speaks each line in its speaker's voice when the take doesn't say it."}>
-        <Select id="voice-model" value={s.voice_model ?? "eleven-v4"} onChange={(v) => set({ voice_model: v })}
+        <Select id="voice-model" value={current(s.voice_model ?? "eleven-v4")} onChange={(v) => set({ voice_model: v })}
                 options={modelOptions(speakers)} />
       </Field>
       <Field label="Lip-synced with" htmlFor="lipsync-model"
              hint={registry && remakes(s.lipsync_model_id ?? "sync-lipsync-3")
                ? "Redraws each take from its first frame, speaking its voiced lines: the take's own motion is lost."
                : "Moves the mouths in each take to its voiced lines."}>
-        <Select id="lipsync-model" value={s.lipsync_model_id ?? "sync-lipsync-3"} onChange={(v) => set({ lipsync_model_id: v })}
+        <Select id="lipsync-model" value={current(s.lipsync_model_id ?? "sync-lipsync-3")} onChange={(v) => set({ lipsync_model_id: v })}
                 options={modelOptions(lipsyncers).map((o) => (remakes(o.value) ? { ...o, label: `${o.label} · redraws the take` } : o))} />
       </Field>
       <Field label="Opening frames on" htmlFor="frame-model">
-        <Select id="frame-model" value={s.image_model_id} onChange={(v) => set({ image_model_id: v })}
+        <Select id="frame-model" value={current(s.image_model_id)} onChange={(v) => set({ image_model_id: v })}
                 options={image.map((m) => ({ value: m.id, label: m.name }))} />
       </Field>
       <Field label="Aspect">

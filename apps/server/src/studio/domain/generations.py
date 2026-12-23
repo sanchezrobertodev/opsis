@@ -251,7 +251,7 @@ async def plan(session: AsyncSession, user_id: uuid.UUID, body: CreateRequest, r
         raise GenerationRequestError([f"unknown model {body.model_id!r}"])
     # A virtual model (Cinema Studio) becomes its engine's base model first; everything after sees only that.
     try:
-        virtual = resolve_virtual(reg, spec, body.mode, body.params, body.direction)
+        virtual = resolve_virtual(reg, spec, body.mode, body.params, body.direction, body.model_id)
     except RequestError as exc:
         raise GenerationRequestError(exc.errors) from None
     spec = virtual.spec
@@ -399,7 +399,7 @@ async def quick_estimate(
     if spec is None:
         raise GenerationRequestError([f"unknown model {model_id!r}"])
     try:
-        virtual = resolve_virtual(reg, spec, mode, params, None)
+        virtual = resolve_virtual(reg, spec, mode, params, None, model_id)
     except RequestError as exc:
         raise GenerationRequestError(exc.errors) from None
     spec, mode, params = virtual.spec, virtual.mode, virtual.params

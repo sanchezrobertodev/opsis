@@ -176,7 +176,7 @@ def candidates(
                 reason = f"pricing error: {exc}"
         if reason is None and not route.enabled:
             reason = "disabled in registry"
-        if reason is None and route.sunset and env.now.date() >= route.sunset:
+        if reason is None and route.sunset and route.retired(env.now.date()):
             reason = f"retired by the provider on {route.sunset.isoformat()}"
         if reason is None and provider is None:
             reason = f"unknown provider {route.provider}"

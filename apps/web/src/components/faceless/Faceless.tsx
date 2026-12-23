@@ -22,6 +22,7 @@ import { useElements } from "@/lib/elements";
 import { useRegistry } from "@/lib/queries";
 import { RUN_STATUS_TEXT, type RunCreate, useEstimateRun, useStartRun } from "@/lib/runs";
 import { useKept } from "@/lib/kept";
+import { modelFor } from "@/lib/studioKinds";
 import { AspectPicker, Button, Dialog, Field, LoadFailed, Segmented, Select, Slider, Switch } from "@/components/ui/controls";
 import { statusTone } from "@/components/runs/Runs";
 import { useClaudeCost } from "@/components/llm/ClaudeCost";
@@ -136,7 +137,7 @@ export function Faceless() {
   const minutes = writeOwn ? script.trim().split(/\s+/).filter(Boolean).length / WORDS_PER_MINUTE : s.minutes;
   // same guess as the recipe's estimate: ~6 characters a word, read at 14.5 characters a second
   const blocks = Math.max(1, Math.ceil((minutes * WORDS_PER_MINUTE * 6) / 14.5 / BLOCK_SECONDS[s.format]));
-  const modelName = (id: string) => registry?.models.find((m) => m.id === id)?.name ?? id;
+  const modelName = (id: string) => modelFor(registry?.models ?? [], id)?.name ?? id;
   const madeWith = [
     claudeSteps.length > 0 && `${claude.name} (${song ? "lyrics" : writeOwn ? "plan" : "script and plan"}${claude.price ? `; ${claude.price}` : ""})`,
     !song && `${modelName(s.voice_model)} (voice)`,

@@ -12,7 +12,7 @@ import { useElements } from "@/lib/elements";
 import { useDebounced } from "@/lib/hooks";
 import { mentionsIn, picturedMentions } from "@/lib/mentions";
 import { type CreateBody, useCreateGeneration, useGenerations, useModel } from "@/lib/queries";
-import { KINDS, modeMatches, type StudioKind } from "@/lib/studioKinds";
+import { KINDS, modeMatches, modelFor, type StudioKind } from "@/lib/studioKinds";
 import { Button, Dialog, Field, Segmented, Select } from "@/components/ui/controls";
 import { CompareDialog, StylesDialog } from "./CompareDialog";
 import { CostPanel } from "./CostPanel";
@@ -46,10 +46,7 @@ export function CreatePanel({ studio, models, ops = KINDS[studio].ops }: {
   const removeMedia = useDraft((s) => s.removeMedia);
 
   const preferred = KINDS[studio].preferred;
-  const modelId =
-    draft.modelId && models.some((m) => m.id === draft.modelId)
-      ? draft.modelId
-      : defaultModel(models, preferred);
+  const modelId = (draft.modelId && modelFor(models, draft.modelId)?.id) || defaultModel(models, preferred);
   const { data: model } = useModel(modelId);
   const { data: elements } = useElements();
   // the ring on Generate turns while anything renders (same query as the top bar's count)

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+from datetime import UTC, date, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -40,7 +41,7 @@ def _wrapped(reg: Registry, spec: ModelSpec) -> list[ModelSpec]:
 
 # Part of the summary's ETag: bump it when what the summary computes changes (from-prices), so browsers holding the
 # last copy fetch it again even though the registry files didn't change.
-SUMMARY_VERSION = 8
+SUMMARY_VERSION = 9
 STAND_IN_SECONDS = 5  # a typical input clip or sound, for modes priced by input length (video edits)
 STAND_IN_PROMPT = "x" * 300  # a short script, for routes priced by the text (speech)
 
@@ -71,7 +72,7 @@ def _from_price(reg: Registry, spec: ModelSpec, env: RoutingEnv | None = None) -
         media = _stand_ins(mode)
         here = env is not None and runs_locally(reg, spec, mode.id, env)
         for route in spec.routes:
-            if route.provider == MOCK_PROVIDER or not route.enabled or mode.id not in route.modes:
+            if route.provider == MOCK_PROVIDER or not route.enabled or mode.id not in route.modes or route.retired(_today()):
                 continue
             provider = reg.providers.get(route.provider)
             if provider and provider.kind == "local" and not only_local and not here:
@@ -87,6 +88,16 @@ def _from_price(reg: Registry, spec: ModelSpec, env: RoutingEnv | None = None) -
     # out) doesn't make the model look free; every route on a fresh install with no keys yet
     found = usable or prices
     return min(found) if found else None
+
+
+def _today() -> date:
+    return datetime.now(UTC).date()  # the day routing goes by
+
+
+def _gone(spec: ModelSpec) -> bool:
+    """Shut down, or its providers have retired every route it had: no longer offered."""
+    real = [r for r in spec.routes if r.provider != MOCK_PROVIDER and r.enabled]
+    return spec.status == "shutdown" or (bool(real) and all(r.retired(_today()) for r in real))
 
 
 # Where a model runs, from its routes' provider kinds; the picker groups by it. The most "yours" wins.
@@ -130,7 +141,7 @@ async def get_registry_summary(
     ready = ",".join(sorted(p.id for p in reg.providers.values() if p.configured(settings)))
     # what the local engines can run changes what's runnable, where models run and their "from" prices
     reach, blocked = await local_state(reg)
-    ready += repr((sorted(reach.items()), sorted(blocked)))
+    ready += repr((sorted(reach.items()), sorted(blocked), _today()))
     etag = f'"{reg.hash}-{mode}-{SUMMARY_VERSION}-{hashlib.sha1(ready.encode()).hexdigest()[:8]}"'
     if request.headers.get("if-none-match") == etag:
         return Response(status_code=304)
@@ -138,11 +149,13 @@ async def get_registry_summary(
     env = await routing_env(session, reg)
     models = []
     for spec in sorted(reg.models.values(), key=lambda m: (m.output_type != "video", m.name)):
+        if _gone(spec):
+            continue
         models.append(ModelSummary(
             id=spec.id, name=spec.name, kind=spec.kind, family=spec.family, vendor=spec.vendor,
             description=spec.description,
             output_type=spec.output_type, status=spec.status, license_tier=spec.license_tier, tags=spec.tags,
-            modes=[ModeSummary(id=m.id, label=m.label, ops=list(m.ops)) for m in spec.modes],
+            replaces=spec.replaces, modes=[ModeSummary(id=m.id, label=m.label, ops=list(m.ops)) for m in spec.modes],
             from_price_usd=_from_price(reg, spec, env), runnable=await _runnable(reg, spec, env),
             runs_on=_runs_on(reg, spec, env), voices=bool((spec.elements or {}).get("voice_role")),
             local_ready=_local_ready(reg, spec, env), lora_base=spec.lora_base(),

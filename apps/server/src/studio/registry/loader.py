@@ -34,6 +34,17 @@ log = logging.getLogger(__name__)
 MOCK_PROVIDER = "mock"
 
 
+class Models(dict[str, ModelSpec]):
+    """Models by id. The id of one that was removed finds the model that took over (its `replaces`), so films,
+    channels, presets and runs saved with it keep working. `in`, `get()` and listing see only the models there are."""
+
+    def __missing__(self, model_id: str) -> ModelSpec:
+        for spec in self.values():
+            if model_id in spec.replaces:
+                return spec
+        raise KeyError(model_id)
+
+
 @dataclass
 class Registry:
     models: dict[str, ModelSpec]
@@ -47,7 +58,10 @@ class Registry:
     user_files: bool = False
 
     def model(self, model_id: str) -> ModelSpec | None:
-        return self.models.get(model_id)
+        try:
+            return self.models[model_id]  # not get(): a removed model's id finds its successor
+        except KeyError:
+            return None
 
 
 class RegistryError(Exception):
@@ -173,7 +187,7 @@ def load_registry(root: Path, user_dir: Path | None = None) -> Registry:
     roots = [root, *([user_dir] if user_dir and user_dir.is_dir() else [])]
 
     providers: dict[str, ProviderSpec] = _load_specs(roots, "providers", ProviderSpec, errors, warnings)
-    models: dict[str, ModelSpec] = _load_specs(roots, "models", ModelSpec, errors, warnings)
+    models = Models(_load_specs(roots, "models", ModelSpec, errors, warnings))
     for spec in models.values():
         # a virtual model runs on its engines' routes (mock included), never its own
         if spec.kind != "virtual" and not any(r.provider == MOCK_PROVIDER for r in spec.routes):

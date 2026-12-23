@@ -7,8 +7,8 @@ import re
 import pytest
 
 from studio.config import get_settings
-from studio.registry.lint import _lint_virtual
-from studio.registry.loader import load_registry
+from studio.registry.lint import _lint_virtual, lint
+from studio.registry.loader import Models, Registry, load_registry
 from studio.registry.validate import RequestError
 from studio.registry.virtual import resolve
 
@@ -85,3 +85,30 @@ def test_lint_checks_engines_and_params():
         "m: director param era must be `type: enum, director: eras`",
         "m: director param 'subject' is not a shot direction field",
     ]
+
+
+def test_a_removed_models_id_runs_the_model_that_replaces_it():
+    kling = REG.models["kling-3.0"].model_copy(update={"replaces": ["kling-2.0", "veo-3.1"]})
+    reg = Registry(models=Models({"kling-3.0": kling, "veo-3.1": REG.models["veo-3.1"]}), providers={}, hash="x")
+    assert reg.model("kling-2.0") is reg.models["kling-2.0"] is kling
+    assert reg.model("veo-3.1").id == "veo-3.1"  # still here: runs itself
+    assert reg.model("kling-1.0") is None and "kling-2.0" not in reg.models and len(reg.models) == 2
+
+    old = {"duration": 60, "generate_audio": True, "aspect_ratio": "2:1", "sparkle": 3}
+    r = resolve(reg, kling, "t2v", old, None, asked="kling-2.0")
+    assert (r.spec, r.mode, r.via) == (kling, "t2v", None)
+    assert r.params == {"duration": 15, "generate_audio": True}
+    assert r.warnings == ["kling-2.0 was replaced by Kling 3.0", "Kling 3.0 makes 15 s clips, not 60 s",
+                          "Kling 3.0 has no 2:1 aspect ratio; using its default", "Kling 3.0 doesn't take sparkle; left out"]
+    assert resolve(reg, kling, "t2v", old, None, asked="kling-3.0").params == old  # its own requests aren't touched
+
+
+def test_lint_flags_a_replaced_id_that_is_still_here_or_taken_twice():
+    a, b = (REG.models[i].model_copy(update={"replaces": ["kling-2.0", *more]})
+            for i, more in (("kling-3.0", ["veo-3.1"]), ("veo-3.1", [])))
+    errors, warnings = lint(Registry(models=Models({a.id: a, b.id: b}), providers=REG.providers, hash="x"))
+    assert errors == []
+    assert [w for w in warnings if "replaces" in w] == [
+        "model kling-3.0: replaces veo-3.1, which is still here, so veo-3.1 runs itself",
+        "model veo-3.1: replaces kling-2.0, which kling-3.0 already does"]
+    assert not [w for w in lint(REG)[1] if "replaces" in w]  # the built-in registry has neither
