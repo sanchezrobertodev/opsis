@@ -185,7 +185,7 @@ async def test_long_storyboards_and_histories_are_bounded(monkeypatch):
         return LLMResult(output=kw["mock"](), model="m", mock=True)
 
     async def opus(session, user_id, tier):
-        return "claude-opus-5-5"
+        return "claude-opus-5-6"
 
     monkeypatch.setattr(dc, "structured", fake_structured)
     monkeypatch.setattr(dc, "model_for", opus)  # no database here to read the Settings choice from

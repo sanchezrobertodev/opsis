@@ -54,8 +54,8 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
 - Windows: the worker runs on a `SelectorEventLoop`, and ffmpeg runs via `subprocess.run` inside
   `anyio.to_thread.run_sync`, never `asyncio.create_subprocess_exec`.
 - Sora 2 is shut down (2026-09-24). Do not add it.
-- Before writing `studio/llm/*`, load the `claude-api` skill. Default models: `claude-opus-5-5` (scripts, shot
-  plans) and `claude-sonnet-5-5` (enhance, vision review); Settings can pick another (see Claude below).
+- Before writing `studio/llm/*`, load the `claude-api` skill. Default models: `claude-opus-5-6` (scripts, shot
+  plans) and `claude-sonnet-5-6` (enhance, vision review); Settings can pick another (see Claude below).
 - OpenMontage is AGPL-3.0. Borrow ideas only; never copy its code.
 
 ## Adding a model
@@ -403,7 +403,7 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
   a budget pre-check, and a `spend_ledger` charge per call (prices in `llm/pricing.py`, with a verified date).
 - Which model: Settings > General picks one for scripts and plans (`smart`) and one for prompt help (`fast`):
   `budget_policies.llm_smart_model` / `llm_fast_model`, NULL = `LLM_SMART_MODEL` / `LLM_FAST_MODEL` in `.env`. Offered:
-  `pricing.CHOICES` (Opus 5.5, Sonnet 5.5, Haiku 5.5) plus `.env`'s. Call sites take
+  `pricing.CHOICES` (Opus and Sonnet 5.6, Haiku 5.5, Opus and Sonnet 5.5) plus `.env`'s. Call sites take
   `await llm.client.model_for(session, user_id, "smart" | "fast")`, never the setting. Haiku 5.5 has no server-side
   refusal fallback (`client.NO_FALLBACK`: no `fallbacks`/beta sent) and a dearer rate card past 100K prompt tokens.
 - Vision: `structured(images=[asset ids])` sends the user's ready pictures (a clip's middle frame) before the prompt

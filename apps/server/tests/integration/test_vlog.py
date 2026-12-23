@@ -34,8 +34,8 @@ async def test_a_picture_and_an_idea_become_a_captioned_vlog(client, in_memory_q
     est = (await client.post("/pipelines/estimate", json={"recipe": "vlog", "input": inp})).json()
     assert est["generations"] == 4 + 4 + 2 + 2 + 1  # pictures, voices, talking, cutaways, music
     # Claude's script is priced on the model Settings picks: free while Claude is mocked, in the live price always
-    assert est["claude_usd"] == 0 and est["claude_live_usd"] == float(typical_cost("vlog.script", "claude-opus-5-5"))
-    assert est["models"][0] == "Claude Opus 5.5"
+    assert est["claude_usd"] == 0 and est["claude_live_usd"] == float(typical_cost("vlog.script", "claude-opus-5-6"))
+    assert est["models"][0] == "Claude Opus 5.6"
 
     run = await start(client, "vlog", **inp)
     await drain(in_memory_queue)

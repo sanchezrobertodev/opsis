@@ -2199,12 +2199,12 @@ export interface components {
         ClaudeCallOut: {
             /**
              * Model
-             * @description e.g. claude-sonnet-5-5
+             * @description e.g. claude-sonnet-5-6
              */
             model: string;
             /**
              * Name
-             * @description e.g. Claude Sonnet 5.5
+             * @description e.g. Claude Sonnet 5.6
              */
             name: string;
             /**

@@ -59,8 +59,8 @@ class Settings(BaseSettings):
 
     # Claude (prompt enhancement, scripts, shot plans). `mock` returns canned results and never bills.
     llm_mode: Literal["mock", "live"] = "mock"
-    llm_fast_model: str = "claude-sonnet-5-5"  # interactive: enhance, vision review
-    llm_smart_model: str = "claude-opus-5-5"  # scripts, shot plans
+    llm_fast_model: str = "claude-sonnet-5-6"  # interactive: enhance, vision review
+    llm_smart_model: str = "claude-opus-5-6"  # scripts, shot plans
 
     # How backups reach the Postgres tools (ops/backups.py). Unset: `docker compose exec` into the dev container.
     # Empty: run pg_dump/psql here, with PGHOST/PGPASSWORD set (infra/server's pod). Else a command prefix.
