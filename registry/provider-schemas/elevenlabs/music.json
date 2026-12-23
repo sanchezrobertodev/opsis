@@ -11,7 +11,7 @@
   "finetune_strength": {
    "type": "number",
    "default": 1.0,
-   "maximum": 2.0
+   "maximum": 1.0
   },
   "force_instrumental": {
    "type": "boolean"

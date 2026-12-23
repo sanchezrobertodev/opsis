@@ -173,10 +173,10 @@ async def test_a_clip_is_dubbed_with_its_picture_kept(client, in_memory_queue, t
     clip = await _talking_clip(client, tmp_path)
     seconds = clip["duration_ms"] / 1000
     rendered = (await client.post("/templates/dub-a-video/render", json={
-        "fields": {"language": "es-MX", "quality": "dubbing_v2", "lip_sync": "false"},
+        "fields": {"language": "es-MX", "quality": "dubbing_v2.5", "lip_sync": "false"},
         "media": {"video_asset_id": clip["id"]}})).json()
     est = (await client.post("/pipelines/estimate", json=rendered)).json()
-    assert est["live_estimate_usd"] == pytest.approx(seconds * 0.036667, abs=0.002)  # v2, priced by the clip
+    assert est["live_estimate_usd"] == pytest.approx(seconds * 0.036667, abs=0.002)  # v2.5, priced by the clip
     run = await start(client, "dub", **rendered["input"])
     await drain(in_memory_queue)
     done = await get(client, run["id"])

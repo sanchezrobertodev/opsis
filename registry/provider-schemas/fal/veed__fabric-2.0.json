@@ -1,0 +1,27 @@
+{
+ "endpoint": "veed/fabric-2.0",
+ "variant": null,
+ "input": {
+  "audio_url": {
+   "type": "string"
+  },
+  "image_url": {
+   "type": "string"
+  },
+  "resolution": {
+   "type": "str",
+   "enum": [
+    "720p"
+   ],
+   "default": "720p"
+  }
+ },
+ "required": [
+  "audio_url",
+  "image_url"
+ ],
+ "output": [
+  "video"
+ ],
+ "deprecated": false
+}

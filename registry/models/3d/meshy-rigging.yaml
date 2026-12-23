@@ -20,6 +20,7 @@ prompt: {max_chars: 1, dialect: default}
 
 parameters:
   - {name: height_meters, label: Character height (m), type: float, min: 0.5, max: 3, step: 0.05, default: 1.7}
+  - {name: include_fingers, label: Rig the fingers, type: bool, default: false}
   - {name: enable_animation, label: Add a clip, type: bool, default: false,
      help: "Walking and running always come with the rig; this adds one more."}
   - name: animation_action_id
@@ -48,6 +49,7 @@ routes:
     map:
       params:
         height_meters: height_meters
+        include_fingers: include_fingers
         enable_animation: enable_animation
         animation_action_id: animation_action_id
       media: {input_model: model_url}

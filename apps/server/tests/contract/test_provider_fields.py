@@ -165,6 +165,23 @@ def clip(role="input_video", seconds=10.0, fps=None):
     return MediaRef(role, f"{role}-0", "video", width=1280, height=720, duration_ms=int(seconds * 1000), fps=fps)
 
 
+def test_a_layout_render_takes_its_look_from_a_picture_and_is_priced_by_the_clips_short_side():
+    ltx = ("ltx-2.5-layout-to-render", "ltx-2.5-layout-to-render@fal", "render_to_real")
+    endpoint, p, _ = payload(*ltx, {}, {"input_video": 1, "start_image": 1})
+    assert endpoint == "lightricks/ltx-2.5/layout-to-render"
+    assert p == {"prompt": "a test shot", "video_url": IMG, "reference_image_url": IMG}
+    look = MediaRef("start_image", "look", "image", width=1280, height=720)
+    square = MediaRef("input_video", "square", "video", width=1024, height=1024, duration_ms=10_000)
+    assert price(*ltx, {}, [clip(), look]) == pytest.approx(10 * 0.15)
+    assert price(*ltx, {}, [square, look]) == pytest.approx(10 * 0.20)
+
+
+def test_meshy_remeshes_so_a_character_can_be_rigged():
+    endpoint, p, _ = payload("meshy-7.5", "meshy-7.5@fal", "image_to_3d", {"enable_rigging": True}, {"input_image": 1})
+    assert endpoint == "meshy/v7.5/image-to-3d"
+    assert p["should_remesh"] is True and p["enable_rigging"] is True and p["texture_resolution"] == "2k"
+
+
 def test_kling_4_edits_and_references_bill_the_clip_as_well():
     endpoint, p, _ = payload("kling-4.0", "kling-4.0@fal", "edit", {}, {"input_video": 1, "image_references": 2})
     assert endpoint == "kling/v4/video-to-video/edit"
@@ -260,7 +277,7 @@ def test_finishing_models():
     _, p, _ = payload("topaz-video", "topaz-video@fal", "interpolate", {"interp_model": "Aion"}, {"input_video": 1})
     assert p == {"video_url": IMG, "target_fps": 60, "slowdown_factor": 1, "model": "Aion", "H264_output": True}
     _, p, _ = payload("topaz-video", "topaz-video@fal", "upscale_generative", {}, {"input_video": 1})
-    assert p["model"] == "Starlight Precise 2.6" and p["upscale_factor"] == 2 and p["H264_output"] is True
+    assert p["model"] == "Starlight 2.7" and p["upscale_factor"] == 2 and p["H264_output"] is True
     # 10 s at 30 fps -> 60 fps adds 300 frames
     assert price("topaz-video", "topaz-video@fal", "interpolate", {}, [clip(fps=30)]) == pytest.approx(0.20, abs=0.01)
     # a 60 fps clip has twice the frames to upscale

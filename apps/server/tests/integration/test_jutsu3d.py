@@ -191,6 +191,9 @@ async def test_the_picture_pass_is_made_real_opening_on_a_redrawn_frame(client, 
     wrong = await client.post("/pipelines", json={"recipe": "jutsu3d", "input": {
         **base, "model_id": "wan-vace-depth", "render_asset_id": film["beauty"]["id"]}})
     assert wrong.status_code == 422 and "render-to-real" in wrong.text
+    blind = await client.post("/pipelines", json={"recipe": "jutsu3d", "input": {
+        **base, "model_id": "ltx-2.5-layout-to-render", "render_asset_id": film["beauty"]["id"]}})
+    assert blind.status_code == 422 and "first frame" in blind.text  # this one takes its look from it
 
     # billed per output megapixel: frames x 480 x 480 x the render's shape (128:72)
     est = await client.post("/pipelines/estimate", json={"recipe": "jutsu3d", "input": {

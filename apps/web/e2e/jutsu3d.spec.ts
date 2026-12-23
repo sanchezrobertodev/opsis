@@ -26,4 +26,12 @@ test("3D blocking: a new scene is edited, saved, rendered and made real from its
   await real.getByRole("button", { name: "Make it real" }).click();
   const made = real.getByRole("list", { name: "Made from this scene" });
   await expect(made.locator("video")).toHaveCount(1, { timeout: 90_000 });
+
+  // Real: LTX-2.5 takes its look from the finished first frame, so that one is always redrawn
+  await real.getByRole("radio", { name: "Real" }).click();
+  const opening = real.getByLabel("Redraw the first frame and open on it");
+  await opening.uncheck();
+  await real.getByLabel("Video model").selectOption({ label: "LTX-2.5 layout to render" });
+  await expect(opening).toBeChecked();
+  await expect(opening).toBeDisabled();
 });

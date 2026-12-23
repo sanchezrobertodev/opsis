@@ -69,7 +69,7 @@ models and RunPod, Higgsfield's live model catalog).
 | **Faceless Studio** | channel (style, voice and characters persisted) → topic/script → style anchor → asset roster → script and block plan → clips or narrated stills → voiceover → music → ffmpeg assembly → captions → thumbnail | Claude (script and plan), budget video tier (Seedance Mini, Kling Turbo, Omni Flash, Veo Lite), ElevenLabs v4 + music | Wan 2.2/LTX clips; Kokoro/Chatterbox, ACE-Step |
 | **Cinema Studio** | project → scenes → shots storyboard; director panel (body, lens, focal, aperture, genre, era, tempo, emotion, lighting, palette, moves); hero-frame grid → animate; multi-shot; extend/edit; AI Director chat; timeline export | Seedance 2.5 by default (as Cinema Studio 4.0 does), Kling 3.0 multi-shot, Veo 3.1; stills via Nano Banana Pro / Seedream | Wan 2.2 + VACE |
 | **3D Jutsu** | in-browser 3D blocking (primitives, mannequins, GLB, lights, cameras, timeline) → render beauty/depth passes → "angles" img2img → animate, or depth video → v2v | Seedream 5 / Nano Banana (angles), Tripo/Meshy/Hunyuan3D v3 (image→3D), any i2v or first/last-frame model | Wan VACE / Fun Control (depth), TRELLIS.2 |
-| **Lipsync / avatars** | image or video + script or audio → talking video | Sync lipsync-3, Kling Avatar 2.0, OmniHuman 1.5, VEED Fabric, Veo 3.1 | InfiniteTalk, LatentSync |
+| **Lipsync / avatars** | image or video + script or audio → talking video | Sync lipsync-3, Kling Avatar 2.0, OmniHuman 2, VEED Fabric 2.0, Veo 3.1 | InfiniteTalk, LatentSync |
 | **Effects / presets** | one-click templates (model + prompt template + params + required inputs) | any | any |
 
 ## Architecture

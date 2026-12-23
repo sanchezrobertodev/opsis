@@ -48,7 +48,7 @@ routes:
     modes:
       # H.264 so browsers can play it (Topaz defaults to H.265)
       upscale_precision: {endpoint: topaz/upscale/video/precision, fixed: {H264_output: true, model: Proteus}}
-      upscale_generative: {endpoint: topaz/upscale/video/generative, fixed: {H264_output: true, model: Starlight Precise 2.6}}
+      upscale_generative: {endpoint: topaz/upscale/video/generative, fixed: {H264_output: true, model: Starlight 2.7}}
       interpolate: {endpoint: topaz/interpolate/video, fixed: {H264_output: true}}
     map:
       params:

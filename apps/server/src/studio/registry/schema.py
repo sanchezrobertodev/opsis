@@ -207,7 +207,7 @@ class Mode(_Strict):
 
 class Rule(_Strict):
     """Cross-param constraint, e.g. Veo: 1080p/4k require an 8 s duration. `max_input_seconds` limits how long an
-    input may be while the rule applies (OmniHuman: 30 s of audio at 1080p), `max_inputs` how many files a slot takes
+    input may be while the rule applies (Kling 4.0: 30 s of reference clips), `max_inputs` how many files a slot takes
     (Marble: 4 pictures, 8 in reconstruction mode)."""
 
     when: dict[str, Scalar | list[Scalar]]

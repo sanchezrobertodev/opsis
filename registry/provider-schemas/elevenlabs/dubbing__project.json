@@ -12,8 +12,15 @@
    "type": "null|string",
    "enum": [
     "dubbing_v1",
-    "dubbing_v2"
+    "dubbing_v2",
+    "dubbing_v2.5"
    ]
+  },
+  "priority": {
+   "type": "integer",
+   "default": 0,
+   "minimum": 0.0,
+   "maximum": 9.0
   },
   "reference": {
    "type": "null|string"
