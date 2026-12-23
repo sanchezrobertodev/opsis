@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import importlib.util
 import sys
@@ -133,10 +134,18 @@ def test_a_file_that_stops_short_is_never_left_as_a_model(handler, volume, monke
     assert not list((handler.COMFY_DIR / "models" / "diffusion_models").iterdir())
 
 
-def test_a_take_canceled_while_its_models_copy_is_never_queued(handler, volume, monkeypatch):
-    canceled = threading.Event()
-    monkeypatch.setattr(handler, "copy_models", lambda workflow: canceled.set())  # RunPod's cancel comes in meanwhile
+async def test_a_take_canceled_while_its_models_copy_is_never_queued(handler, volume, monkeypatch):
+    copying, go_on, done, calls, results = threading.Event(), threading.Event(), threading.Event(), [], []
+    run = handler.run_workflow
+    monkeypatch.setattr(handler, "copy_models", lambda workflow: copying.set() or go_on.wait(5))
     monkeypatch.setattr(handler, "wait_for_comfy", lambda: None)
-    monkeypatch.setattr(handler, "comfy", lambda *a, **k: pytest.fail("a canceled take isn't queued"))
-    out = handler.run_workflow({"workflow": GRAPH}, "job", canceled)
-    assert "canceled" in out["error"]
+    monkeypatch.setattr(handler, "comfy", lambda method, path, **kw: calls.append(path) or Ok())
+    monkeypatch.setattr(handler, "run_workflow", lambda *a: results.append(run(*a)) or done.set())
+    task = asyncio.create_task(handler.handler({"id": "job", "input": {"workflow": GRAPH}}))
+    assert await asyncio.to_thread(copying.wait, 5)
+    task.cancel()  # what RunPod's SDK does when the job is canceled; the copy goes on in its thread
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    go_on.set()
+    assert await asyncio.to_thread(done.wait, 5)
+    assert "canceled" in results[0]["error"] and "/prompt" not in calls
