@@ -8,7 +8,7 @@ themes:
       Open with a question the viewer has probably wondered about, then answer it step by step with concrete,
       everyday examples. One idea per paragraph. Close with a one-sentence recap. Curious, friendly, precise;
       no filler phrases like "in today's video".
-    voice_id: nPczCjzI2devNBz1zQrb
+    voice_id: 8dEUmyPMdDdK91vboYih
     music: light, curious underscore with soft marimba and pizzicato strings, unobtrusive under a voiceover
   - id: history
     label: History
@@ -17,7 +17,7 @@ themes:
       Start on one vivid, specific moment, then step back and tell how it came to that, in chronological
       order. Use real names, places and dates. Measured documentary tone. Never present speculation as fact;
       say "historians think" when the record is unsure.
-    voice_id: onwK4e9ZLuTAKqWW03F9
+    voice_id: fnYMz3F5gMEDGMWcH1ex
     music: restrained cinematic documentary score, low strings and soft piano, slow and steady
   - id: kids
     label: Kids
@@ -26,7 +26,7 @@ themes:
       For children aged 5 to 9. Short sentences and simple words. Warm and playful, with a little gentle
       humour and one clear lesson or fact. Speak to the viewer directly now and then ("Can you guess what
       happened next?"). Nothing scary or sad.
-    voice_id: cgSgspJ2msm6clMCkdW9
+    voice_id: QtY3JBOUKEB5xzrRfOKc
     music: playful, bouncy ukulele and glockenspiel, cheerful and light
   - id: storytelling
     label: Storytelling
@@ -34,7 +34,7 @@ themes:
     script_guidance: >-
       A short narrative with one clear protagonist, a problem, rising tension and a satisfying turn near the
       end. Vivid sensory detail, past tense, third person. Let the last line land quietly.
-    voice_id: JBFqnCBsd6RMkjVDRZzb
+    voice_id: 6WwXjDDEMyNmFG95zycZ
     music: atmospheric emotive score with piano and gently swelling strings
   - id: creature-documentary
     label: Creature documentary

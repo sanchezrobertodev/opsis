@@ -60,7 +60,7 @@ def test_a_broken_character_file_is_rejected_like_a_broken_model(tmp_path):
     holder = RegistryHolder(root, check_every=0)
     good = holder.current
     starters = root / "characters" / "starters.yaml"
-    starters.write_text(starters.read_text(encoding="utf-8").replace("voice_id: IKne3meq5aSn9XLyUdCD", "voice_id: x"),
+    starters.write_text(starters.read_text(encoding="utf-8").replace("voice_id: jSuBIjxMKhqIfb0wCK1F", "voice_id: x"),
                         encoding="utf-8")
     with pytest.raises(RegistryError, match=r"starter kai-mendes: 'x' isn't one of eleven-v4's voices"):
         load_registry(root)

@@ -136,6 +136,7 @@ def test_a_plan_counts_what_is_already_downloaded(tmp_path):
 
 
 def test_settings_sets_up_models_on_this_computer(tmp_path, monkeypatch):
+    import threading
     import time
     from types import SimpleNamespace
 
@@ -153,8 +154,10 @@ def test_settings_sets_up_models_on_this_computer(tmp_path, monkeypatch):
     monkeypatch.setattr(local_engine, "python_problem", lambda _c, _p: None)
     monkeypatch.setattr(local_engine, "_job", {})
     fetched = []
+    answered = threading.Event()  # the job runs on a thread: without this it can be done before the answer says "running"
 
     def fetch(jobs):
+        answered.wait(10)
         for f, dest in jobs:
             fetched.append((f["folder"], dest))
             (dest / f["folder"]).mkdir(parents=True, exist_ok=True)
@@ -177,6 +180,7 @@ def test_settings_sets_up_models_on_this_computer(tmp_path, monkeypatch):
     assert client.post("/local-engine/setup", json={"model_ids": ["nope"]}).status_code == 422
 
     job = client.post("/local-engine/setup", json={"model_ids": ["esrgan-video", "qwen3-tts"]}).json()
+    answered.set()
     assert job["state"] == "running" and job["restart"] and job["total_bytes"] == models["esrgan-video"]["bytes"]
     for _ in range(100):
         if (job := client.get("/local-engine/setup/job").json())["state"] != "running":

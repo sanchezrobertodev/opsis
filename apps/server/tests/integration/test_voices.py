@@ -78,9 +78,9 @@ async def test_a_clip_is_revoiced_with_its_picture_kept(client, in_memory_queue,
                  "-c:v", "copy", "-c:a", "aac", "-shortest", str(talking))
     clip = await upload(client, talking, "video/mp4")
     est = (await client.post("/pipelines/estimate", json={"recipe": "revoice", "input": {
-        "video_asset_id": clip["id"], "voice_id": "cgSgspJ2msm6clMCkdW9"}})).json()
+        "video_asset_id": clip["id"], "voice_id": "g7LVvkPWALzPxOQbF6OE"}})).json()
     assert est["live_estimate_usd"] == pytest.approx(clip["duration_ms"] / 1000 * 0.002, abs=0.001)  # priced by the clip
-    run = await start(client, "revoice", video_asset_id=clip["id"], voice_id="cgSgspJ2msm6clMCkdW9")
+    run = await start(client, "revoice", video_asset_id=clip["id"], voice_id="g7LVvkPWALzPxOQbF6OE")
     await drain(in_memory_queue)
     done = await get(client, run["id"])
     assert done["status"] == "succeeded", done["error"]
@@ -88,7 +88,7 @@ async def test_a_clip_is_revoiced_with_its_picture_kept(client, in_memory_queue,
     change = next(s for s in done["steps"] if s["key"] == "change")
     async with session_scope() as s:
         gen = await s.get(Generation, uuid.UUID(change["generation_id"]))
-    assert gen and gen.request["params"]["voice_id"] == "cgSgspJ2msm6clMCkdW9"
+    assert gen and gen.request["params"]["voice_id"] == "g7LVvkPWALzPxOQbF6OE"
     out = (await client.get(f"/assets/{done['output']['asset_id']}")).json()
     assert out["kind"] == "video" and out["has_audio"]
     assert abs(out["duration_ms"] - clip["duration_ms"]) < 200  # the clip's length, with the new voice under it
@@ -96,7 +96,7 @@ async def test_a_clip_is_revoiced_with_its_picture_kept(client, in_memory_queue,
 
 async def test_a_recording_is_revoiced_and_priced_by_its_length(client, in_memory_queue):
     rec = await upload(client, SPEECH, "audio/mpeg")
-    body = {"recipe": "revoice", "input": {"audio_asset_id": rec["id"], "voice_id": "cgSgspJ2msm6clMCkdW9"}}
+    body = {"recipe": "revoice", "input": {"audio_asset_id": rec["id"], "voice_id": "g7LVvkPWALzPxOQbF6OE"}}
     est = (await client.post("/pipelines/estimate", json=body)).json()
     assert est["live_estimate_usd"] == pytest.approx(rec["duration_ms"] / 1000 * 0.002, abs=0.001)
     run = await start(client, "revoice", **body["input"])

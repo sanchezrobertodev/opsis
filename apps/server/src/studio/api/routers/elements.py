@@ -581,7 +581,7 @@ def _portable_voice(voice: dict[str, Any]) -> bundle.BundleVoice | None:
     if spec is None:
         return None
     params = {k: v for k, v in (voice.get("params") or {}).items()
-              if not (isinstance(p := spec.param(k), EnumParam) and p.open and v not in p.options)}
+              if not (isinstance(p := spec.param(k), EnumParam) and p.open and v not in p.options and v not in p.replaced)}
     return bundle.BundleVoice(model_id=spec.id, params=params)
 
 
