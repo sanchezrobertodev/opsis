@@ -109,14 +109,14 @@ def _fill_director_options(models: dict[str, ModelSpec], lib: DirectorLibrary, e
                 p.labels = {i.id: i.label for i in items}
 
 
-def _fill_field_choices(models: dict[str, ModelSpec], cards: list[Any], errors: list[str]) -> None:
+def _fill_field_choices(reg: Registry, errors: list[str]) -> None:
     """Preset and template fields with `choices: model.param` take that enum param's options and labels."""
-    for card in cards:
+    for card in [*reg.presets.values(), *reg.templates.values()]:
         for f in card.fields:
             if not f.choices:
                 continue
             model_id, _, name = f.choices.rpartition(".")
-            spec = models.get(model_id)
+            spec = reg.model(model_id)
             p = spec.param(name) if spec else None
             if not isinstance(p, EnumParam):
                 errors.append(f"{card.id}: field {f.key} chooses from {f.choices!r}, which isn't an enum param")
@@ -210,13 +210,13 @@ def load_registry(root: Path, user_dir: Path | None = None) -> Registry:
     presets: dict[str, PresetSpec] = _load_specs(roots, "presets", PresetSpec, errors, warnings)
     templates: dict[str, TemplateSpec] = _load_specs(roots, "templates", TemplateSpec, errors, warnings)
 
-    _fill_field_choices(models, [*presets.values(), *templates.values()], errors)
+    reg = Registry(models=models, providers=providers, hash=_digest(roots), presets=presets, templates=templates,
+                   user_files=user_dir is not None)
+    _fill_field_choices(reg, errors)
 
     from studio.registry.lint import lint, lint_dialects  # local import: lint depends on Registry
     from studio.registry.presets import lint_presets, lint_templates
 
-    reg = Registry(models=models, providers=providers, hash=_digest(roots), presets=presets, templates=templates,
-                   user_files=user_dir is not None)
     lint_errors, lint_warnings = lint(reg)
     reg.errors = (errors + lint_errors + lint_dialects(reg, library) + lint_presets(reg, library)
                   + lint_templates(reg))

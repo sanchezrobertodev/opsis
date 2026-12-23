@@ -14,6 +14,7 @@ from pydantic import ValidationError
 
 from studio.registry.schema import PresetField, PresetSpec, TemplateSpec
 from studio.registry.validate import MediaRef, RequestError, normalize
+from studio.registry.virtual import resolve
 
 if TYPE_CHECKING:
     from studio.director.library import DirectorLibrary
@@ -77,6 +78,11 @@ def render(preset: PresetSpec, values: dict[str, str], media: list[dict[str, str
     }
 
 
+def _sample(fields: list[PresetField]) -> dict[str, str]:
+    """An answer to every blank, to check a preset or template with."""
+    return {f.key: f.options[0] if f.options else f.placeholder or f.label for f in fields}
+
+
 def lint_presets(reg: Registry, library: DirectorLibrary | None = None) -> list[str]:
     """`library`: the vocabulary the registry loaded with (the studio's own by default)."""
     from studio.director.compiler import ShotDirection, unknown_ids
@@ -113,9 +119,11 @@ def lint_presets(reg: Registry, library: DirectorLibrary | None = None) -> list[
 
         refs = [MediaRef(role=i.role, asset_id=f"lint-{i.role}", kind=mode.slot(i.role).kinds[0])  # type: ignore[union-attr]
                 for i in p.inputs if mode.slot(i.role)]
-        sample = render_prompt(p, {f.key: f.placeholder or f.label for f in p.fields})
+        sample = render_prompt(p, _sample(p.fields))
+        # a removed model's settings are fitted to the one that took over, as they are when the preset runs
+        params = p.params if p.model_id in reg.models else resolve(reg, spec, p.mode, p.params, None, p.model_id).params
         try:
-            norm = normalize(spec, p.mode, sample, p.params, refs)
+            norm = normalize(spec, p.mode, sample, params, refs)
             errors += [f"{where}: {w}" for w in norm.warnings if "unknown parameter" in w]
         except RequestError as exc:
             errors += [f"{where}: {e}" for e in exc.errors]
@@ -184,9 +192,8 @@ def lint_templates(reg: Registry) -> list[str]:
             errors.append(f"{where}: inputs overwrite fixed input {sorted(clash)}")
         # every required input plus the first alternative (a template offering "a picture or a saved character")
         given = [i for i in t.inputs if not i.alternative] + [i for i in t.inputs if i.alternative][:1]
-        sample = render_template(t, {f.key: (f.options[0] if f.options else f.placeholder or f.label) for f in t.fields},
-                                 {i.key: "sample-character" if i.kind == "character"
-                                  else "00000000-0000-7000-8000-000000000000" for i in given})
+        sample = render_template(t, _sample(t.fields), {i.key: "sample-character" if i.kind == "character"
+                                                        else "00000000-0000-7000-8000-000000000000" for i in given})
         try:
             inp = recipe.Input.model_validate(sample["input"])
         except ValidationError as exc:
