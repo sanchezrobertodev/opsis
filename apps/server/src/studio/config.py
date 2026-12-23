@@ -56,6 +56,8 @@ class Settings(BaseSettings):
     keys_secret: str = Field(default="", repr=False)
     # Our own RunPod serverless endpoint running infra/runpod/wan-core (empty turns its routes off)
     runpod_wan_core_endpoint: str = ""
+    # Model ids its volume has the files for, comma-separated (e.g. "ltx-2.5,wan-vace"). Empty: all of them
+    runpod_wan_core_models: str = ""
 
     # Claude (prompt enhancement, scripts, shot plans). `mock` returns canned results and never bills.
     llm_mode: Literal["mock", "live"] = "mock"

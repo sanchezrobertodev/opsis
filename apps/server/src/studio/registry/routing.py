@@ -46,7 +46,7 @@ class RoutingEnv:
     has_adapter: Callable[[str], bool]  # adapter key -> implemented?
     health: dict[str, RouteHealth] = field(default_factory=dict)
     reachable: Callable[[str], bool] = lambda _provider: True  # local engines, the Codex runner: is it up?
-    # local engines that are up: why one can't run this route's mode (missing model files, too little GPU memory)
+    # why an engine of yours that's up can't run this route's mode (missing model files, too little GPU memory)
     blocked: Callable[[Route, str], str | None] = lambda _route, _mode: None
     setting_set: Callable[[str], bool] = lambda _name: True  # is this Settings field filled in?
     now: datetime = field(default_factory=lambda: datetime.now(UTC))
@@ -195,7 +195,7 @@ def candidates(
         if reason is None and not env.reachable(route.provider):
             reason = (f"{provider.name} isn't running. Start it, then try again." if kind == "local"
                       else f"{provider.name} isn't ready; see Settings > Providers")
-        if reason is None and kind == "local":
+        if reason is None:
             reason = env.blocked(route, req.mode)
         if reason is None:
             health = env.health.get(route.id)

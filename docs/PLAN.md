@@ -237,7 +237,7 @@ merges into `main` as one release. CLAUDE.md describes what the code does now; g
 
 | Release | Merged | What it brought |
 |---|---|---|
-| 0.6.0 (`release/0.6`, release PR open) | | The newest models: Claude 5.6, Seedance 2.6, Kling 4.0, HappyWan, Nano Banana 3, GPT Image 2.6, Seedream 5.5, OmniHuman 2, Meshy 7.5. Iris360 panoramas and LTX-2.5 layout to render. Saved work keeps running when a model is replaced. Fixes from the 2026-12-23 analysis, every price checked again, all packages up to date. |
+| 0.6.0 | 2026-12-23 (#163) | The newest models: Claude 5.6, Seedance 2.6, Kling 4.0, HappyWan, Nano Banana 3, GPT Image 2.6, Seedream 5.5, OmniHuman 2, Meshy 7.5. Iris360 panoramas and LTX-2.5 layout to render. Saved work keeps running when a model is replaced. Fixes from the 2026-12-23 analysis, every price checked again, all packages up to date. |
 | 0.5.0 | 2026-12-23 (#149) | Images and characters: one catalog of picture styles, My styles, the character designer's vocabulary and starter characters, looks, casts, profiles, the likeness check, quick actions, trained identities per LoRA base, character export and import. Also the fixes from the 2026-12-07 platform audit and new models (Gemini Omni Flash 1.2, Wan 3.0, FLUX 3.1, Seedance 2.5 at 1080p and 4K). |
 | 0.4.0 | 2026-11-17 (#127) | Settings in four tabs (General, Spending, Providers, Local models), Sign in with ChatGPT for Codex, local model Set up. |
 | 0.3.0 | 2026-11-10 (#124) | Characters' voices in Cinema dialogue; local voices (Qwen3-TTS) and local lip-sync (InfiniteTalk, InfiniteTalk dub); `scripts/setup_local.py`. |

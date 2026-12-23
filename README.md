@@ -245,8 +245,9 @@ to review.
 [`infra/runpod/wan-core/`](infra/runpod/wan-core/) sets up a RunPod serverless endpoint running the same ComfyUI 0.34,
 for the graphs that need a bigger GPU: LTX-2.5 (text, picture, or first and last frame to video, with sound; LTX-2
 Community License), Wan 2.2 14B Fast, Fun Camera, Wan-Move, VACE, Animate-2 and Uni3C. Its README creates the
-endpoint and a network volume for the 180 GB of model files (about $14 a month); then set `RUNPOD_API_KEY` and
-`RUNPOD_WAN_CORE_ENDPOINT` in `.env`. Jobs are billed by the GPU second, and every take shows its price first.
+endpoint and a network volume for the 180 GB of model files (about $18 a month), or a free volume for LTX-2.5 and VACE
+alone; then set `RUNPOD_API_KEY` and `RUNPOD_WAN_CORE_ENDPOINT` in `.env`. Jobs are billed by the GPU second, and every
+take shows its price first.
 
 ## Hosted models and spending
 
