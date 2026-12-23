@@ -1,3 +1,7 @@
 packages:
   - apps/web
   - packages/*
+
+# Three TypeScripts: apps/web checks types with 7 (`tsc`, installed as @typescript/native) and keeps 6 under the name
+# `typescript`, because typescript-eslint and `next build` load the compiler API that 7 dropped. packages/api-client
+# stays on 5, the only one openapi-typescript 7 takes.
