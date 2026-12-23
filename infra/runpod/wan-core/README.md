@@ -147,16 +147,17 @@ How long that takes depends on the machine. Measured on 2026-12-23, with VACE's 
 | Machine | From Hugging Face | From the volume |
 |---|---|---|
 | Two pods in US-PA-1 | VACE in 62 s (16 parts), then 36 s (32 parts, every file matching its published checksum) | |
-| A worker in US-PA-1 | | LTX-2.5 in 191 s, about 210 MB/s |
+| Two workers in US-PA-1 | VACE in 47 s (32 parts) | LTX-2.5 in 191 s, about 210 MB/s |
 | A worker in US-NC-3 | under 45 MB/s | about 41 MB/s |
 
 Two VACE takes on that US-NC-3 worker were stopped before their files were in: $0.62 from the volume, $0.24 from
-Hugging Face. No VACE take has finished on such an endpoint yet.
+Hugging Face. The next one, with the endpoint tied to US-PA-1, finished.
 
-| LTX-2.5, 720p 2 s, cold worker | Its 40 GB of weights | Run time | Cost |
+| Take on a cold worker | Its weights | Run time | Cost |
 |---|---|---|---|
-| Network volume (2026-10-11) | read in place | 72 s | $0.128 |
-| Global Volume | copied in 191 s (about 210 MB/s) | 217 s | $0.285 |
+| LTX-2.5, 720p 2 s, network volume (2026-10-11) | read in place | 72 s | $0.128 |
+| LTX-2.5, 720p 2 s, Global Volume | copied in 191 s | 217 s | $0.285 |
+| VACE masked edit, 480p 4 s, Hugging Face | downloaded in 47 s | 89 s | $0.153 ($0.165 billed, with the start) |
 
 To set one up:
 
@@ -167,7 +168,9 @@ To set one up:
 2. Create the endpoint with the volume attached (one Global Volume or network volumes, never both), the GPU pool and
    CUDA version above, 100 GB of container disk for the files, `WAN_CORE_COPY_READERS=32`, and workers 0 to 1: a
    second worker would fetch everything again, so a take waits for the warm one instead. Add
-   `HF_TOKEN={{ RUNPOD_SECRET_hf_token }}` (above): without it LTX-2.5's gated files come from the volume.
+   `HF_TOKEN={{ RUNPOD_SECRET_hf_token }}` (above): without it LTX-2.5's gated files come from the volume. Tie it to a
+   site with fast machines, `dataCenterIds: ["US-PA-1"]` (RunPod calls it a preference). An endpoint that already has a
+   worker elsewhere keeps it: set max workers to 0 until it's gone, then back to 1.
 3. In the studio's `.env`, set `RUNPOD_WAN_CORE_ENDPOINT` to its id and
    `RUNPOD_WAN_CORE_MODELS=ltx-2.5,wan-vace,wan-vace-depth`, which hides the models whose files it doesn't have.
 

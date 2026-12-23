@@ -41,16 +41,16 @@ routes:
       params: {resolution: {to: null}}
       media: {control_video: input_video, image_references: image_references, start_image: start_image}
     # Billed per GPU second on an RTX PRO 6000 ($3.69/h): run time as wan-vace's masked edit (same weights, steps and
-    # sizes), plus the 60 s idle tail and ~270 s loading on a cold worker, as there: a ceiling, corrected to RunPod's
+    # sizes), plus the 60 s idle tail and ~100 s loading on a cold worker, as there: a ceiling, corrected to RunPod's
     # bill.
     pricing:
       basis: per_gpu_second
-      quantity: "(60 if resolution == '480p' else 100 if resolution == '580p' else 160) * min(control_video_seconds * 16 + 1, 81) / 81 + 60 + 270"
+      quantity: "(60 if resolution == '480p' else 100 if resolution == '580p' else 160) * min(control_video_seconds * 16 + 1, 81) / 81 + 60 + 100"
       rates: [{usd: 0.001025}]
-      verified: 2026-12-10
+      verified: 2026-12-23
       # live 2026-12-10: 3 s of depth + an opening frame at 480p, cold worker, network volume: 160 s, $0.188 billed
-      source: RunPod serverless RTX PRO 6000 $3.69/h (get-gpu-type); run time from wan-vace's estimate and one live take
-    eta: "(60 if resolution == '480p' else 100 if resolution == '580p' else 160) * min(control_video_seconds * 16 + 1, 81) / 81 + 270"
+      source: RunPod serverless RTX PRO 6000 $3.69/h (GPU catalog); run time from wan-vace's and one live take
+    eta: "(60 if resolution == '480p' else 100 if resolution == '580p' else 160) * min(control_video_seconds * 16 + 1, 81) / 81 + 100"
     timeout_s: 3600
     output: {path: output.outputs, kind: video}
     media_fps: {control_video: 16}

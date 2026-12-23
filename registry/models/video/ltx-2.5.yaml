@@ -78,7 +78,8 @@ routes:
       # the run time + 60 s idle tail + ~200 s copying 40 GB of weights from a Global Volume to a cold worker.
       # A ceiling for caps: a warm take or a network volume costs less, and the hourly reconcile books what RunPod
       # billed. Live from a cold worker, t2v 720p 2 s (wan-core 0.4.0): 217 s, $0.285 from a Global Volume
-      # (2026-12-23); 72 s, $0.128 from a network volume (2026-10-11).
+      # (2026-12-23); 72 s, $0.128 from a network volume (2026-10-11). Downloading them, with HF_TOKEN on the endpoint,
+      # should take about a minute, as wan-vace's do (not measured).
       quantity: >-
         ((10 + (6 if mode == 'flf2v' else 4) * duration) if resolution == '720p'
         else (20 + (15 if mode == 'flf2v' else 10) * duration)) + 60 + 200
