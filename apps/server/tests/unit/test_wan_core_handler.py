@@ -7,25 +7,32 @@ import base64
 import errno
 import importlib.util
 import io
+import re
 import sys
 import threading
 import time
 import types
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
 import requests
+import yaml
 
-HANDLER = Path(__file__).resolve().parents[4] / "infra" / "runpod" / "wan-core" / "handler.py"
+WORKER = Path(__file__).resolve().parents[4] / "infra" / "runpod" / "wan-core"
+
+
+def worker_module(name: str) -> types.ModuleType:
+    spec = importlib.util.spec_from_file_location(f"wan_core_{name}", WORKER / f"{name}.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
 
 
 @pytest.fixture
 def handler(monkeypatch):
     monkeypatch.setitem(sys.modules, "runpod", types.ModuleType("runpod"))  # the worker SDK isn't installed here
-    spec = importlib.util.spec_from_file_location("wan_core_handler", HANDLER)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return worker_module("handler")
 
 
 def found(tmp_path: Path, name: str, size: int) -> dict:
@@ -98,43 +105,141 @@ GRAPH = {"1": {"class_type": "UNETLoader", "inputs": {"unet_name": "big.safetens
          "2": {"class_type": "VAELoader", "inputs": {"vae_name": "tiny.safetensors"}}}
 
 
+FILES = {"diffusion_models/big.safetensors": bytes(range(256)) * 41 + b"end", "vae/tiny.safetensors": b"ab",
+         "vae/unused.safetensors": b"zz"}
+
+
 @pytest.fixture
-def volume(handler, tmp_path, monkeypatch):
-    """A Global Volume with three model files, two of which the graph names, and the worker's empty disk."""
+def models(handler, tmp_path, monkeypatch):
+    """Three model files in models.yaml, two of which the graph names, and the worker's empty disk."""
     monkeypatch.setattr(handler, "MODELS", tmp_path / "volume")
     monkeypatch.setattr(handler, "COMFY_DIR", tmp_path / "comfyui")
     monkeypatch.setattr(handler, "COPY_READERS", 4)
-    files = {"diffusion_models/big.safetensors": bytes(range(256)) * 41 + b"end", "vae/tiny.safetensors": b"ab",
-             "vae/unused.safetensors": b"zz"}
-    for name, data in files.items():
-        (tmp_path / "volume" / name).parent.mkdir(parents=True, exist_ok=True)
-        (tmp_path / "volume" / name).write_bytes(data)
-    return files
+    monkeypatch.setattr(handler, "CHUNK", 1024)
+    fetch = worker_module("fetch_models")
+    monkeypatch.setattr(fetch, "MANIFEST", tmp_path / "models.yaml")
+    monkeypatch.setitem(sys.modules, "fetch_models", fetch)
+
+    def listed(site: str, longer: int = 0) -> None:
+        fetch.MANIFEST.write_text(yaml.safe_dump({"files": [
+            {"folder": name.split("/")[0], "name": name.split("/")[1], "bytes": len(data) + longer, "url": f"{site}/{name}"}
+            for name, data in FILES.items()]}))
+
+    return listed
 
 
-def test_a_graphs_model_files_are_copied_whole_and_only_once(handler, volume):
-    handler.copy_models(GRAPH)
+@pytest.fixture
+def volume(handler, models, monkeypatch):
+    """The files on a Global Volume, and nowhere else."""
+    for name, data in FILES.items():
+        (handler.MODELS / name).parent.mkdir(parents=True, exist_ok=True)
+        (handler.MODELS / name).write_bytes(data)
+    models("https://example.test")
+
+    def gone(url, **kw):
+        raise requests.HTTPError("404 Client Error")
+
+    monkeypatch.setattr(handler.requests, "get", gone)
+
+
+@pytest.fixture
+def site(models):
+    """Where the files were published: it gives parts of a file, like Hugging Face, or what `answers` says instead."""
+    class Site(BaseHTTPRequestHandler):
+        answers: list = []
+        starts: list[int] = []
+
+        def do_GET(self):
+            data = FILES[self.path[1:]]
+            first, last = map(int, re.fullmatch(r"bytes=(\d+)-(\d+)", self.headers["Range"]).groups())
+            answer = self.answers.pop() if self.answers else "part"
+            self.starts.append(first)
+            if answer == "whole":  # no parts here: all of it, whatever was asked for
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(b"x" * len(data))
+            elif answer == 401:
+                self.send_error(401)
+            else:
+                body = data[first:last + 1] if answer != "replaced" else b"x" * (last + 1 - first)
+                self.send_response(206)
+                self.send_header("Content-Range", f"bytes {first}-{last}/{len(data) + (answer == 'replaced')}")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body[:len(body) // 2] if answer == "drop" else body)
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Site)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    models(f"http://127.0.0.1:{server.server_port}")
+    yield Site
+    server.shutdown()
+    server.server_close()
+
+
+def on_disk(handler) -> dict[str, bytes]:
     disk = handler.COMFY_DIR / "models"
-    copied = {p.relative_to(disk).as_posix(): p.read_bytes() for p in disk.rglob("*") if p.is_file()}
-    assert copied == {name: data for name, data in volume.items() if "unused" not in name}  # and no .part left
+    return {p.relative_to(disk).as_posix(): p.read_bytes() for p in disk.rglob("*") if p.is_file()}
 
-    (handler.MODELS / "vae/tiny.safetensors").write_bytes(b"changed")
+
+NAMED = {name: data for name, data in FILES.items() if "unused" not in name}  # and so no .part left
+
+
+def test_a_graphs_model_files_are_downloaded_whole_and_only_once(handler, site):
+    handler.copy_models(GRAPH)  # there's no volume at all
+    assert on_disk(handler) == NAMED
+    asked = len(site.starts)
     handler.copy_models(GRAPH)  # the next take on this worker reads what's there
-    assert (disk / "vae/tiny.safetensors").read_bytes() == b"ab"
+    assert len(site.starts) == asked == 6  # four parts of the big file, a byte each of the tiny one
 
 
-def test_a_file_that_stops_short_is_never_left_as_a_model(handler, volume, monkeypatch):
-    size = len(volume["diffusion_models/big.safetensors"])
-    real = Path.stat
+def test_a_download_that_drops_goes_on_from_there(handler, site, monkeypatch):
+    monkeypatch.setattr(handler.time, "sleep", lambda s: None)
+    site.answers += ["drop"] * 3
+    handler.copy_models(GRAPH)
+    assert on_disk(handler) == NAMED
+    step = len(FILES["diffusion_models/big.safetensors"]) // 4 + 1
+    assert sorted(s % step for s in site.starts)[-3:] == [1024] * 3  # past the chunk that had come through
 
-    def longer(self, **kw):  # the listing says more than the file gives
-        st = real(self, **kw)
-        return types.SimpleNamespace(st_size=st.st_size + 100, st_mode=st.st_mode) if self.name == "big.safetensors" else st
 
-    monkeypatch.setattr(Path, "stat", longer)
-    with pytest.raises(OSError, match=f"copied {size} of {size + 100}"):
+@pytest.mark.parametrize("answer", [401, "whole", "replaced"])
+def test_a_file_that_cant_be_downloaded_comes_from_the_volume(handler, site, monkeypatch, answer):
+    monkeypatch.setattr(handler.time, "sleep", lambda s: pytest.fail("waited for nothing"))
+    site.answers += [answer] * 100
+    with pytest.raises(OSError, match=r"401|no parts"):  # and without a volume, the reason is what you're told
         handler.copy_models(GRAPH)
-    assert not list((handler.COMFY_DIR / "models" / "diffusion_models").iterdir())
+    assert not on_disk(handler)
+    for name, data in FILES.items():
+        (handler.MODELS / name).parent.mkdir(parents=True, exist_ok=True)
+        (handler.MODELS / name).write_bytes(data)
+    handler.copy_models(GRAPH)
+    assert on_disk(handler) == NAMED
+
+
+def test_the_hugging_face_token_goes_nowhere_else(handler, monkeypatch):
+    sent = {}
+
+    def get(url, headers, **kw):
+        sent[url] = headers.get("Authorization")
+        raise requests.HTTPError("stop here")
+
+    monkeypatch.setenv("HF_TOKEN", "test-token")
+    monkeypatch.setattr(handler.requests, "get", get)
+    for url in ("https://huggingface.co/a/b", "https://huggingface.co.example.test/a/b"):
+        with pytest.raises(requests.HTTPError):
+            next(handler.from_web(url, 1)(0, 1))
+    assert sent == {"https://huggingface.co/a/b": "Bearer test-token", "https://huggingface.co.example.test/a/b": None}
+
+
+def test_a_file_that_stops_short_is_never_left_as_a_model(handler, volume, models):
+    size = len(FILES["diffusion_models/big.safetensors"])
+    models("https://example.test", longer=100)  # the list says more than the file gives
+    with pytest.raises(OSError, match=f"got {size} of {size + 100}"):
+        handler.copy_models(GRAPH)
+    assert not on_disk(handler)
 
 
 def read_with(handler, monkeypatch, reader: type[io.FileIO]) -> None:
@@ -142,28 +247,28 @@ def read_with(handler, monkeypatch, reader: type[io.FileIO]) -> None:
                         else open(path, mode, buffering), raising=False)
 
 
-@pytest.mark.parametrize("code, refusals", [(errno.ENOMEM, 3), (errno.EIO, 3), (errno.ENOMEM, 1000), (errno.ENOSPC, 1)])
+@pytest.mark.parametrize("code, refusals", [(errno.ENOMEM, 3), (errno.EIO, 3), (errno.ENOMEM, 10**6), (errno.ENOSPC, 1)])
 def test_a_refused_read_is_tried_again_at_its_place_but_not_forever(handler, volume, monkeypatch, code, refusals):
     # a Global Volume's client (GeeseFS) refuses reads while the parts together have too much on the way
-    class Refusing(io.FileIO):
-        refused = 0
+    left, clock = iter(range(refusals)), [0.0]
 
+    class Refusing(io.FileIO):
         def read(self, size=-1):
             data = super().read(size)  # a read that fails may still move the position
-            if self.refused < refusals:
-                self.refused += 1
+            if self.tell() > 1024 and next(left, None) is not None:
                 raise OSError(code, "refused")
             return data
 
     read_with(handler, monkeypatch, Refusing)
-    monkeypatch.setattr(handler.time, "sleep", lambda s: None)
+    monkeypatch.setattr(handler, "time", types.SimpleNamespace(
+        monotonic=lambda: clock[0], sleep=lambda s: clock.__setitem__(0, clock[0] + s)))
     if refusals == 3:
         handler.copy_models(GRAPH)
-        for name in ("diffusion_models/big.safetensors", "vae/tiny.safetensors"):
-            assert (handler.COMFY_DIR / "models" / name).read_bytes() == volume[name]
+        assert on_disk(handler) == NAMED and next(left, None) is None
     else:  # never let up, or an error that waiting can't fix
         with pytest.raises(OSError, match="refused"):
             handler.copy_models(GRAPH)
+        assert (clock[0] > 60) == (refusals > 1)
 
 
 def test_a_part_that_fails_stops_the_others(handler, volume, monkeypatch):

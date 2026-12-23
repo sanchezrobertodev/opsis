@@ -30,6 +30,7 @@ import subprocess
 import threading
 import time
 import uuid
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
@@ -42,9 +43,10 @@ COMFY_DIR = Path(os.environ.get("COMFY_DIR", "/comfyui"))
 INPUT_DIR = COMFY_DIR / "input"
 OUTPUT_DIR = COMFY_DIR / "output"
 MODELS = Path(os.environ.get("WAN_CORE_MODELS", "/runpod-volume/models"))
-# On a Global Volume (object storage): copy a graph's model files to the worker's disk first, each file read in this many
-# parts at once. 0, for a network volume: ComfyUI reads them where they are.
+# On a Global Volume (object storage): get a graph's model files onto the worker's disk first, each file in this many parts
+# at once. 0, for a network volume: ComfyUI reads them where they are.
 COPY_READERS = int(os.environ.get("WAN_CORE_COPY_READERS", "0"))
+CHUNK = 4 << 20
 JOB_TIMEOUT_S = int(os.environ.get("WAN_CORE_JOB_TIMEOUT_S", "3300"))  # stay under the endpoint's execution timeout
 # RunPod keeps a job's result for 30 minutes; very large results are refused, so keep the base64 payload modest.
 MAX_OUTPUT_MB = float(os.environ.get("WAN_CORE_MAX_OUTPUT_MB", "20"))
@@ -57,6 +59,7 @@ SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,150}$")
 
 _gpu_name: str | None = None
 _copying = threading.Lock()  # a canceled job's thread finishes its copy; the next job waits for it and reuses the files
+Read = Callable[[int, int], Iterator[bytes]]  # a file's bytes from one position up to another
 
 
 def log(msg: str) -> None:
@@ -136,53 +139,99 @@ def execution_error(entry: dict[str, Any]) -> str | None:
 # ---------------------------------------------------------------- models
 
 
-def copy_models(workflow: dict[str, Any]) -> None:
-    """Copy the model files this graph names to ComfyUI's own models folder, where it looks first. A Global Volume gives
-    one reader (ComfyUI) about 30 MB/s, and many reads side by side several times that."""
-    names = {v for node in workflow.values() for v in (node.get("inputs") or {}).values() if isinstance(v, str)}
-    started, failed = time.monotonic(), threading.Event()
+def from_web(url: str, size: int) -> Read:
+    """A model file where it was published. The token opens Hugging Face's gated files (LTX-2.5)."""
+    token = os.environ.get("HF_TOKEN") if url.startswith("https://huggingface.co/") else None
+    auth = {"Authorization": f"Bearer {token}"} if token else {}
 
-    def part(src: Path, tmp: Path, start: int, end: int) -> int:
-        at, tries = start, 0
-        with open(src, "rb", buffering=0) as a, open(tmp, "r+b", buffering=0) as b:
+    def read(at: int, end: int) -> Iterator[bytes]:
+        headers = {**auth, "Range": f"bytes={at}-{end - 1}"}
+        with requests.get(url, headers=headers, stream=True, timeout=(10, 20)) as r:
+            r.raise_for_status()
+            if not r.headers.get("Content-Range", "").endswith(f"/{size}"):  # replaced since, or it can't send parts
+                raise OSError(f"no parts of a {size} byte file at {url}")
+            yield from r.iter_content(CHUNK)
+
+    return read
+
+
+def from_volume(src: Path) -> Read:
+    def read(at: int, end: int) -> Iterator[bytes]:
+        with open(src, "rb", buffering=0) as fh:
+            fh.seek(at)
+            while at < end and (chunk := fh.read(min(CHUNK, end - at))):
+                at += len(chunk)
+                yield chunk
+
+    return read
+
+
+def copy(read: Read, dest: Path, size: int) -> None:
+    """Write a file's `size` bytes to `dest`, COPY_READERS parts of it at once."""
+    failed = threading.Event()
+
+    def part(start: int, end: int) -> int:
+        at, stuck = start, None
+        with open(dest, "r+b") as out:
             while at < end and not failed.is_set():
-                a.seek(at)
-                b.seek(at)
+                out.seek(at)
                 try:
-                    if not (chunk := a.read(min(4 << 20, end - at))):
-                        break
-                    at, tries = at + b.write(chunk), 0
+                    for chunk in read(at, end):
+                        at, stuck = at + out.write(chunk), None
+                        if failed.is_set():
+                            break
+                    break
                 except OSError as exc:
-                    # The volume's client (GeeseFS) refuses reads while the parts together have too much on the way. With
-                    # many parts of one file, the refusal can come out as an I/O error.
-                    if exc.errno not in (errno.ENOMEM, errno.EIO) or tries == 60:
-                        failed.set()  # the other parts would copy on for nothing, at the GPU's price
+                    # Try again for up to a minute when a download drops, or when the volume's client (GeeseFS) refuses a
+                    # read because the parts together have too much on the way, which can come out as an I/O error.
+                    dropped = isinstance(exc, (requests.ConnectionError, requests.Timeout,
+                                               requests.exceptions.ChunkedEncodingError))
+                    if not (dropped or exc.errno in (errno.ENOMEM, errno.EIO)) or (
+                            stuck and time.monotonic() - stuck > 60):
+                        failed.set()  # the other parts would go on for nothing, at the GPU's price
                         raise
-                    if not tries:
-                        log(f"{src.name}: {exc.strerror} at {at / 1e9:.1f} GB, trying again")
-                    tries += 1
+                    if not stuck:
+                        stuck = time.monotonic()
+                        log(f"{dest.stem}: {exc} at {at / 1e9:.1f} GB, trying again")
                     time.sleep(1)
         return at - start
 
+    with open(dest, "wb") as fh:
+        fh.truncate(size)
+    step = size // COPY_READERS + 1
+    with ThreadPoolExecutor(COPY_READERS) as pool:
+        parts = [pool.submit(part, at, min(size, at + step)) for at in range(0, size, step)]
+    if (got := sum(p.result() for p in parts)) != size:
+        raise OSError(f"{dest.stem}: got {got} of {size} bytes")
+
+
+def copy_models(workflow: dict[str, Any]) -> None:
+    """Get the model files this graph names into ComfyUI's own models folder, where it looks first: from where they were
+    published, else from the volume. ComfyUI itself reads a Global Volume at about 30 MB/s; many reads at once got 40 to
+    210 MB/s and Hugging Face under 45 to over 1,000, depending on the machine (2026-12-23)."""
+    from fetch_models import MANIFEST, load
+
+    names = {v for node in workflow.values() for v in (node.get("inputs") or {}).values() if isinstance(v, str)}
+    started = time.monotonic()
     with _copying:
-        for src in MODELS.glob("*/*"):
-            dest = COMFY_DIR / "models" / src.parent.name / src.name
-            if src.name not in names or dest.is_file():
+        for f in load(MANIFEST):
+            src, dest = (models / f["folder"] / f["name"] for models in (MODELS, COMFY_DIR / "models"))
+            if f["name"] not in names or dest.is_file():
                 continue
             dest.parent.mkdir(parents=True, exist_ok=True)
-            tmp, size = dest.with_suffix(".part"), src.stat().st_size
+            tmp, size = dest.with_suffix(".part"), f["bytes"]
             try:
-                with open(tmp, "wb") as fh:
-                    fh.truncate(size)
-                step = size // COPY_READERS + 1
-                with ThreadPoolExecutor(COPY_READERS) as pool:
-                    parts = [pool.submit(part, src, tmp, at, min(size, at + step)) for at in range(0, size, step)]
-                if (got := sum(p.result() for p in parts)) != size:
-                    raise OSError(f"{src.name}: copied {got} of {size} bytes")
+                try:
+                    copy(from_web(f["url"], size), tmp, size)
+                except OSError as exc:
+                    if not src.is_file():
+                        raise
+                    log(f"{dest.name}: {exc}; copying it from the volume")
+                    copy(from_volume(src), tmp, size)
                 os.replace(tmp, dest)
             finally:
                 tmp.unlink(missing_ok=True)
-            log(f"copied {src.name} ({size / 1e9:.1f} GB), {time.monotonic() - started:.0f} s so far")
+            log(f"got {dest.name} ({size / 1e9:.1f} GB), {time.monotonic() - started:.0f} s so far")
 
 
 # ---------------------------------------------------------------- inputs and outputs

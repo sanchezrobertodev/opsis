@@ -531,12 +531,14 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
 - `runpod_wan_core` (adapter `runpod_comfy`): our own serverless endpoint, `infra/runpod/wan-core` (worker-comfyui
   5.10.0 = ComfyUI 0.34 with a CUDA 13 torch, which turns on comfy-kitchen's kernels; models on a network volume;
   RTX PRO 6000 hosts with CUDA 13 drivers only). LTX-2.5 and VACE also fit on a free Global Volume, too slow to read in
-  place: the handler copies a graph's files to the worker's disk first (`WAN_CORE_COPY_READERS`), and
-  `RUNPOD_WAN_CORE_MODELS` lists the model ids it holds; the others are hidden and never sent there
-  (`local_status.local_blockers`). A paused endpoint (max workers 0, which RunPod sets after 14 days without a job) is
-  refused before the send, so the take moves on. Routes name `workflows/comfy/runpod_*.json` templates, like
-  `comfy_local`; the lint checks every field a ComfyUI route sends has an input in its template. Needs
-  `RUNPOD_API_KEY` + `RUNPOD_WAN_CORE_ENDPOINT` (a provider's `key_setting` may list several settings). Cost is the
+  place: the handler first gets a graph's files onto the worker's disk, from Hugging Face (the links in `models.yaml`,
+  gated ones with `HF_TOKEN`) or else the volume, each in `WAN_CORE_COPY_READERS` parts at once (tie the endpoint to a
+  site with fast machines, US-PA-1: its README), and `RUNPOD_WAN_CORE_MODELS` lists the model ids it holds; the others are
+  hidden and never sent there (`local_status.local_blockers`). A paused endpoint (max workers 0, which RunPod sets
+  after 14 days without a job) is refused before the send, so the take moves on. Routes name
+  `workflows/comfy/runpod_*.json` templates, like `comfy_local`; the lint checks every field a ComfyUI route sends has
+  an input in its template. Needs `RUNPOD_API_KEY` + `RUNPOD_WAN_CORE_ENDPOINT` (a provider's `key_setting` may list
+  several settings). Cost is the
   worker's `executionTime` at the provider's `gpu_usd_per_hour`, kept flagged as an estimate. Check new graphs
   against the local ComfyUI 0.34 (same version) before pushing: `/prompt` validates them without the models.
   Workflows: LTX-2.5 (`ltx-2.5`, t2v/i2v/flf2v with sound, the open default since 2026-10-10; two stages via
