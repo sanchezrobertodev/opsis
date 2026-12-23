@@ -190,6 +190,20 @@ async def test_frames_takes_chaining_and_the_cut(client, in_memory_queue):
     assert info.has_audio and info.duration_ms / 1000 == pytest.approx(4.0 + 3.0 - 0.5, abs=0.3)
 
 
+async def test_a_film_saved_with_a_removed_model_is_filmed_on_its_successor(client, in_memory_queue):
+    pid = (await new_project(client))["id"]
+    run = await start(client, "cinema_takes", project_id=pid, model_id="seedance-2.5", takes=1,
+                      params={"resolution": "480p", "aspect_ratio": "16:9"},  # Seedance 2.6 makes no 480p
+                      shots=[{"key": "sabc", "prompt": "A lighthouse at dusk", "duration": 5}])
+    await drain(in_memory_queue)
+    done = await get(client, run["id"])
+    assert done["status"] == "succeeded", done["error"]
+    async with session_scope() as s:
+        take = await s.get(Generation, uuid.UUID(done["steps"][0]["generation_id"]))
+    assert (take.model_id, take.request["params"]["resolution"]) == ("seedance-2.6", "720p")
+    assert take.request["params"]["aspect_ratio"] == "16:9"
+
+
 async def test_takes_need_an_owned_project(client, in_memory_queue):
     r = await client.post("/generations", json={"model_id": "kling-4.0", "mode": "t2v", "prompt": "x",
                                                 "project_id": str(uuid.uuid4()), "shot_key": "sabc"})

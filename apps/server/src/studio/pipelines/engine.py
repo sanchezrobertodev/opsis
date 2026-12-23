@@ -53,7 +53,7 @@ from studio.domain.generations import (
 from studio.llm.client import CURRENT_RUN
 from studio.pipelines.llm_ops import LLM_OPS, reword
 from studio.pipelines.ops import LOCAL_OPS, StepFailed
-from studio.pipelines.recipe import Settled, StepSpec
+from studio.pipelines.recipe import Settled, StepSpec, asked_model
 from studio.pipelines.recipes import get_recipe
 from studio.registry.loader import get_registry
 from studio.storage.local import get_storage
@@ -213,7 +213,8 @@ async def _start_generate(session: AsyncSession, run: PipelineRun, step: Pipelin
         room["left"] = max(Decimal("0"), room["cap"] - await run_spent(session, run))
     cap, remaining = room["cap"], room["left"]
     body = CreateRequest(
-        model_id=step.input["model_id"], mode=step.input["mode"], prompt=step.input.get("prompt", ""),
+        model_id=asked_model(get_registry(), json.dumps(run.input), step.input["model_id"]),
+        mode=step.input["mode"], prompt=step.input.get("prompt", ""),
         params=step.input.get("params") or {}, media=step.input.get("media") or [],
         direction=step.input.get("direction"), group_id=run.id, pipeline_step_id=step.id,
         project_id=uuid.UUID(step.input["project_id"]) if step.input.get("project_id") else None,
