@@ -28,7 +28,7 @@ Never do these yourself. Explain the step and let the person do it.
 | --- | --- | --- |
 | Docker | `docker info` succeeds | Running (on Windows and macOS, start Docker Desktop first) |
 | Node | `node --version` | 22 or newer |
-| pnpm | `pnpm --version` | 9 (`corepack enable` installs the pinned one) |
+| pnpm | `pnpm --version` | 10 (`corepack enable` installs the pinned one) |
 | uv | `uv --version` | Any recent; it installs Python 3.12 itself |
 | ffmpeg | `ffmpeg -version` | On the PATH |
 

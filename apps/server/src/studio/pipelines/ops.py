@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from studio.db.base import uuid7
 from studio.db.models import Asset, Element, ElementAsset, PipelineRun, PipelineStep
+from studio.director.elements import UNATTACHED_VIEWS, identities
 from studio.domain.derived import frame_of, save_derived
 from studio.domain.enums import AssetKind, AssetSource
 from studio.faceless.catalog import CaptionLook, get_catalog
@@ -276,9 +277,11 @@ async def replace_audio(session: AsyncSession, run: PipelineRun, step: PipelineS
     work.mkdir(parents=True)
     try:
         dest = work / "revoiced.mp4"
+        # -t, not -shortest: apad with -shortest can run forever on some ffmpeg builds, after the dub was paid for
+        length = ["-t", f"{clip.duration_ms / 1000:.3f}"] if clip.duration_ms else ["-shortest"]
         await ffmpeg("-i", str(storage.path_for(clip.storage_key)), "-i", str(storage.path_for(audio.storage_key)),
                      "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
-                     "-af", "apad", "-shortest", str(dest))
+                     "-af", "apad", *length, str(dest))
         out = await save_derived(session, run.user_id, dest, kind=AssetKind.video, source=AssetSource.pipeline,
                                  title=inp.get("title") or clip.title or run.title,
                                  parents=[(clip.id, "picture_from"), (audio.id, "sound_from")],
@@ -441,38 +444,61 @@ async def lora_dataset(session: AsyncSession, run: PipelineRun, step: PipelineSt
 
 
 async def attach_lora(session: AsyncSession, run: PipelineRun, step: PipelineStep) -> dict[str, Any]:
-    """Store a trained identity on the character: the LoRA files for each expert, the base and the trigger word."""
+    """Store a trained identity on the character, next to those it has for other bases (one for this base is
+    replaced): the LoRA files for each expert, the base and the trigger word."""
     inp = step.input
     files = await _assets(session, run, inp["assets"])
     by_expert = {str((a.metadata_ or {}).get("expert") or "low"): a for a in files if a.kind == AssetKind.lora}
     low = by_expert.get("low")
     if low is None:
         raise StepFailed("the trainer returned no LoRA file")
+    base = (low.metadata_ or {}).get("base")
+    if not base:
+        raise StepFailed("the trainer's LoRA doesn't say which model it's for")
     element = await _character(session, run, inp["element_id"])
+    await session.refresh(element, ["lora"], with_for_update=True)  # another base's training may be finishing too
     high = by_expert.get("high")
-    lora = {"base": (low.metadata_ or {}).get("base"), "trigger": inp["trigger"], "low": str(low.id),
-            "high": str(high.id) if high else None, "steps": inp.get("steps"), "run_id": str(run.id),
-            "trained_at": datetime.now(UTC).isoformat()}
-    element.lora = lora
+    lora = {"base": base, "trigger": inp["trigger"], "low": str(low.id), "high": str(high.id) if high else None,
+            "steps": inp.get("steps"), "run_id": str(run.id), "trained_at": datetime.now(UTC).isoformat()}
+    element.lora = {**identities(element.lora), base: lora}
     return lora
 
 
 async def add_element_image(session: AsyncSession, run: PipelineRun, step: PipelineStep) -> dict[str, Any]:
-    """Keep a picture as one of a character's references (its first one becomes the cover and primary picture)."""
+    """Keep a picture as one of a character's references (its first one becomes the cover and primary picture), or
+    as one of a look's (`look`; the look is made from `look_name` and `look_description` if it's new)."""
     inp = step.input
     element = await _character(session, run, inp["element_id"])
     (picture,) = await _assets(session, run, [inp["asset_id"]])
     if picture.kind != AssetKind.image:
         raise StepFailed("only a picture can be a character's reference")
+    if look := inp.get("look"):
+        # locked: the run's other keeps, or another run's look, may be writing the looks too
+        await session.refresh(element, ["looks"], with_for_update=True)
+        if look not in (element.looks or {}):
+            element.looks = {**(element.looks or {}), look: {
+                "name": str(inp.get("look_name") or look).strip()[:40],
+                "description": str(inp.get("look_description") or "").strip()[:160]}}
+    # a look's picture or a grid sheet, which a plain mention never attaches: never the primary picture or the cover
+    aside = bool(look) or inp.get("view") in UNATTACHED_VIEWS
     links = (await session.execute(select(ElementAsset).where(ElementAsset.element_id == element.id))).scalars().all()
     if not any(x.asset_id == picture.id for x in links):  # a rerun of the step keeps one link
         # `first`: right after the main picture (a reference sheet), so it's among the two a mention attaches
         sort = min((x.sort for x in links), default=0) - 1 if inp.get("first") else len(links)
         session.add(ElementAsset(element_id=element.id, asset_id=picture.id, view=inp.get("view") or "front",
-                                 is_primary=not links, sort=sort))
-    if element.cover_asset_id is None:
+                                 is_primary=not links and not aside, sort=sort, look=look or None))
+    if element.cover_asset_id is None and not aside:
         element.cover_asset_id = picture.id
     return {"element_id": str(element.id), "asset_id": str(picture.id)}
+
+
+async def tag_assets(session: AsyncSession, run: PipelineRun, step: PipelineStep) -> dict[str, Any]:
+    """Note on each of the run's assets what it was made for (`meta` merged into its metadata, e.g. a character's 3D
+    figure carries its `element_id`)."""
+    assets = await _assets(session, run, step.input["asset_ids"])
+    for a in assets:
+        a.metadata_ = {**(a.metadata_ or {}), **step.input["meta"]}
+    return {"asset_id": str(assets[0].id), "asset_ids": [str(a.id) for a in assets]}
 
 
 async def _character(session: AsyncSession, run: PipelineRun, element_id: str) -> Element:
@@ -506,4 +532,5 @@ LOCAL_OPS: dict[str, Callable[[AsyncSession, PipelineRun, PipelineStep], Awaitab
     "lora_dataset": lora_dataset,
     "attach_lora": attach_lora,
     "add_element_image": add_element_image,
+    "tag_assets": tag_assets,
 }

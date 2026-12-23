@@ -52,6 +52,8 @@ def test_document_rules():
 def test_join_graph_mixes_cuts_and_fades():
     graph, total = join_graph([4.0, 3.0, 2.0], ["cut", "fade", "cut"], 0.5)
     assert "xfade=transition=fade:duration=0.500:offset=3.500" in graph
+    # each part's sound is exactly its frames long (48 kHz, 2,000 samples a frame)
+    assert "[1:a]asetpts=PTS-STARTPTS,apad=whole_len=144000,atrim=end_sample=144000[p1a]" in graph
     assert "[v1][a1][p2v][p2a]concat=n=2:v=1:a=1" in graph
     assert total == pytest.approx(4.0 + 3.0 - 0.5 + 2.0)
     # a fade never takes more than half of either clip (0.6 s is 14 frames, so 7 at most)
@@ -79,3 +81,20 @@ def test_title_card_text_wraps_inside_the_card():
     assert wrap("Short\nTwo lines", font, width) == "Short\nTwo lines"  # typed line breaks stay
     split = wrap("A" * 80, font, 300).split("\n")  # one word wider than the card is split between letters
     assert len(split) > 1 and all(font.getlength(line) <= 300 for line in split)
+
+
+def test_a_chain_whose_first_shot_made_nothing_ends():
+    """Shot 1's takes were all refused: shot 2 can't continue from it, nor shot 3 from shot 2, so the run ends with
+    nothing to show rather than waiting forever for takes nobody will make."""
+    import uuid
+
+    from studio.pipelines.recipes.cinema import CinemaTakesInput, CinemaTakesRecipe, take_key
+
+    inp = CinemaTakesInput(project_id=uuid.uuid4(), model_id="kling-3.0", takes=2, shots=[
+        {"key": "sone", "prompt": "a lighthouse"}, {"key": "stwo", "prompt": "the lamp", "continue_from": "sone"},
+        {"key": "sthree", "prompt": "the sea", "continue_from": "stwo"}])
+    refused = {take_key("sone", n): {"failed": "moderation"} for n in (1, 2)}
+    recipe = CinemaTakesRecipe()
+    assert recipe.result(inp, refused) == {"takes": {"sone": [], "stwo": [], "sthree": []}}
+    assert recipe.failure(inp, refused) == "No take came out. Check each take's error and try again."
+    assert recipe.result(inp, {take_key("sone", 1): {"failed": "moderation"}}) is None  # take 2 still rendering

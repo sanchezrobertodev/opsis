@@ -23,6 +23,8 @@ REG = load_registry(get_settings().resolve_registry_dir())
     ("compare", None, "nano-banana-2", "t2i", "create_image"),   # a compare from Create image
     ("compare", None, "topaz-video", "upscale", "edit"),         # or from Edit video
     ("sequence", None, "kling-3.0", "i2v", "create_video"),
+    ("character_look", None, "nano-banana-2", "edit", "characters"),
+    ("character_figure", None, "tripo-h3.1", "image_to_3d", "characters"),  # a character's 3D figure, not 3D blocking
     (None, "cinema", "sync-lipsync-3", "lipsync", "cinema"),  # a take of a film shot is the film's
     (None, None, "sync-lipsync-3", "lipsync", "lipsync"),
     (None, None, "kling-3.0-motion-control", "transfer", "motion"),
@@ -63,7 +65,7 @@ def keys(monkeypatch):
     for attr, value in (("fal_key", "fal-secret"), ("runpod_api_key", "rp-secret"), ("runway_api_key", "rw-secret"),
                         ("elevenlabs_api_key", "el-secret"), ("anthropic_api_key", "sk-secret"),
                         ("gemini_api_key", ""), ("replicate_api_token", ""), ("worldlabs_api_key", ""),
-                        ("reactor_api_key", ""), ("pika_api_key", ""), ("codex_bin", "")):
+                        ("pika_api_key", ""), ("codex_bin", "")):
         monkeypatch.setattr(s, attr, value)
     b.clear_cache()
     yield
@@ -102,6 +104,7 @@ async def test_balances_from_the_providers_that_report_them(keys):
     ("Not logged in", "unavailable", "not signed in"),
     (None, "error", "check the path"),
 ])
+@respx.mock(assert_all_mocked=False)  # the other balances are read too: answered here, never by the real hosts
 async def test_codex_says_whether_it_runs_and_is_signed_in(keys, monkeypatch, said, status, detail):
     monkeypatch.setattr(get_settings(), "codex_bin", "codex")
 
@@ -117,6 +120,7 @@ async def test_codex_says_whether_it_runs_and_is_signed_in(keys, monkeypatch, sa
     assert "sk-" not in got.detail
 
 
+@respx.mock(assert_all_mocked=False)  # the other balances are read too: answered here, never by the real hosts
 async def test_codex_in_its_own_container_is_asked_through_the_runners_heartbeat(keys, monkeypatch, tmp_path):
     import os
     import time

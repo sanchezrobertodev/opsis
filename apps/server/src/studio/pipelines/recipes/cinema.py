@@ -25,7 +25,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from studio.db.models import StepKind
-from studio.director.compiler import DialogueLine, ShotDirection
+from studio.director.compiler import DialogueLine, ShotDirection, handle_of
 from studio.director.elements import mentions, seconds_cap, voice_samples
 from studio.media.speech import CHARS_PER_SECOND
 from studio.pipelines.recipe import PlannedJob, Recipe, Settled, StepSpec, ok
@@ -279,8 +279,7 @@ async def fill_voices(session: AsyncSession, user_id: uuid.UUID, shots: list[Any
     from studio.db.models import Element  # local import: models import nothing from recipes
 
     def slug(line: dict[str, Any]) -> str | None:
-        who = str(line.get("who") or "")
-        return who[1:].lower() if who.startswith("@") else None
+        return handle_of(str(line.get("who") or ""))
 
     wanted = {x for s in shots for line in (s.direction or {}).get("dialogue") or [] if (x := slug(line))}
     rows = (await session.execute(select(Element).where(
@@ -555,10 +554,8 @@ class CinemaTakesRecipe(Recipe):
         for shot in inp.shots:
             keys = [take_key(shot.key, n) for n in range(1, inp.takes + 1)]
             if not all(k in settled for k in keys):
-                # a chained shot whose source never produced a take can't be filmed; report it as missing
-                if shot.continue_from and all(take_key(shot.continue_from, n) in settled and
-                                              not ok(settled, take_key(shot.continue_from, n))
-                                              for n in range(1, inp.takes + 1)):
+                # a chained shot whose source made no take can't be filmed, nor anything chained from it: missing
+                if shot.continue_from in out and not out[shot.continue_from]:
                     out[shot.key] = []
                     continue
                 return None

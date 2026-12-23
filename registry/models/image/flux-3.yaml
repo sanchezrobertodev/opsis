@@ -43,13 +43,13 @@ routes:
       media: {image_references: image_urls}
     pricing:
       basis: per_image
-      # $0.048 a megapixel: 1K is 1 MP, 4K 16 MP (fal's page); 2K taken as 4 MP
+      # a price per resolution, whatever the aspect or the number of references (fal's page)
       rates:
         - {when: {resolution: "1k"}, usd: 0.048}
-        - {when: {resolution: "2k"}, usd: 0.192}
-        - {when: {resolution: "4k"}, usd: 0.768}
-      verified: 2026-10-19
-      source: "https://fal.ai/models/blackforestlabs/flux-3/text-to-image (1K, 1 MP, $0.048; up to 4K, 16 MP; $0.048/megapixel)"
+        - {when: {resolution: "2k"}, usd: 0.10}
+        - {when: {resolution: "4k"}, usd: 0.607}
+      verified: 2026-12-07
+      source: "https://fal.ai/models/blackforestlabs/flux-3/text-to-image ($0.048 at 1K, $0.10 at 2K, $0.607 at 4K)"
     output: {path: images, kind: image, multiple: true}
 
 examples:

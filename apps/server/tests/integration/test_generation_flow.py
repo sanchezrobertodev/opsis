@@ -230,6 +230,31 @@ async def test_reaper_marks_stuck_submit_unknown(db, in_memory_queue):
     assert (await status_of(crashed)).status == GenStatus.unknown
 
 
+async def test_a_take_a_cap_stops_at_submit_ends_with_the_reason(client, monkeypatch):
+    """Over a cap by the time it's sent: it ends saying why, instead of waiting "paused" for nothing to resume it."""
+    async def over(*args, **kwargs):
+        raise guard.BudgetBlocked("daily cap $5.00 would be exceeded")
+
+    out = await create(client, model_id="veo-3.1", mode="t2v", prompt="capped")
+    monkeypatch.setattr(guard, "reserve", over)
+    await run_submit(uuid.UUID(out["id"]))
+    gen = await status_of(uuid.UUID(out["id"]))
+    assert gen.status == GenStatus.failed and gen.error_message == "stopped by your spending limit: daily cap $5.00 would be exceeded"
+    assert await latest_attempt(gen.id) is None  # nothing was sent or held
+
+
+async def test_the_reaper_ends_takes_a_cap_left_paused(db, in_memory_queue):
+    """Takes stopped before 0.5 sat in blocked_budget, which nothing leaves: the reaper ends them with the reason."""
+    async with session_scope() as s:
+        gen = Generation(id=uuid7(), user_id=OWNER, model_id="veo-3.1", mode="t2v", output_type="video",
+                         status=GenStatus.blocked_budget, status_reason="daily cap $5.00 would be exceeded",
+                         request={}, routing={})
+        s.add(gen)
+    assert (await reap(datetime.now(UTC)))["capped"] >= 1
+    gen = await status_of(gen.id)
+    assert gen.status == GenStatus.canceled and gen.error_message.endswith("daily cap $5.00 would be exceeded")
+
+
 async def test_files_land_under_media_root(client):
     out = await create(client, model_id="nano-banana-2", mode="t2i", prompt="disk")
     await drive(uuid.UUID(out["id"]))

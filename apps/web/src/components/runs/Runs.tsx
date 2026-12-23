@@ -4,6 +4,7 @@ import Link from "next/link";
 import { mediaUrl } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { RUN_STATUS_TEXT, type RunSummary, useRuns } from "@/lib/runs";
+import { LoadFailed, LoadMore } from "@/components/ui/controls";
 
 export const WHEN = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
@@ -19,11 +20,12 @@ export function statusTone(status: string) {
 
 /** Every recipe run, newest first. */
 export function Runs() {
-  const { data, isLoading } = useRuns();
+  const query = useRuns();
+  const { data, isLoading, error, refetch } = query;
   const runs = data ?? [];
   return (
     <div className="h-full overflow-y-auto p-6 scrollbar-quiet">
-      {isLoading ? null : runs.length === 0 ? (
+      {isLoading ? null : error && !data ? <LoadFailed what="your runs" error={error} retry={refetch} /> : runs.length === 0 ? (
         <div className="mt-20 max-w-md">
           <p className="type-title text-xl">No runs yet</p>
           <p className="mt-2 text-sm leading-relaxed text-muted">
@@ -33,13 +35,16 @@ export function Runs() {
           </p>
         </div>
       ) : (
-        <ul className="grid max-w-5xl gap-2">
-          {runs.map((r) => (
-            <li key={r.id}>
-              <RunRow run={r} />
-            </li>
-          ))}
-        </ul>
+        <div className="max-w-5xl">
+          <ul className="grid gap-2">
+            {runs.map((r) => (
+              <li key={r.id}>
+                <RunRow run={r} />
+              </li>
+            ))}
+          </ul>
+          <LoadMore query={query} />
+        </div>
       )}
     </div>
   );

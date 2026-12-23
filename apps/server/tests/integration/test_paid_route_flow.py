@@ -189,6 +189,26 @@ async def test_a_pinned_provider_runs_there_and_never_falls_back(client, http, m
     assert fal.call_count == 1 and not replicate.called
 
 
+async def test_a_prompt_limit_counts_what_the_director_adds(client, monkeypatch):
+    """Veo on Runway takes 1,000 characters: a prompt under it that the director's look pushes over is refused at
+    the estimate, not accepted and then failed by the worker (which routes on the compiled prompt)."""
+    monkeypatch.setattr(get_settings(), "runway_api_key", "rw-key")
+    body = {"model_id": "veo-3.1", "mode": "t2v", "prompt": "a lighthouse keeper climbs the stairs " * 26,
+            "params": {"duration": 8}, "route_policy": "pinned:veo-3.1@runway"}
+    assert len(body["prompt"]) < 1000
+    plain = (await client.post("/registry/estimate", json=body)).json()
+    assert plain["chosen_route_id"] == "veo-3.1@runway"
+
+    body["direction"] = {"subject": "the keeper", "camera_moves": [{"id": "dolly_in"}], "shot_size": "wide",
+                         "lighting": "golden_hour"}
+    directed = (await client.post("/registry/estimate", json=body)).json()
+    assert len(directed["compiled_prompt"]) > 1000
+    assert directed["chosen_route_id"] is None
+    runway = next(c for c in directed["candidates"] if c["route_id"] == "veo-3.1@runway")
+    assert "at most 1000 characters" in runway["reason"]
+    refused = await client.post("/generations", json=body)
+    assert refused.status_code == 422 and "at most 1000 characters" in refused.text
+
 async def test_runpod_public_endpoint_charges_what_runpod_reports(client, http, mp4_bytes, monkeypatch):
     """Wan 2.2 14B on a RunPod public endpoint: the input image goes inline (no FAL_KEY), and the take is
     charged RunPod's reported `cost` rather than the price-list estimate."""
@@ -494,3 +514,121 @@ async def test_a_fal_take_still_running_past_its_limit_never_goes_elsewhere(clie
     assert submit.call_count == 3
     async with session_scope() as s:
         assert (await s.get(ProviderRouteHealth, "seedance-2.5@fal")).breaker_state == BreakerState.open
+
+
+SEEDANCE = {"model_id": "seedance-2.5", "mode": "t2v", "prompt": "a lantern drifts over the bay",
+            "params": {"duration": 4, "resolution": "480p"}, "route_policy": "cheapest_healthy"}
+
+
+async def _ledger(attempt_id: uuid.UUID) -> dict[str, Decimal]:
+    async with session_scope() as s:
+        return {e.entry_type.value: e.amount_usd for e in (await s.execute(
+            select(SpendLedger).where(SpendLedger.generation_attempt_id == attempt_id))).scalars()}
+
+
+@pytest.mark.parametrize(("status", "charged"), [(200, False), (422, True)])
+async def test_a_cancel_the_provider_wont_stop_is_charged(client, http, mp4_bytes, status, charged):
+    """Cancel books $0 at once; a provider that then says it couldn't stop the job bills it, so its estimate is charged."""
+    from studio.worker.tasks.generation import gen_cancel_remote
+
+    mock_replicate(http, mp4_bytes)
+    http.post(url__regex=rf"{R}/predictions/p-\w+/cancel").respond(status)
+    gen = (await client.post("/generations", json=SEEDANCE)).json()
+    await run_submit(uuid.UUID(gen["id"]))
+    assert (await client.post(f"/generations/{gen['id']}/cancel")).status_code == 200
+    async with session_scope() as s:
+        attempt = (await s.execute(select(GenerationAttempt).where(
+            GenerationAttempt.generation_id == uuid.UUID(gen["id"])))).scalar_one()
+    assert "charge" not in await _ledger(attempt.id)
+    assert attempt.finished_at is not None  # RunPod's bill check shares an hour by who ran when
+
+    await gen_cancel_remote(str(attempt.id))
+    ledger = await _ledger(attempt.id)
+    assert ("charge" in ledger) is charged
+    if charged:
+        assert ledger["charge"] == attempt.estimated_cost_usd
+
+
+async def test_a_take_waits_for_its_only_route_to_recover(client, http, mp4_bytes, in_memory_queue):
+    """A burst of errors opened the only route's breaker: queued takes wait for it to close, not fail (and their run)."""
+    from datetime import UTC, datetime, timedelta
+
+    from studio.domain.enums import BreakerState
+
+    mock_replicate(http, mp4_bytes)
+    gen = (await client.post("/generations", json=SEEDANCE)).json()  # queued, then the route starts failing
+    async with session_scope() as s:
+        s.add(ProviderRouteHealth(route_id="seedance-2.5@replicate", provider="replicate", consecutive_failures=3,
+                                  success_24h=0, failure_24h=3, breaker_state=BreakerState.open,
+                                  open_until=datetime.now(UTC) + timedelta(minutes=4)))
+    for job in in_memory_queue.jobs.values():  # the worker is running the submit job it queued
+        job["status"] = "doing"
+    await run_submit(uuid.UUID(gen["id"]))
+    waiting = (await client.get(f"/generations/{gen['id']}")).json()
+    assert waiting["status"] == "queued" and waiting["status_reason"] == "route_resting"
+    async with session_scope() as s:
+        assert not (await s.execute(select(GenerationAttempt).where(
+            GenerationAttempt.generation_id == uuid.UUID(gen["id"])))).scalars().all()
+    again = [j for j in in_memory_queue.jobs.values()
+             if j["task_name"] == "gen.submit" and j["args"]["generation_id"] == gen["id"]]
+    assert again and again[-1]["scheduled_at"] > datetime.now(UTC) + timedelta(minutes=3)
+
+    async with session_scope() as s:  # the breaker closes: the take goes
+        (await s.get(ProviderRouteHealth, "seedance-2.5@replicate")).open_until = datetime.now(UTC)
+    await run(uuid.UUID(gen["id"]))
+    assert (await client.get(f"/generations/{gen['id']}")).json()["status"] == "succeeded"
+
+
+async def test_an_unknown_take_can_be_checked_again(client, http, mp4_bytes):
+    """Its status couldn't be read (a 404), so it went to unknown with its money held. Checked again once the
+    provider answers, its result is saved and charged like any other."""
+    routes = mock_replicate(http, mp4_bytes)
+    finished = routes["status"].return_value
+    routes["status"].return_value = httpx.Response(404, json={"detail": "not found"})
+    gen = (await client.post("/generations", json=SEEDANCE)).json()
+    gid = uuid.UUID(gen["id"])
+    await run_submit(gid)
+    async with session_scope() as s:
+        attempt = (await s.execute(select(GenerationAttempt).where(GenerationAttempt.generation_id == gid))).scalar_one()
+    await run_poll(attempt.id)
+    assert (await client.get(f"/generations/{gid}")).json()["status"] == "unknown"
+
+    routes["status"].return_value = finished
+    r = await client.post(f"/generations/{gid}/check-again")
+    assert r.status_code == 200 and r.json()["status"] == "in_progress", r.text
+    await run_poll(attempt.id)
+    await run_ingest(attempt.id)
+    done = (await client.get(f"/generations/{gid}")).json()
+    assert done["status"] == "succeeded" and done["assets"]
+    assert (await _ledger(attempt.id))["charge"] == attempt.estimated_cost_usd
+    assert (await client.post(f"/generations/{gid}/check-again")).status_code == 409
+
+
+async def test_a_take_whose_route_left_the_registry_keeps_its_money_held(client, http, mp4_bytes):
+    """The provider took the job and may still bill it: with its route gone nobody can follow it, so it waits for a
+    person with its money held instead of being written off as free."""
+    mock_replicate(http, mp4_bytes)
+    held_before = (await client.get("/budget")).json()["reserved_usd"]
+    gen = (await client.post("/generations", json=SEEDANCE)).json()
+    await run_submit(uuid.UUID(gen["id"]))
+    async with session_scope() as s:
+        attempt = (await s.execute(select(GenerationAttempt).where(
+            GenerationAttempt.generation_id == uuid.UUID(gen["id"])))).scalar_one()
+        attempt.route_id = "seedance-2.5@gone"
+    await run_poll(attempt.id)
+    done = (await client.get(f"/generations/{gen['id']}")).json()
+    assert done["status"] == "unknown" and "no longer in the registry" in done["error_message"]
+    held = (await client.get("/budget")).json()["reserved_usd"] - held_before
+    assert held == pytest.approx(float(attempt.estimated_cost_usd)) and held > 0
+    assert (await client.post(f"/generations/{gen['id']}/resolve-unknown")).status_code == 200  # checked: released
+
+
+async def test_a_take_can_be_held_to_the_price_it_was_planned_at(client, http, mp4_bytes):
+    """The live smoke script holds each take to its planned price, on whatever route it ends up on."""
+    mock_replicate(http, mp4_bytes)
+    planned = (await client.post("/registry/estimate", json=SEEDANCE)).json()["estimate_usd"]
+    gen = (await client.post("/generations", json={**SEEDANCE, "max_cost_usd": planned})).json()
+    assert gen["routing"]["max_cost_usd"] == pytest.approx(planned)
+    assert (await client.post(f"/generations/{gen['id']}/cancel")).status_code == 200
+    r = await client.post("/generations", json={**SEEDANCE, "max_cost_usd": planned / 2})
+    assert r.status_code == 409

@@ -40,8 +40,8 @@ routes:
     transform: studio.providers.transforms.topview:text_content
     pricing:
       basis: per_output_second
-      rates: [{usd: 0.1649}]
-      verified: 2026-11-01
+      rates: [{usd: 0.1733}]
+      verified: 2026-12-07
       source: https://platform.topview.ai/models/topview/topview-t1/text-to-video
     output: {path: outputs, kind: video}
     # Keep the reservation on timeout/uncertain failure; a confirmed RELEASED result reports $0.
@@ -55,4 +55,4 @@ examples:
     prompt: A blue paper boat floats across a quiet pond in morning light.
     params: {duration: 4, resolution: "720p", generate_audio: true}
     smoke: true
-    expect: {cost_usd_range: [0.6595, 0.6597]}
+    expect: {cost_usd_range: [0.6931, 0.6933]}

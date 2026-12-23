@@ -1,7 +1,8 @@
 "use client";
 
 import type { Schemas } from "@opsis/api-client";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { api, unwrap } from "./api";
 
 export type Run = Schemas["RunOut"];
@@ -17,8 +18,20 @@ export const RUN_STATUS_TEXT: Record<string, string> = {
   canceled: "Canceled",
 };
 
+const RUNS_PAGE = 30;
+
+/** Every recipe run, newest first, a page at a time (`fetchNextPage` for older ones). */
 export function useRuns() {
-  return useQuery({ queryKey: ["runs"], queryFn: () => unwrap(api.GET("/pipelines")) });
+  return useInfiniteQuery({
+    queryKey: ["runs"],
+    queryFn: ({ pageParam }) => unwrap(api.GET("/pipelines", { params: { query: { limit: RUNS_PAGE, ...pageParam } } })),
+    initialPageParam: null as { before: string; before_id: string } | null,
+    getNextPageParam: (last) => {
+      const end = last.at(-1);
+      return end && last.length === RUNS_PAGE ? { before: end.created_at, before_id: end.id } : null;
+    },
+    select: (d) => d.pages.flat(),
+  });
 }
 
 /** Runs made for one project (a film or a 3D scene), newest first; polls while any is still going. */
@@ -47,7 +60,9 @@ export function useEstimateRun(body: RunCreate | null) {
   });
 }
 
-function useRunMutation<V>(fn: (v: V) => Promise<Run>) {
+/** `failed`: what to say when it fails, for actions whose callers don't handle errors themselves; a cancel that
+ * fails silently reads as a run that stopped spending. */
+function useRunMutation<V>(fn: (v: V) => Promise<Run>, failed?: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: fn,
@@ -55,6 +70,7 @@ function useRunMutation<V>(fn: (v: V) => Promise<Run>) {
       qc.setQueryData(["run", run.id], run);
       qc.invalidateQueries({ queryKey: ["runs"] });
     },
+    onError: failed ? (e) => toast.error(e instanceof Error ? `${failed}: ${e.message}` : failed) : undefined,
   });
 }
 
@@ -64,12 +80,12 @@ export function useStartRun() {
 
 export function useCancelRun() {
   return useRunMutation((id: string) =>
-    unwrap(api.POST("/pipelines/{run_id}/cancel", { params: { path: { run_id: id } } })));
+    unwrap(api.POST("/pipelines/{run_id}/cancel", { params: { path: { run_id: id } } })), "Couldn't cancel the run");
 }
 
 export function useRetryRun() {
   return useRunMutation((id: string) =>
-    unwrap(api.POST("/pipelines/{run_id}/retry", { params: { path: { run_id: id } } })));
+    unwrap(api.POST("/pipelines/{run_id}/retry", { params: { path: { run_id: id } } })), "Couldn't retry the run");
 }
 
 export function useReviseRun() {
@@ -80,5 +96,5 @@ export function useReviseRun() {
 export function useAnswerCheckpoint() {
   return useRunMutation(({ id, key, choice }: { id: string; key: string; choice: string }) =>
     unwrap(api.POST("/pipelines/{run_id}/checkpoints/{key}", {
-      params: { path: { run_id: id, key } }, body: { choice } })));
+      params: { path: { run_id: id, key } }, body: { choice } })), "Couldn't send your answer");
 }

@@ -49,7 +49,6 @@ class Settings(BaseSettings):
     anthropic_api_key: str = Field(default="", repr=False)
     runpod_api_key: str = Field(default="", repr=False)
     elevenlabs_api_key: str = Field(default="", repr=False)
-    reactor_api_key: str = Field(default="", repr=False)
     pika_api_key: str = Field(default="", repr=False)
     topview_api_key: str = Field(default="", repr=False)
     worldlabs_api_key: str = Field(default="", repr=False)

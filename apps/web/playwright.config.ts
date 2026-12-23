@@ -1,7 +1,8 @@
 import { defineConfig, devices } from "@playwright/test";
 
 /**
- * End-to-end tests run against the mock provider only (PROVIDER_MODE=mock), so they cost nothing.
+ * End-to-end tests run against the mock provider and mock Claude only (e2e/global-setup.ts checks), so they cost
+ * nothing.
  * `pnpm e2e` reuses a running `pnpm dev`, or starts API + worker + web itself. To check another studio in mock mode
  * (a server deployment before it gets its keys), set E2E_BASE_URL to its web app and NEXT_PUBLIC_API_URL to its API.
  */
@@ -9,6 +10,7 @@ const remote = process.env.E2E_BASE_URL;
 
 export default defineConfig({
   testDir: "./e2e",
+  globalSetup: "./e2e/global-setup.ts",
   timeout: 60_000,
   expect: { timeout: 30_000 },
   fullyParallel: false,

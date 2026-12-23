@@ -1,6 +1,6 @@
 [project]
 name = "studio"
-version = "0.4.0"
+version = "0.5.0"
 description = "Opsis API and worker"
 license = "Apache-2.0"
 requires-python = ">=3.12,<3.13"
@@ -12,7 +12,7 @@ dependencies = [
     "sqlalchemy[asyncio]>=2.0.36",
     "asyncpg>=0.30",
     "alembic>=1.14",
-    "procrastinate>=3.0",
+    "procrastinate>=3.0,<3.11",  # its schema is applied by our migrations; 3.11 changes it
     "psycopg[binary,pool]>=3.2",
     "sse-starlette>=2.1",
     "httpx>=0.27",
@@ -24,17 +24,12 @@ dependencies = [
     "pillow>=13.0",
     "python-multipart>=0.0.12",
     "fal-client>=1.0.3",
-    "google-genai>=2.28.0",
-    "anthropic>=1.11.0",
+    "google-genai>=2.28.0,<3",  # 3.x changes the SDK: upgrade on purpose
+    "anthropic>=1.11.0,<2",  # 2.x changes the SDK: upgrade on purpose
     "websockets>=13.0",
     "mcp>=1.20",
-    "cryptography>=44",
+    "cryptography>=44,!=51.0.0",  # 51.0.0 broke Fernet (stored keys)
     "tzdata>=2025.1",  # TIMEZONE where the OS has no zone database (Windows, slim images)
-]
-
-[project.optional-dependencies]
-reactor = [
-    "reactor-sdk==1.13.0",
 ]
 
 [dependency-groups]

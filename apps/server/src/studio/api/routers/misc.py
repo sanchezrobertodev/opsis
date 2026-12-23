@@ -63,8 +63,10 @@ REPLAY_LIMIT = 500
 
 
 @router.get("/media/{key:path}", tags=["media"], include_in_schema=False)
-async def media(key: str, user: User = Depends(current_user)) -> FileResponse:
+async def media(key: str, user: User = Depends(current_user),
+                session: AsyncSession = Depends(get_session)) -> FileResponse:
     """Serve stored media with HTTP Range support (video seeking). Keys are scoped to the owner."""
+    await session.close()  # the user is known: don't hold a DB connection while a long clip streams
     storage = get_storage()
     try:
         path = storage.path_for(key)

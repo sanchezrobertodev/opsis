@@ -47,6 +47,9 @@ STALE_INGEST = timedelta(minutes=5)
 STALE_RUN = timedelta(minutes=2)
 EVENT_RETENTION = timedelta(days=7)
 ABANDONED_RENDER = timedelta(days=1)
+# work files of an upload or a local op whose process was killed mid-way (a deploy, a crash): each removes its own
+# when it ends, and none runs anywhere near this long
+TEMP_LEFTOVER = timedelta(days=1)
 # a synchronous provider's parked result (ResultStore): ingest copied it into the library long ago, and no job runs
 # anywhere near this long (the longest route timeout is 2 h)
 PARKED_RESULT = timedelta(days=2)
@@ -59,7 +62,7 @@ async def maint_reap(timestamp: int) -> None:
 
 
 async def reap(now: datetime) -> dict[str, int]:
-    counts = {"resubmitted": 0, "repolled": 0, "unknown": 0, "reingested": 0, "runs": 0}
+    counts = {"resubmitted": 0, "repolled": 0, "unknown": 0, "reingested": 0, "runs": 0, "capped": 0}
     async with session_scope() as s:
         # API committed `queued` but died before deferring, or a deferred job was lost
         queued = (await s.execute(select(Generation.id).where(
@@ -88,9 +91,24 @@ async def reap(now: datetime) -> dict[str, int]:
                                      error=(ErrorClass.transient, "submit outcome unknown after a worker restart"))
                 counts["unknown"] += 1
 
+        # takes a cap stopped before 0.5 waited in blocked_budget, which nothing resumes: end them like the worker now
+        # does at once (a run's step then fails with the reason)
+        # shortcut: drop this once no take is left in blocked_budget (a release after the one that ships it)
+        for gen in (await s.execute(select(Generation).where(
+                Generation.status == GenStatus.blocked_budget).with_for_update())).scalars().all():
+            await fsm.transition(s, gen, GenStatus.canceled, error=(
+                ErrorClass.invalid_request, f"stopped by your spending limit: {gen.status_reason or 'over a cap'}"))
+            counts["capped"] += 1
+
         # a run whose wake-up was lost (process died between commit and defer)
         runs = (await s.execute(select(PipelineRun.id).where(
             PipelineRun.status == RunStatus.running, PipelineRun.updated_at < now - STALE_RUN))).scalars().all()
+        # a waiting run whose checkpoint was answered but whose wake-up was lost
+        waiting = select(PipelineStep.id).where(PipelineStep.run_id == PipelineRun.id,
+                                                PipelineStep.status == StepStatus.waiting)
+        runs += (await s.execute(select(PipelineRun.id).where(
+            PipelineRun.status == RunStatus.waiting, PipelineRun.updated_at < now - STALE_RUN,
+            ~waiting.exists()))).scalars().all()
         # a run that ended (a step failed) while other takes rendered: settle the steps whose take has finished
         runs += (await s.execute(select(PipelineStep.run_id).distinct()
                                  .join(PipelineRun, PipelineRun.id == PipelineStep.run_id)
@@ -125,7 +143,9 @@ async def reap(now: datetime) -> dict[str, int]:
         await defer_advance(rid)
         counts["runs"] += 1
     # frames of a 3D render that was never finished (the tab closed): `/finish` removes the rest
-    counts["renders"] = _sweep((get_storage().temp_dir() / "renders").glob("*"), now - ABANDONED_RENDER)
+    tmp = get_storage().temp_dir()
+    counts["renders"] = _sweep((tmp / "renders").glob("*"), now - ABANDONED_RENDER)
+    counts["temp"] = _sweep((p for p in tmp.glob("*") if p.name != "renders"), now - TEMP_LEFTOVER, files=True)
     counts["parked_results"] = _sweep(results_root().glob("*/*"), now - PARKED_RESULT)
     counts["files_left"] = await retry_purges()
     if any(counts.values()):
@@ -133,15 +153,20 @@ async def reap(now: datetime) -> dict[str, int]:
     return counts
 
 
-def _sweep(folders: Iterable[Path], before: datetime) -> int:
+def _sweep(folders: Iterable[Path], before: datetime, *, files: bool = False) -> int:
     old = 0
     for d in folders:
         try:  # a fresh one may be discarded (a failed submit, a cancel) between listing and this
             st = d.stat()
         except FileNotFoundError:
             continue
-        if stat.S_ISDIR(st.st_mode) and st.st_mtime < before.timestamp():
+        if st.st_mtime >= before.timestamp():
+            continue
+        if stat.S_ISDIR(st.st_mode):
             shutil.rmtree(d, ignore_errors=True)
+            old += 1
+        elif files and stat.S_ISREG(st.st_mode):
+            d.unlink(missing_ok=True)
             old += 1
     return old
 

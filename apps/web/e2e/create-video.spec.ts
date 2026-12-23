@@ -1,13 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
 
-const API = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8400";
-
-test.beforeAll(async ({ request }) => {
-  const health = await request.get(`${API}/health`);
-  expect(health.ok(), "API must be running").toBeTruthy();
-  expect((await health.json()).provider_mode, "e2e only runs against the mock provider").toBe("mock");
-});
-
 async function generate(page: Page, prompt: string, options: { duration?: string } = {}) {
   await page.goto("/create/video");
   await page.getByRole("button", { name: /Choose a model|Veo|Kling|Seedance/ }).first().waitFor();

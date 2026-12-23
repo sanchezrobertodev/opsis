@@ -7,7 +7,7 @@ import { useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import { api, unwrap } from "@/lib/api";
 import { usd } from "@/lib/cn";
-import { useBudget, useHealth, useRegistry, useUpdateBudget } from "@/lib/queries";
+import { useBudget, useHealth, useRegistry, useResolveUnknown, useUpdateBudget } from "@/lib/queries";
 import { Button, Field, Segmented, Select, Switch } from "@/components/ui/controls";
 
 const MODE_TEXT: Record<string, string> = {
@@ -199,9 +199,55 @@ export function SpendingSettings() {
           </>
         )}
       </section>
+      <ToCheck />
       <WhereItWent />
       <SpendHistory />
     </>
+  );
+}
+
+// which provider's dashboard to look on
+const route = (g: { routing: unknown }) => (g.routing as { chosen_route_id?: string } | null)?.chosen_route_id;
+const WHEN = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+
+/** Takes whose send may have reached the provider (outcome unknown, or stopped mid-send): their money stays held until
+ * someone checks the provider's dashboard and says so here. Listed however old, so none is lost below a list's page. */
+function ToCheck() {
+  const { data } = useQuery({
+    queryKey: ["to-check"], // not under "generations": those caches hold paged lists, which patchGeneration edits
+    queryFn: () => unwrap(api.GET("/generations", { params: { query: { status: "to_check", limit: 100 } } })),
+  });
+  const resolve = useResolveUnknown();
+  const takes = data?.items ?? [];
+  if (!takes.length) return null;
+  return (
+    <section className="space-y-3" aria-labelledby="to-check-title">
+      <h2 id="to-check-title" className="type-title text-xl">To check</h2>
+      <p className="text-sm text-muted">
+        These may have reached the provider, so their money is held. Check each on the provider&rsquo;s dashboard, then
+        mark it checked to release the hold (any charge the provider booked still counts).
+      </p>
+      <ul className="divide-y divide-line-soft rounded-[var(--radius-panel)] bg-panel">
+        {takes.map((g) => (
+          <li key={g.id} className="flex flex-wrap items-center justify-between gap-3 p-3 text-sm">
+            <div className="min-w-0">
+              <p className="truncate">{g.model_id} <span className="text-muted">({g.status})</span></p>
+              <p className="tabular text-xs text-muted">
+                {WHEN.format(new Date(g.created_at))}
+                {g.estimated_cost_usd != null && ` · about ${usd(g.estimated_cost_usd)}`}
+                {route(g) && ` · ${route(g)}`}
+              </p>
+            </div>
+            <Button size="sm" tone="ghost" disabled={resolve.isPending}
+                    onClick={() => resolve.mutate(g.id, {
+                      onError: (e) => toast.error(e instanceof Error ? e.message : "Couldn't mark it checked"),
+                    })}>
+              Mark checked
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -425,10 +471,7 @@ function BudgetForm({ initial }: { initial: { daily: string; monthly: string; co
             monthly_cap_usd: Number(form.monthly),
             confirm_over_usd: Number(form.confirm),
           },
-          {
-            onSuccess: () => toast("Spending limits saved"),
-            onError: (err) => toast.error(err instanceof Error ? err.message : "Could not save"),
-          },
+          { onSuccess: () => toast("Spending limits saved") }, // a failure is said by the hook
         );
       }}
     >

@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { useStore } from "zustand";
 import { ApiError } from "@/lib/api";
 import { cn } from "@/lib/cn";
+import { useAutosave } from "@/lib/hooks";
 import {
   addObject, duplicateObject, evaluate, KIND_LABEL, keyObject, loadScene, newObject, type ObjectKind, patchObject, redo,
   removeObject, type SceneDoc, type SceneObject, trackOf, type Transform, undo, useSaveScene, useScene, useSceneProject,
@@ -56,25 +57,23 @@ export function SceneEditor({ id }: { id: string }) {
   const wantedTitle = title?.trim() || null;
   const dirty = Boolean(doc && saved.current && doc !== saved.current)
     || (wantedTitle !== null && wantedTitle !== project?.title);
-  useEffect(() => {
-    if (!dirty || !project || !doc || save.isPending) return;
-    const timer = setTimeout(() => {
-      const sent = doc;
-      save.mutate({ version: project.version, document: sent, title: wantedTitle ?? project.title }, {
-        onSuccess: () => { saved.current = sent; },
-        onError: (err) => {
-          if (err instanceof ApiError && err.status === 409) {
-            toast.error("This scene was saved somewhere else. Reloaded the latest version.");
-            loadedFor.current = null;
-            void refetch();
-          } else {
-            toast.error(err instanceof Error ? err.message : "Couldn't save the scene");
-          }
-        },
-      });
-    }, SAVE_AFTER_MS);
-    return () => clearTimeout(timer);
-  }, [dirty, doc, wantedTitle, project, save, refetch]);
+  // the timer follows the scene, not every render: playback draws a frame at a time
+  useAutosave(Boolean(dirty && project && doc), save.isPending, doc, () => {
+    if (!project || !doc) return;
+    const sent = doc;
+    save.mutate({ version: project.version, document: sent, title: wantedTitle ?? project.title }, {
+      onSuccess: () => { saved.current = sent; },
+      onError: (err) => {
+        if (err instanceof ApiError && err.status === 409) {
+          toast.error("This scene was saved somewhere else. Reloaded the latest version.");
+          loadedFor.current = null;
+          void refetch();
+        } else {
+          toast.error(err instanceof Error ? err.message : "Couldn't save the scene");
+        }
+      },
+    });
+  }, SAVE_AFTER_MS);
 
   // playback
   useEffect(() => {

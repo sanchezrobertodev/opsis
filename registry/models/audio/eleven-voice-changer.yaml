@@ -16,23 +16,36 @@ parameters:
     label: Voice
     type: enum
     open: true  # your cloned voices' ids work too
-    default: JBFqnCBsd6RMkjVDRZzb
-    options: [JBFqnCBsd6RMkjVDRZzb, nPczCjzI2devNBz1zQrb, onwK4e9ZLuTAKqWW03F9, pqHfZKP75CvOlQylNhV4,
-              TX3LPaxmHKxFdv7VOQHJ, IKne3meq5aSn9XLyUdCD, 21m00Tcm4TlvDq8ikWAM, pFZP5JQG7iQjIQuC4Bku,
-              XrExE9yKIg1WjnnlVkGX, Xb7hH8MSUJpSbSDYk0k2, EXAVITQu4vr4xnSDxMaL, cgSgspJ2msm6clMCkdW9]
+    default: 6WwXjDDEMyNmFG95zycZ
+    replaced:  # ElevenLabs' Default voices, gone after 2026-12-31, and the ones it suggests
+      JBFqnCBsd6RMkjVDRZzb: 6WwXjDDEMyNmFG95zycZ
+      nPczCjzI2devNBz1zQrb: 8dEUmyPMdDdK91vboYih
+      onwK4e9ZLuTAKqWW03F9: fnYMz3F5gMEDGMWcH1ex
+      pqHfZKP75CvOlQylNhV4: FrS6cKLB1wg4WYgPa9GW
+      TX3LPaxmHKxFdv7VOQHJ: ktkP7Nsj67dw2zcplQYt
+      IKne3meq5aSn9XLyUdCD: jSuBIjxMKhqIfb0wCK1F
+      21m00Tcm4TlvDq8ikWAM: eLDc7xhWxG2FElT3kUTj
+      pFZP5JQG7iQjIQuC4Bku: 22N9cF8z0o7y23njdyaY
+      XrExE9yKIg1WjnnlVkGX: QtY3JBOUKEB5xzrRfOKc
+      Xb7hH8MSUJpSbSDYk0k2: BFd5oBc2DDna33pSi4Gf
+      EXAVITQu4vr4xnSDxMaL: OZ0L6eISlOejga3XjDFt
+      cgSgspJ2msm6clMCkdW9: g7LVvkPWALzPxOQbF6OE
+    options: [6WwXjDDEMyNmFG95zycZ, 8dEUmyPMdDdK91vboYih, fnYMz3F5gMEDGMWcH1ex, FrS6cKLB1wg4WYgPa9GW,
+              ktkP7Nsj67dw2zcplQYt, jSuBIjxMKhqIfb0wCK1F, eLDc7xhWxG2FElT3kUTj, 22N9cF8z0o7y23njdyaY,
+              QtY3JBOUKEB5xzrRfOKc, BFd5oBc2DDna33pSi4Gf, OZ0L6eISlOejga3XjDFt, g7LVvkPWALzPxOQbF6OE]
     labels:
-      JBFqnCBsd6RMkjVDRZzb: "George: warm British storyteller"
-      nPczCjzI2devNBz1zQrb: "Brian: deep American narrator"
-      onwK4e9ZLuTAKqWW03F9: "Daniel: authoritative British newsreader"
-      pqHfZKP75CvOlQylNhV4: "Bill: trustworthy older American"
-      TX3LPaxmHKxFdv7VOQHJ: "Liam: articulate young American"
-      IKne3meq5aSn9XLyUdCD: "Charlie: relaxed Australian"
-      21m00Tcm4TlvDq8ikWAM: "Rachel: calm American"
-      pFZP5JQG7iQjIQuC4Bku: "Lily: warm British"
-      XrExE9yKIg1WjnnlVkGX: "Matilda: friendly American"
-      Xb7hH8MSUJpSbSDYk0k2: "Alice: confident British"
-      EXAVITQu4vr4xnSDxMaL: "Sarah: soft American"
-      cgSgspJ2msm6clMCkdW9: "Jessica: bright, expressive American"
+      6WwXjDDEMyNmFG95zycZ: "Eldrin: crisp British baritone"
+      8dEUmyPMdDdK91vboYih: "Sawyer: deep, gravelly storyteller"
+      fnYMz3F5gMEDGMWcH1ex: "Finley: articulate British anchor"
+      FrS6cKLB1wg4WYgPa9GW: "Wyatt: measured, seasoned mentor"
+      ktkP7Nsj67dw2zcplQYt: "Lawrence: bright, energetic man"
+      jSuBIjxMKhqIfb0wCK1F: "Baxter: dry, calm Australian"
+      eLDc7xhWxG2FElT3kUTj: "Janet: reassuring American"
+      22N9cF8z0o7y23njdyaY: "Florence: lyrical storyteller"
+      QtY3JBOUKEB5xzrRfOKc: "Maisie: warm, friendly woman"
+      BFd5oBc2DDna33pSi4Gf: "Alicia: polished British anchor"
+      OZ0L6eISlOejga3XjDFt: "Talia: soft, caring woman"
+      g7LVvkPWALzPxOQbF6OE: "Jade: high-energy, playful woman"
   - {name: remove_background_noise, label: Remove background noise, type: bool, default: false,
      help: "Cleans the recording first; can lower quality when it's already clean."}
 
@@ -67,7 +80,7 @@ routes:
 examples:
   - name: change_smoke
     mode: change
-    params: {voice_id: cgSgspJ2msm6clMCkdW9}
+    params: {voice_id: g7LVvkPWALzPxOQbF6OE}
     media: {input_audio: "fixture:audio/line.mp3"}
     smoke: true
     expect: {cost_usd_range: [0, 0.05]}

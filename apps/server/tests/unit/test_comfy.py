@@ -565,6 +565,49 @@ def test_ltx_payloads_fill_their_wan_core_templates():
     assert (graph["9"]["inputs"]["width"], graph["9"]["inputs"]["height"]) == (960, 544)  # 1920 x 1088 after x2
 
 
+def test_vace_depth_on_wan_core_keeps_an_opening_frame_or_plays_the_whole_depth():
+    """Jutsu 3D's depth pass after fal's VACE retires: with an opening frame it replaces the depth's first frame and a
+    one-frame mask keeps it; without, the depth plays from frame 0 and nothing is masked."""
+    spec = REG.models["wan-vace-depth"]
+    route = spec.route("wan-vace-depth@wan_core")
+    depth = MediaRef("control_video", "d", "video", duration_ms=4000, fps=24, width=1280, height=720)
+    start, ref = MediaRef("start_image", "s", "image"), MediaRef("image_references", "r", "image")
+
+    req = normalize(spec, "depth_video", "a rooftop at night", {"resolution": "720p"}, [depth, start, ref])
+    endpoint, payload, _ = build_payload(spec, route, req, {"control_video": ["depth.mp4"], "start_image": ["s.png"],
+                                                             "image_references": ["r.png"]})
+    graph, warnings = load_template(WORKFLOWS, endpoint).render(payload)
+    vace = graph["18"]["inputs"]
+    assert warnings == [] and (vace["width"], vace["height"], vace["length"]) == (1280, 720, 65)  # 4 s at 16 fps
+    assert vace["control_video"] == ["15", 0] and vace["control_masks"] == ["16", 0]
+    assert graph["15"]["inputs"] == {"image1": ["14", 0], "image2": ["12", 0]} and graph["12"]["inputs"]["batch_index"] == 1
+    assert graph["8"]["inputs"]["file"] == "depth.mp4" and graph["13"]["inputs"]["image"] == "s.png"
+    assert vace["reference_image"] == ["17", 0] and graph["17"]["inputs"]["image"] == "r.png"
+
+    req = normalize(spec, "depth_video", "a rooftop at night", {"resolution": "480p"}, [depth])
+    endpoint, payload, _ = build_payload(spec, route, req, {"control_video": ["depth.mp4"]})
+    graph, warnings = load_template(WORKFLOWS, endpoint).render(payload)
+    vace = graph["18"]["inputs"]
+    assert warnings == [] and vace["control_video"] == ["12", 0] and graph["12"]["inputs"]["batch_index"] == 0
+    assert "control_masks" not in vace and "reference_image" not in vace and "15" not in graph and "17" not in graph
+
+    # past 5 s, more than one reference or a set aspect it's fal's until fal retires it, then refused with the reason
+    from datetime import UTC, datetime
+
+    def routes(media, params, now):
+        e = RoutingEnv(provider_mode="live", live_allowlist=set(), has_key=lambda p: p != "comfy_local",
+                       has_adapter=lambda a: True, reachable=lambda p: p != "comfy_local", now=now)
+        cands = candidates(REG, spec, normalize(spec, "depth_video", "x", params, media), e)
+        return [c.route.id for c in cands if c.eligible], {c.route.id: c.reason for c in cands}
+
+    assert routes([depth], {}, datetime(2027, 1, 5, tzinfo=UTC))[0] == ["wan-vace-depth@wan_core"]
+    long = MediaRef("control_video", "d", "video", duration_ms=8000, fps=24, width=1280, height=720)
+    for media, params in (([long], {}), ([depth, ref, ref], {}), ([depth], {"aspect_ratio": "1:1"})):
+        assert routes(media, params, datetime(2026, 12, 20, tzinfo=UTC))[0] == ["wan-vace-depth@fal"]
+    eligible_after, why = routes([long], {}, datetime(2027, 1, 5, tzinfo=UTC))
+    assert eligible_after == [] and "takes at most 5 s of control_video" in why["wan-vace-depth@wan_core"]
+
+
 def test_ltx_fal_fallback_rounds_up_to_its_lengths_and_skips_square():
     spec = REG.models["ltx-2.5"]
     route = spec.route("ltx-2.5@fal")

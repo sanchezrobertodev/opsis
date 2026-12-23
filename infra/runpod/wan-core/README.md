@@ -20,7 +20,7 @@ reference clip, on the Wan 2.2 experts). The studio reaches it through the
 
 - **Network volume** `wan-core-models`, 200 GB, STANDARD, in **US-NE-1**: models at `/runpod-volume/models/...`.
   US-NE-1 has the RTX PRO 6000 plus standard volumes. A volume pins the endpoint to its data center.
-- **Endpoint** `wan-core`: queue-based, workers 0 to 2, GPU pool `BLACKWELL_96` (RTX PRO 6000, $3.49/h), idle
+- **Endpoint** `wan-core`: queue-based, workers 0 to 2, GPU pool `BLACKWELL_96` (RTX PRO 6000, $3.69/h), idle
   timeout 60 s, execution timeout 3600 s, FlashBoot on. The `ADA_80_PRO` pool (H100, $4.79/h) was dropped on
   2026-10-08: every H100 job was slower and dearer, so a take now waits for a PRO 6000 instead.
 - Costs: the volume is $0.07/GB/month ($14.00/month for 200 GB, grown from 130 GB on 2026-10-08 and 180 GB on 2026-10-11) whether or not you
@@ -89,6 +89,7 @@ the new files. Live takes through the studio (480p, cold worker each time, RTX P
 | Uni3C, high-noise expert only | ramen-shop still + Seedance lighthouse push-in, 4 s | ~150 s | $0.174 | clean; a gentle push-in, weaker than the reference's |
 | VACE (`wan-vace`) | color-bar test clip + matte, 69 frames | 180 s | $0.211 | edited only the masked bar, but no bricks |
 | VACE via Object swap | Veo paper boat (4 s, 24 fps), SAM 3 matte | ~190 s | $0.190 | the boat became a yellow rubber toy; the rest untouched |
+| VACE depth (`wan-vace-depth`), 2026-12-10 | 3 s synthetic depth (a ball rolling nearer) + opening frame, 49 frames | 160 s | $0.188 | frame 1 kept the opening picture (29.5 dB); the ball followed the depth within 5 px and grew as it neared |
 
 So Uni3C is applied to the high-noise expert only (the camera path is set early; the low-noise expert leaked the
 guidance clip's picture). Clip inputs are re-timed to Wan's 16 fps before upload (the routes' `media_fps`), so the 81
@@ -137,7 +138,10 @@ Rolled out 2026-10-11:
 RunPod refuses very large job results, so the handler returns each output inline as base64 only while it is small.
 With each job the studio sends one fal storage upload slot per output the workflow saves (`uploads`: a one-file
 PUT link and the address it will be served at, kept a day; free to make, needs `FAL_KEY`). An output over
-`WAN_CORE_INLINE_MB` (5) is put there and comes back as `url`, and the adapter ingests it from that link at once.
+`WAN_CORE_INLINE_MB` is put there and comes back as `url`, and the adapter ingests it from that link at once. The
+default is 0, so every output goes to its slot: RunPod drops a job's inline result 30 minutes after it finishes, which a
+worker that was down that long would miss. Images up to 0.4.0 default to 5 MB; set `WAN_CORE_INLINE_MB=0` in their
+template's environment.
 If an upload fails, say because the link lapsed while the job queued, the output comes back inline if the whole
 result is still under `WAN_CORE_MAX_OUTPUT_MB` (20); otherwise the job fails with a readable message. Without
 `FAL_KEY` no slots are sent and the 20 MB inline limit applies. Images before 0.2.0 ignore `uploads` and always

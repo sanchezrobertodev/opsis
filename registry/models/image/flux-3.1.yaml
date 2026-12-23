@@ -1,0 +1,62 @@
+# yaml-language-server: $schema=../../schema/model.schema.json
+# Verified 2026-12-12 against fal's per-endpoint OpenAPI (blackforestlabs/flux-3.1/text-to-image, /edit-image): the
+# same inputs as FLUX 3 at 37-54% of its price.
+id: flux-3.1
+name: FLUX 3.1
+family: flux
+vendor: black-forest-labs
+description: Black Forest Labs' flagship image model, the 3.1 update of FLUX 3. Crisp detail and faithful prompt following, up to 4K, with reference edits.
+output_type: image
+status: active
+license_tier: commercial_api
+tags: [keyframes, edit, references, 4k]
+prompt: {max_chars: 3000, dialect: flux}
+aspect_ratios: ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "21:9", "4:5", "5:4"]
+
+parameters:
+  - {name: resolution, type: enum, options: ["1k", "2k", "4k"], default: "1k", ui: segmented,
+     help: "2K costs twice as much as 1K, 4K about nine times."}
+  - {name: aspect_ratio, label: Aspect, type: enum, options: ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "21:9", "4:5", "5:4"],
+     default: "16:9", ui: aspect}
+
+modes:
+  - id: t2i
+    label: Text to image
+    ops: [t2i]
+  - id: edit
+    label: Edit with references
+    ops: [i2i, multi_ref]
+    medias:
+      - {role: image_references, kinds: [image], label: Images, required: true, min: 1, max: 10}
+
+elements: {strategy: refs_native, ref_role: image_references}
+
+routes:
+  - id: flux-3.1@fal
+    provider: fal
+    modes:
+      t2i: {endpoint: blackforestlabs/flux-3.1/text-to-image}
+      edit: {endpoint: blackforestlabs/flux-3.1/edit-image}
+    map:
+      params:
+        resolution: resolution
+        aspect_ratio: aspect_ratio
+      media: {image_references: image_urls}
+    pricing:
+      basis: per_image
+      # a price per resolution, whatever the aspect or the number of references (fal's page)
+      rates:
+        - {when: {resolution: "1k"}, usd: 0.03}
+        - {when: {resolution: "2k"}, usd: 0.06}
+        - {when: {resolution: "4k"}, usd: 0.28}
+      verified: 2026-12-12
+      source: "https://fal.ai/models/blackforestlabs/flux-3.1/text-to-image ($0.03 at 1K, $0.06 at 2K, $0.28 at 4K)"
+    output: {path: images, kind: image, multiple: true}
+
+examples:
+  - name: t2i_smoke
+    mode: t2i
+    prompt: A macro photograph of dew on a spider web at sunrise, every droplet catching the light.
+    params: {resolution: "1k"}
+    smoke: true
+    expect: {cost_usd_range: [0.02, 0.04]}

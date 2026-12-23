@@ -261,6 +261,10 @@ def normalize(
                     errors.append("Write the song's sections.")
                 continue
             raw = param.default
+        if isinstance(param, EnumParam) and str(raw) in param.replaced:
+            raw = param.replaced[str(raw)]
+            warnings.append(f"The saved {(param.label or name).lower()} is no longer available; "
+                            f"{param.labels.get(raw, raw)} is used instead")
         try:
             value = _coerce(param, raw)
         except (TypeError, ValueError) as exc:

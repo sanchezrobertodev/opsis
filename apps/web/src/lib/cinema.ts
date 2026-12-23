@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import type { Direction } from "@/components/create/DirectorPanel";
 import { api, isActive, unwrap } from "./api";
-import type { Cut } from "./cut";
+import { allShots, type Cut } from "./cut";
 
 export type ProjectSummary = Schemas["ProjectSummary"];
 export type Project = Schemas["ProjectOut"];
@@ -65,10 +65,7 @@ export function newShot(partial: Partial<Shot> = {}): Shot {
   };
 }
 
-export function allShots(doc: CinemaDoc): { scene: Scene; shot: Shot; index: number }[] {
-  let index = 0;
-  return doc.scenes.flatMap((scene) => scene.shots.map((shot) => ({ scene, shot, index: ++index })));
-}
+export { allShots }; // kept in cut.ts, so it loads in node tests without this file's imports
 
 /** The film's first shot can't continue anything; after a move it opens on a cut. */
 function openOnCut(doc: CinemaDoc): CinemaDoc {

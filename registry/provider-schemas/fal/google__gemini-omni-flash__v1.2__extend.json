@@ -1,0 +1,36 @@
+{
+ "endpoint": "google/gemini-omni-flash/v1.2/extend",
+ "variant": null,
+ "input": {
+  "duration": {
+   "type": "integer",
+   "default": 8,
+   "minimum": 3,
+   "maximum": 10
+  },
+  "prompt": {
+   "type": "string"
+  },
+  "resolution": {
+   "type": "string",
+   "enum": [
+    "360p",
+    "720p",
+    "1080p",
+    "4k"
+   ],
+   "default": "720p"
+  },
+  "video_url": {
+   "type": "string"
+  }
+ },
+ "required": [
+  "prompt",
+  "video_url"
+ ],
+ "output": [
+  "video"
+ ],
+ "deprecated": false
+}

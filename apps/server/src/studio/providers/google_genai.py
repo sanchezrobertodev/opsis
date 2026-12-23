@@ -132,13 +132,17 @@ class GoogleGenAIAdapter(ProviderAdapter):
             image_config["aspect_ratio"] = payload["aspect_ratio"]
         if payload.get("resolution") in IMAGE_SIZES:
             image_config["image_size"] = IMAGE_SIZES[payload["resolution"]]
-        config = types.GenerateContentConfig(response_modalities=["IMAGE"],
-                                             image_config=types.ImageConfig(**image_config))
+        seed = payload.get("seed")
+
+        def config(i: int) -> Any:  # a set seed: seed, seed + 1, ... so several pictures still differ
+            return types.GenerateContentConfig(response_modalities=["IMAGE"], image_config=types.ImageConfig(**image_config),
+                                               seed=None if seed is None else int(seed) + i)
+
         job_id, folder = self.store.new_job()
         count = int(payload.get("num_images") or 1)
         # all at once, so four pictures take as long as one (they used to queue up past the worker's submit limit)
         calls = await asyncio.gather(*(self.client.aio.models.generate_content(model=model, contents=contents,
-                                                                               config=config) for _ in range(count)),
+                                                                               config=config(i)) for i in range(count)),
                                      return_exceptions=True)
         written, blocked = 0, None
         for i, resp in enumerate(calls):

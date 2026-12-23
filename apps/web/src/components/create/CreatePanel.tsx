@@ -3,19 +3,22 @@
 import type { Schemas } from "@opsis/api-client";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown } from "lucide-react";
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api, ApiError, isActive, type ModelSummary, unwrap } from "@/lib/api";
 import { cn, usd } from "@/lib/cn";
 import { useDraft } from "@/lib/draft";
+import { useElements } from "@/lib/elements";
 import { useDebounced } from "@/lib/hooks";
+import { mentionsIn, picturedMentions } from "@/lib/mentions";
 import { type CreateBody, useCreateGeneration, useGenerations, useModel } from "@/lib/queries";
 import { KINDS, modeMatches, type StudioKind } from "@/lib/studioKinds";
 import { Button, Dialog, Field, Segmented, Select } from "@/components/ui/controls";
-import { CompareDialog } from "./CompareDialog";
+import { CompareDialog, StylesDialog } from "./CompareDialog";
 import { CostPanel } from "./CostPanel";
 import { KeyframeHint } from "./KeyframeHint";
 import { type Direction, DirectorPanel, mentionSlugs } from "./DirectorPanel";
+import { StylePicker } from "./director/StylePicker";
 import { MediaSlotField } from "./MediaSlots";
 import { defaultModel, ModelPicker } from "./ModelPicker";
 import { MotionPathsField } from "./MotionPathsField";
@@ -48,6 +51,7 @@ export function CreatePanel({ studio, models, ops = KINDS[studio].ops }: {
       ? draft.modelId
       : defaultModel(models, preferred);
   const { data: model } = useModel(modelId);
+  const { data: elements } = useElements();
   // the ring on Generate turns while anything renders (same query as the top bar's count)
   const { data: gens } = useGenerations();
   const rendering = gens?.items.some((g) => isActive(g.status)) ?? false;
@@ -94,11 +98,18 @@ export function CreatePanel({ studio, models, ops = KINDS[studio].ops }: {
         }
       : null;
 
+  // a model's reference slot that @mentions fill: their pictures are attached when the prompt is resolved
+  const refs = model?.elements as { strategy?: string; ref_role?: string } | null | undefined;
+  const refRole = refs?.strategy === "refs_native" ? (refs.ref_role ?? "image_references") : null;
+  const pictured = picturedMentions(draft.prompt, elements ?? []).length > 0;
   // say what's missing here rather than asking the server to refuse it
   const missingMedia = (mode?.medias ?? [])
-    .filter((slot) => slot.required && !slot.auto && !draft.media[slot.role]?.length)
+    .filter((slot) => slot.required && !slot.auto && !draft.media[slot.role]?.length
+      && !(pictured && slot.role === refRole))
     .map((slot) => `${slot.label ?? slot.role} is required`);
-  const estimateBody = useDebounced(body && !missingMedia.length ? { ...body, prompt: body.prompt ? "x" : "" } : null, 300);
+  // priced on the @mentions alone (the pictures they attach can cost), so typing the rest doesn't ask again
+  const estimateBody = useDebounced(body && !missingMedia.length
+    ? { ...body, prompt: body.prompt ? mentionsIn(body.prompt).map((m) => m.text).join(" ") || "x" : "" } : null, 300);
   // a route the model no longer has runs as Auto
   const stored = model && draft.routes?.[model.id];
   const pinned = stored && model.routes.some((r) => r.id === stored) ? stored : undefined;
@@ -128,7 +139,12 @@ export function CreatePanel({ studio, models, ops = KINDS[studio].ops }: {
 
   const create = useCreateGeneration();
   const [comparing, setComparing] = useState(false);
-  const [confirm, setConfirm] = useState<{ estimate: number; route: string } | null>(null);
+  const [styling, setStyling] = useState(false);
+  // the price per take as the server quoted it, sent back unchanged (a total split again can round below it and ask
+  // forever), and the takes still to start
+  type Resume = { each: number; takes: number; group: string | null };
+  const [confirm, setConfirm] = useState<(Resume & { route: string }) | null>(null);
+  const sending = useRef(false); // a second press, or Enter in the prompt, while takes start must not start more
   const [showMore, setShowMore] = useState(false);
 
   const promptMissing = mode?.prompt === "required" && !draft.prompt.trim();
@@ -148,22 +164,27 @@ export function CreatePanel({ studio, models, ops = KINDS[studio].ops }: {
     ...(noRoute ? [noRoute] : []),
   ];
 
-  async function submit(confirmCost?: number) {
-    if (!body) return;
-    const takes = Math.max(1, Math.min(4, draft.takes));
-    const group = takes > 1 ? crypto.randomUUID() : null;
-    for (let i = 0; i < takes; i++) {
-      try {
-        await create.mutateAsync({ ...body, route_policy: routePolicy, group_id: group, confirm_cost_usd: confirmCost ?? null });
-      } catch (err) {
-        if (err instanceof ApiError && err.status === 409) {
-          const b = err.body as { estimate_usd: number; route_id: string };
-          setConfirm({ estimate: b.estimate_usd * takes, route: b.route_id });
+  async function submit(resume?: Resume) {
+    if (!body || sending.current) return;
+    sending.current = true;
+    const takes = resume?.takes ?? Math.max(1, Math.min(4, draft.takes));
+    const group = resume ? resume.group : takes > 1 ? crypto.randomUUID() : null;
+    try {
+      for (let i = 0; i < takes; i++) {
+        try {
+          await create.mutateAsync({ ...body, route_policy: routePolicy, group_id: group, confirm_cost_usd: resume?.each ?? null });
+        } catch (err) {
+          if (err instanceof ApiError && err.status === 409) {
+            const b = err.body as { estimate_usd: number; route_id: string };
+            setConfirm({ each: b.estimate_usd, takes: takes - i, group, route: b.route_id });
+            return;
+          }
+          toast.error(err instanceof Error ? err.message : "Could not start the generation");
           return;
         }
-        toast.error(err instanceof Error ? err.message : "Could not start the generation");
-        return;
       }
+    } finally {
+      sending.current = false;
     }
   }
 
@@ -183,6 +204,11 @@ export function CreatePanel({ studio, models, ops = KINDS[studio].ops }: {
       onSubmit={(e) => {
         e.preventDefault();
         void submit();
+      }}
+      // Enter in a field (the seed, a number) would submit the form and start paid takes; Generate and the prompt's
+      // own shortcut do that
+      onKeyDown={(e) => {
+        if (e.key === "Enter" && e.target instanceof HTMLInputElement) e.preventDefault();
       }}
     >
       <div className="flex-1 space-y-6 overflow-y-auto p-5 scrollbar-quiet">
@@ -233,6 +259,24 @@ export function CreatePanel({ studio, models, ops = KINDS[studio].ops }: {
             onChange={(prompt) => setDraft(studio, { prompt })}
             onSubmit={() => void submit()}
             placeholder={PLACEHOLDER[studio]}
+          />
+        )}
+
+        {studio === "image" && mode.prompt !== "none" && (
+          <StylePicker
+            value={draft.direction.style as string | null | undefined}
+            onChange={(style) => setDraft(studio, { direction: { ...draft.direction, style } })}
+            aside={
+              <button
+                type="button"
+                onClick={() => setStyling(true)}
+                disabled={blockers.length > 0 || !body}
+                title="The same take in 2 to 6 styles side by side; then you keep the one you like"
+                className="text-2xs text-muted hover:text-chalk disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                Try in several styles
+              </button>
+            }
           />
         )}
 
@@ -387,6 +431,7 @@ export function CreatePanel({ studio, models, ops = KINDS[studio].ops }: {
         <CompareDialog open={comparing} onClose={() => setComparing(false)} body={body} ops={mode.ops}
                        models={models.filter((m) => m.modes.some((x) => modeMatches(x, mode.ops)))} />
       )}
+      {body && styling && <StylesDialog open={styling} onClose={() => setStyling(false)} body={body} ops={mode.ops} />}
 
       <Dialog
         open={confirm !== null}
@@ -403,15 +448,15 @@ export function CreatePanel({ studio, models, ops = KINDS[studio].ops }: {
               onClick={() => {
                 const c = confirm;
                 setConfirm(null);
-                if (c) void submit(c.estimate / Math.max(1, draft.takes));
+                if (c) void submit(c);
               }}
             >
-              Generate for {usd(confirm?.estimate)}
+              Generate for {usd(confirm && confirm.each * confirm.takes)}
             </Button>
           </>
         }
       >
-        This run is estimated at <strong className="text-chalk">{usd(confirm?.estimate)}</strong> on{" "}
+        This run is estimated at <strong className="text-chalk">{usd(confirm && confirm.each * confirm.takes)}</strong> on{" "}
         {confirm?.route}, which is above your confirmation threshold. You can change the threshold in
         Settings.
       </Dialog>

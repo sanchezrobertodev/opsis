@@ -9,7 +9,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from studio.director.compiler import ShotDirection
-from studio.director.library import CameraMove, EmotionItem, LookItem
+from studio.director.library import CameraMove, EmotionItem, LookItem, StyleCategory, StyleItem
 from studio.registry.schema import (
     DurationSpec,
     MediaSlot,
@@ -54,6 +54,8 @@ class ModelSummary(ApiModel):
         "hosted", description="Where it runs: this computer, your own cloud GPU endpoint, or a hosted API")
     voices: bool = Field(False, description="Speaks dialogue in a character's own voice, from a recording of it")
     local_ready: bool = Field(False, description="This computer's engine can run it now, for free (a default to pick)")
+    lora_base: str | None = Field(None, description="The trained identities it's about: the LoRA base it loads for a "
+                                                    "mentioned character, or a trainer's, the one it trains for")
 
 
 class RouteSummary(ApiModel):
@@ -115,6 +117,7 @@ class GenerationCreate(ApiModel):
     media: list[MediaInput] = []
     route_policy: str = "cheapest_healthy"
     confirm_cost_usd: float | None = Field(None, description="Echo the estimate to confirm an expensive run")
+    max_cost_usd: float | None = Field(None, ge=0, description="The most this take may cost on any route it ends up on")
     group_id: uuid.UUID | None = None
     parent_generation_id: uuid.UUID | None = None
     direction: ShotDirection | None = Field(None, description="Camera moves and cinema look, compiled into the prompt")
@@ -166,6 +169,8 @@ class DirectorLibraryOut(ApiModel):
     genres: list[LookItem]
     pacing: list[LookItem]
     emotions: list[EmotionItem]
+    styles: list[StyleItem] = Field(description="Picture styles by category (photo, illustration, 3d, painting, retro), "
+                                                "then label")
 
 
 class CompileIn(ApiModel):
@@ -529,6 +534,21 @@ class EnhanceOut(ApiModel):
     warnings: list[str] = []
     model: str
     mock: bool = Field(description="LLM_MODE=mock: a canned rewrite, nothing was billed")
+    cost_usd: float
+
+
+class DescribeStyleIn(ApiModel):
+    asset_ids: list[uuid.UUID] = Field(min_length=1, max_length=4, description="Pictures or clips (a clip gives its "
+                                                                               "middle frame), in order")
+
+
+class DescribeStyleOut(ApiModel):
+    name: str = Field(description="One to three words")
+    category: StyleCategory
+    summary: str = Field(description="One short line for the gallery")
+    look: str = Field(description="The look in prompt words (a style Element's description), at most 200 characters")
+    model: str
+    mock: bool = Field(description="LLM_MODE=mock: a canned answer, nothing was billed")
     cost_usd: float
 
 

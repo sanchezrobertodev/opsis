@@ -311,6 +311,8 @@ async def test_a_take_whose_outcome_is_unknown_keeps_its_money_held_until_checke
     assert await _spent(run_id) == Decimal("2.10") and not await _released(ids[0])
     shown = [(await client.get(f"/generations/{i}")).json() for i in ids]
     assert [g["held"] for g in shown] == [False, True, True]  # the stopped ones say so, so the take offers the check
+    to_check = (await client.get("/generations", params={"status": "to_check"})).json()["items"]
+    assert {str(i) for i in ids} <= {g["id"] for g in to_check}  # Spending lists them, however old
     r = await client.delete(f"/generations/{ids[1]}")
     assert r.status_code == 409, r.text  # once removed, nothing could release its money
 
@@ -319,6 +321,8 @@ async def test_a_take_whose_outcome_is_unknown_keeps_its_money_held_until_checke
         assert r.status_code == 200, r.text
         assert await _released(gen_id)
     assert await _spent(run_id) == 0
+    left = (await client.get("/generations", params={"status": "to_check"})).json()["items"]
+    assert not {str(i) for i in ids} & {g["id"] for g in left}
 
 
 async def test_a_bill_booked_on_a_take_whose_outcome_is_unknown_counts_instead_of_its_estimate():

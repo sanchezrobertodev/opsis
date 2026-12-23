@@ -50,7 +50,6 @@ KEYS: dict[str, KeySpec] = {
                               "Public endpoints and your own open-model endpoint."),
     "elevenlabs_api_key": KeySpec("ElevenLabs", "https://elevenlabs.io/app/developers/api-keys",
                                   "Narration, sound effects, music, voice cloning and dubbing."),
-    "reactor_api_key": KeySpec("Reactor", "https://reactor.inc/dashboard", "FastH3-Omni streaming sessions."),
     "pika_api_key": KeySpec("Pika", "https://dev.pika.art/", "The Seedance 2.5 route on Pika."),
     "topview_api_key": KeySpec("Topview API Platform", "https://platform.topview.ai/",
                                "Topview T1 text-to-video; needs a Platform workspace balance and model permissions."),

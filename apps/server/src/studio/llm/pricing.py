@@ -1,8 +1,9 @@
 """Claude token prices for the spend ledger (USD per million tokens).
 
 Verified against the claude-api skill's model table (Anthropic first-party API rates): Opus and Sonnet 2026-10-06,
-Haiku 5.5 2026-11-01. Cache writes bill at 1.25x the input rate (5-minute TTL). Fallback models are listed because a
-refusal fallback can serve a request on a different model than the one asked for.
+Haiku 5.5 2026-11-01, Fable 5.2 and the 5.5 cache-read rates 2026-12-10. Cache writes bill at 1.25x the input rate
+(5-minute TTL). Fallback models are listed because a refusal fallback can serve a request on a different model than the
+one asked for.
 """
 
 from __future__ import annotations
@@ -10,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from decimal import Decimal
 
-VERIFIED = "2026-11-01"
+VERIFIED = "2026-12-10"
 SOURCE = "https://platform.claude.com/docs/en/about-claude/pricing"
 
 
@@ -26,9 +27,10 @@ LONG_PROMPT = 100_000
 
 RATES: dict[str, TokenRates] = {
     "claude-opus-5-5": TokenRates(Decimal("4"), Decimal("20"), Decimal("0.20")),
-    "claude-sonnet-5-5": TokenRates(Decimal("2"), Decimal("10"), Decimal("0.20")),
+    "claude-sonnet-5-5": TokenRates(Decimal("2"), Decimal("10"), Decimal("0.10")),
     "claude-haiku-5-5": TokenRates(Decimal("0.10"), Decimal("0.50"), Decimal("0.01"),
                                    long=TokenRates(Decimal("0.50"), Decimal("2.50"), Decimal("0.05"))),
+    "claude-fable-5-2": TokenRates(Decimal("8"), Decimal("40"), Decimal("0.20")),
     # refusal-fallback targets
     "claude-opus-5": TokenRates(Decimal("5"), Decimal("25"), Decimal("0.50")),
     "claude-opus-4-8": TokenRates(Decimal("5"), Decimal("25"), Decimal("0.50")),
@@ -39,9 +41,12 @@ CHOICES = ("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5")
 MILLION = Decimal(1_000_000)
 
 
+# an id not listed (a model named in .env) is priced at the dearest rates, so the ledger errs high rather than low
+UNLISTED = TokenRates(Decimal("10"), Decimal("50"), Decimal("1"))
+
+
 def rates_for(model: str) -> TokenRates:
-    # unknown ids are priced like Opus so the ledger errs high rather than low
-    return RATES.get(model, RATES["claude-opus-5-5"])
+    return RATES.get(model, UNLISTED)
 
 
 def cost(model: str, *, input_tokens: int, output_tokens: int, cache_read: int = 0, cache_write: int = 0) -> Decimal:
@@ -76,6 +81,11 @@ TYPICAL_CALLS = {
     "music_video.plan": ("smart", 2_500, 2_500),  # the lyrics by section; a visual per shot
     "cinema.plan": ("smart", 4_000, 1_500),  # a script and the director's lists; a dozen shots
     "cinema.director": ("smart", 5_000, 1_500),  # the storyboard and the talk so far; a few edits
+    "style.describe": ("fast", 9_200, 1_200),  # up to four pictures (about 2,100 tokens each); a name and a look
+    "character.from_photo": ("fast", 4_200, 800),  # a picture, the designer's options and the styles; the picks
+    "character.from_text": ("fast", 2_500, 800),  # a sentence, the designer's options and the styles; the picks
+    "character.profile": ("fast", 900, 1_200),  # the name, description, traits and looks; a profile
+    "character.check": ("fast", 9_000, 800),  # up to four references and the take (about 2,100 tokens each); a verdict
 }
 
 

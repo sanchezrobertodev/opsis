@@ -2,12 +2,6 @@ import { expect, test } from "@playwright/test";
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8400";
 
-test.beforeAll(async ({ request }) => {
-  const health = await (await request.get(`${API}/health`)).json();
-  expect(health.provider_mode, "e2e only runs against the mock provider").toBe("mock");
-  expect(health.llm_mode, "e2e never calls Claude").toBe("mock");
-});
-
 test("@mentions autocomplete saved characters and the preview describes them", async ({ page, request }) => {
   const name = `E2E Wren ${Date.now()}`;
   const created = await request.post(`${API}/elements`, {

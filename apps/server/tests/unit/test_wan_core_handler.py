@@ -32,7 +32,21 @@ def found(tmp_path: Path, name: str, size: int) -> dict:
 SLOT = {"url": "https://v3b.fal.media/files/up/slot?signature=s", "file_url": "https://v3b.fal.media/files/up/o.mp4"}
 
 
-def test_small_results_stay_inline_even_with_a_slot(handler, tmp_path, monkeypatch):
+class Ok:
+    def raise_for_status(self):
+        pass
+
+
+def test_every_result_goes_to_its_slot_by_default(handler, tmp_path, monkeypatch):
+    # RunPod drops an inline result 30 minutes after the job; a slot keeps it a day
+    puts = []
+    monkeypatch.setattr(handler.requests, "put", lambda url, data, headers, timeout: puts.append(url) or Ok())
+    [out] = handler.encode_outputs([found(tmp_path, "a.mp4", 1000)], [SLOT])
+    assert puts == [SLOT["url"]] and out["url"] == SLOT["file_url"] and "data" not in out
+
+
+def test_small_results_stay_inline_under_a_set_limit(handler, tmp_path, monkeypatch):
+    monkeypatch.setattr(handler, "INLINE_MB", 5)  # WAN_CORE_INLINE_MB=5, the default up to 0.4.0
     monkeypatch.setattr(handler.requests, "put", lambda *a, **k: pytest.fail("small outputs aren't uploaded"))
     [out] = handler.encode_outputs([found(tmp_path, "a.mp4", 1000)], [SLOT])
     assert base64.b64decode(out["data"]) == b"v" * 1000 and "url" not in out and out["bytes"] == 1000
@@ -40,10 +54,6 @@ def test_small_results_stay_inline_even_with_a_slot(handler, tmp_path, monkeypat
 
 def test_big_results_go_to_the_slot(handler, tmp_path, monkeypatch):
     puts = []
-
-    class Ok:
-        def raise_for_status(self):
-            pass
 
     def put(url, data, headers, timeout):
         puts.append((url, len(data.read()), headers["Content-Type"]))

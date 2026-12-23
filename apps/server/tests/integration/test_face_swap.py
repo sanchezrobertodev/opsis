@@ -38,7 +38,7 @@ async def test_a_picture_gets_the_new_face(client, in_memory_queue):
     rendered = (await client.post("/templates/face-swap-picture/render", json={
         "fields": {"consent": "true"}, "media": {"picture_asset_id": picture["id"], "face_asset_id": face["id"]}})).json()
     est = (await client.post("/pipelines/estimate", json=rendered)).json()
-    assert est["live_estimate_usd"] == pytest.approx(0.15)  # one Nano Banana Pro edit
+    assert est["live_estimate_usd"] == pytest.approx(0.134)  # one Nano Banana Pro edit, at Google's price
     run = await start(client, "face_swap", **rendered["input"])
     await drain(in_memory_queue)
     gen = await _swap_generation(client, run["id"])

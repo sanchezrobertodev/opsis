@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=../../schema/model.schema.json
-# Verified 2026-10-19 against fal's OpenAPI for minimax/h3-max/recast and its pricing note ($0.30/s of output at 768p,
-# $0.45/s at 1080p; reference images included). The output is as long as the source clip (5-30 s).
+# Verified 2026-10-19 against fal's OpenAPI for minimax/h3-max/recast; priced from its pricing note of 2026-12-07.
+# The output is as long as the source clip (5-30 s).
 id: minimax-h3-max-recast
 name: MiniMax H3 Max Recast
 family: minimax
@@ -44,12 +44,14 @@ routes:
         seed: seed
       media: {input_video: video_url, image_references: "reference_image_urls[]"}
     pricing:
-      basis: per_output_second
-      quantity: input_video_seconds
-      rates:
-        - {when: {resolution: "768p"}, usd: 0.30}
-        - {when: {resolution: "1080p"}, usd: 0.45}
-      verified: 2026-10-19
+      basis: formula
+      # $0.085/s of output at 768p, $0.17 at 1080p (5 s at least), plus $0.022 per 1,000 input video tokens past the
+      # first 4,096 (about 6,750 a second); reference images free. Each recast shot counts as at least 2.5 s, which a
+      # clip of many short shots can cost more for: fal's bill corrects it (budget/reconcile.py).
+      formula: >-
+        max(input_video_seconds, 5) * (0.17 if resolution == '1080p' else 0.085)
+        + max(input_video_seconds * 6750 - 4096, 0) * 0.022 / 1000
+      verified: 2026-12-07
       source: https://fal.ai/models/minimax/h3-max/recast
     timeout_s: 3600
     output: {path: video.url, kind: video}

@@ -71,6 +71,9 @@ rules:
 routes:
   - id: marble@worldlabs
     provider: worldlabs
+    # World Labs shuts the Marble API on 2027-01-08 (credit sales ended 2026-12-08; its CDN files go 2027-02-28).
+    # A day early, so no take is still polling at the cutoff and left in unknown with its money held.
+    sunset: 2027-01-07
     modes:
       text_to_world: {endpoint: "marble/v1/worlds:generate", fixed: {world_prompt.type: text}}
       image_to_world: {endpoint: "marble/v1/worlds:generate", fixed: {world_prompt.type: image}}

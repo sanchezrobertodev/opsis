@@ -16,7 +16,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from studio.director.compiler import ShotDirection
-from studio.director.elements import mentions
+from studio.director.elements import style_slug, worn
+from studio.director.library import get_library
 from studio.llm.client import LLMResult, model_for, structured
 from studio.registry.schema import ModelSpec
 
@@ -45,10 +46,13 @@ that the model will render well:
 - Keep the user's subject, action, setting and intent. Add specific, visible detail that serves it:
   appearance, the order of action beats, materials, weather, light quality, small environmental motion.
 - Never invent new main characters or change what happens.
-- Copy every @mention (like @maya or @old-town) exactly as written, including the @. Each stands for a
-  saved character, location or prop that is inserted later, so don't describe what it looks like.
-- If the request lists shot direction that is already handled (camera moves, framing, lens, lighting,
-  palette, genre), leave those topics out of the prompt; they are appended separately.
+- Copy every @mention (like @maya or @old-town) exactly as written, including the @ and a look after its colon
+  (@maya:winter). Each stands for a saved character, location or prop that is inserted later, so don't describe
+  what it looks like.
+- If the request lists shot direction that is already handled (picture style, camera moves, framing, lens,
+  lighting, palette, genre), leave those topics out of the prompt; they are appended separately.
+- When a picture style is among them, describe only the content: never name a medium or art style
+  (photograph, oil painting, 3D render, anime and the like) other than that style.
 - Follow the dialect notes and stay under the character limit.
 - Return only the prompt text in `prompt`, with no preamble, quotes, headings or lists.
 - In `changes`, list up to three very short notes (under 8 words each) on what you added."""
@@ -64,11 +68,16 @@ def _covered(direction: ShotDirection | None) -> list[str]:
         return []
     d = direction
     out = []
+    # only a style the compiler will add: an unknown id is dropped there, so the user's own medium words must stay
+    if d.style and (style := get_library().look("styles", d.style)):
+        out.append(f"picture style ({style.label})")
+    elif style_slug(d.style):  # a saved style is named at the prompt's end (an unknown one is refused)
+        out.append("picture style (one of the user's saved styles)")
     if d.camera_moves:
         out.append("camera movement")
     if d.shot_size or d.angle:
         out.append("framing and angle")
-    if d.lens or d.aperture or d.camera_body:
+    if d.lens or d.focal_length or d.aperture or d.camera_body:
         out.append("lens and camera")
     if d.lighting or d.palette:
         out.append("lighting and colour palette")
@@ -141,7 +150,7 @@ async def enhance(
     out.prompt = " ".join(out.prompt.split())[: spec.prompt.max_chars]
     out.changes = out.changes[:3]
     warnings = [f"@{m} was dropped; add it back if you need it"
-                for m in mentions(prompt) if m not in mentions(out.prompt)]
+                for m in worn(prompt) if m not in worn(out.prompt)]
 
     _cache[key] = result
     if len(_cache) > CACHE_SIZE:

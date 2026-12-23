@@ -31,7 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from studio.config import get_settings
 from studio.db.models import Generation, GenerationAttempt, SpendLedger
-from studio.domain.enums import SPENT, TERMINAL_STATUSES, AttemptStatus, LedgerEntry
+from studio.domain.enums import SPENT, TERMINAL_STATUSES, AttemptStatus, GenStatus, LedgerEntry
 from studio.registry.loader import get_registry
 
 log = logging.getLogger(__name__)
@@ -164,7 +164,6 @@ async def _fal(session: AsyncSession, c: httpx.AsyncClient, since: datetime, now
         .where(GenerationAttempt.provider == "fal", GenerationAttempt.provider_job_id.is_not(None),
                GenerationAttempt.created_at >= since - timedelta(days=1)))).all()
     attempts = {a.provider_job_id.rsplit("::", 1)[-1]: (a, user, status) for a, user, status in rows}
-    ledger = await _ledger_by_attempt(session, [a.id for a, _, _ in rows])
 
     res = Result(provider="fal", status="ok")
     for rid, usd in billed.items():
@@ -172,9 +171,19 @@ async def _fal(session: AsyncSession, c: httpx.AsyncClient, since: datetime, now
             res.outside_usd += float(usd)
             continue
         attempt, user, status = attempts[rid]
-        if status not in TERMINAL_STATUSES:
+        if status not in TERMINAL_STATUSES and status != GenStatus.unknown:
             continue  # still running or being saved: its charge isn't booked yet, so compare it next time
-        charged, adjusted, when = ledger.get(attempt.id, (Decimal(0), False, None))
+        # settling a take (saving a checked-again result, charging a cancel) locks its generation, then its attempt:
+        # take the same locks and read its status and charges afresh, so a charge and this bill are never both booked
+        status = (await session.execute(select(Generation.status).where(Generation.id == attempt.generation_id)
+                                        .with_for_update())).scalar_one()
+        await session.execute(select(GenerationAttempt.id).where(GenerationAttempt.id == attempt.id).with_for_update())
+        if status not in TERMINAL_STATUSES and status != GenStatus.unknown:
+            continue
+        # an unknown take's bill is booked as it comes (its hold then stops counting): marked checked days later, it
+        # would be past this window, and a take checked again that then finishes keeps this bill, not a second charge
+        charged, adjusted, when = (await _ledger_by_attempt(session, [attempt.id])).get(
+            attempt.id, (Decimal(0), False, None))
         res.checked += 1
         res.billed_usd += float(usd)
         res.charged_usd += float(charged)

@@ -58,6 +58,42 @@ async def test_saves_are_versioned_and_revisions_restore(client):
     assert (await client.get(f"/projects/{p['id']}")).status_code == 404
 
 
+async def test_autosaves_minutes_apart_are_one_version(client):
+    """Each pause in editing saves the whole film: a copy per pause would pile up, so autosaves within 10 minutes of
+    the last one replace it. A named save, or one after 10 minutes, starts a new version."""
+    from datetime import timedelta
+
+    from sqlalchemy import select
+
+    from studio.db.models import ProjectRevision
+    from studio.db.session import session_scope
+
+    p = await new_project(client)
+    pid, doc = p["id"], p["document"]
+
+    async def save(version: int, action: str, note: str = "") -> None:
+        body = {"version": version, "note": note,
+                "document": {**doc, "scenes": [{"heading": "INT. ROOM", "shots": [{"action": action}]}]}}
+        assert (await client.put(f"/projects/{pid}", json=body)).status_code == 200
+
+    await save(1, "a")
+    await save(2, "b")
+    await save(3, "c")
+    revs = (await client.get(f"/projects/{pid}/revisions")).json()
+    assert [(r["version"], r["note"]) for r in revs] == [(4, ""), (1, "Created")]
+    restored = (await client.post(f"/projects/{pid}/revisions/4/restore")).json()  # holds the latest autosave
+    assert restored["document"]["scenes"][0]["shots"][0]["action"] == "c"
+
+    await save(5, "d", note="Cut the scene")
+    await save(6, "e")
+    async with session_scope() as s:  # the autosave from 6 is older than the step
+        rev = (await s.execute(select(ProjectRevision).where(ProjectRevision.project_id == uuid.UUID(pid),
+                                                            ProjectRevision.version == 7))).scalar_one()
+        rev.created_at -= timedelta(minutes=11)
+    await save(7, "f")
+    assert [r["version"] for r in (await client.get(f"/projects/{pid}/revisions")).json()] == [8, 7, 6, 5, 4, 1]
+
+
 async def test_plan_proposes_scenes_without_saving(client):
     p = await new_project(client, script="A boat leaves the harbour. Gulls follow it.\n\nNight falls. The lamp turns on.")
     r = await client.post(f"/projects/{p['id']}/plan", json={"max_shots": 3})
@@ -336,8 +372,8 @@ async def test_restoring_a_version_unpicks_what_was_deleted_since(client, in_mem
     assert (await client.put(f"/projects/{pid}", json={"version": 1, "document": doc})).status_code == 200
     r = await client.delete(f"/assets/{old}")
     assert r.status_code == 409 and "the film" in r.json()["detail"].lower()  # the film still plays it
-    doc["scenes"][0]["shots"][0]["take_asset_id"] = None
-    assert (await client.put(f"/projects/{pid}", json={"version": 2, "document": doc})).status_code == 200
+    doc["scenes"][0]["shots"][0]["take_asset_id"] = None  # named, so it doesn't fold into the autosave before it
+    assert (await client.put(f"/projects/{pid}", json={"version": 2, "document": doc, "note": "unpicked"})).status_code == 200
     assert (await client.delete(f"/assets/{old}")).status_code == 204
 
     r = await client.post(f"/projects/{pid}/revisions/2/restore")
@@ -350,8 +386,8 @@ async def test_restoring_a_version_unpicks_what_was_deleted_since(client, in_mem
     assert (await client.put(f"/projects/{pid}", json={"version": 4, "document": r.json()["document"]})).status_code == 200
 
 
-DIALOGUE = [{"who": "Nova", "text": "It goes dark tonight.", "voice_id": "XrExE9yKIg1WjnnlVkGX"},
-            {"who": "Kai", "text": "Then we light it by hand.", "voice_id": "nPczCjzI2devNBz1zQrb"}]
+DIALOGUE = [{"who": "Nova", "text": "It goes dark tonight.", "voice_id": "QtY3JBOUKEB5xzrRfOKc"},
+            {"who": "Kai", "text": "Then we light it by hand.", "voice_id": "8dEUmyPMdDdK91vboYih"}]
 
 
 async def test_dialogue_is_spoken_by_models_that_voice_it(client, in_memory_queue):
@@ -379,7 +415,7 @@ async def upload(client, path: Path, mime: str) -> str:
     return r.json()["id"]
 
 
-async def character(client, name: str, sample: str | None = None, voice_id: str | None = "XrExE9yKIg1WjnnlVkGX",
+async def character(client, name: str, sample: str | None = None, voice_id: str | None = "QtY3JBOUKEB5xzrRfOKc",
                     picture: bool = True) -> str:
     """A new character's @handle; the name gets a random ending, since the test database keeps every test's."""
     images = [{"asset_id": await upload(client, ROOT / "fixtures" / "images" / "person.jpg", "image/jpeg"),
@@ -412,7 +448,7 @@ async def test_characters_keep_their_voices_on_models_that_speak_their_own(clien
 async def test_h3_speaks_in_the_characters_voice_sample(client, in_memory_queue):
     speech = await upload(client, ROOT / "fixtures" / "audio" / "line.mp3", "audio/mpeg")  # 5.5 s
     nova = await character(client, "Nova", sample=speech)
-    kai = await character(client, "Kai", voice_id="nPczCjzI2devNBz1zQrb")  # no recording of Kai's voice
+    kai = await character(client, "Kai", voice_id="8dEUmyPMdDdK91vboYih")  # no recording of Kai's voice
     p = await new_project(client)
     shots = [{"key": "sone", "prompt": f"{nova} turns from the window", "duration": 5,
               "direction": {"dialogue": [{"who": nova, "text": "It goes dark tonight."}]}},
@@ -436,7 +472,7 @@ async def test_h3_speaks_in_the_characters_voice_sample(client, in_memory_queue)
     # Kai's: no recording, so filmed without the line, then voiced in his saved voice and lip-synced
     assert {"line[stwo:1]", "track[stwo]", "lip[stwo:1]"} <= set(steps)
     assert "Then we light it" not in kai.compiled["prompt"]
-    assert line.request["params"]["voice_id"] == "nPczCjzI2devNBz1zQrb"
+    assert line.request["params"]["voice_id"] == "8dEUmyPMdDdK91vboYih"
 
     # the same film with the model's own voices: H3 speaks both lines itself, in text to video
     run = await start(client, "cinema_takes", project_id=p["id"], model_id="minimax-h3", takes=1,
@@ -535,7 +571,7 @@ async def test_dialogue_is_voiced_and_lip_synced_on_models_that_dont(client, in_
     async with session_scope() as s:
         take = await s.get(Generation, uuid.UUID(steps["take[sone:1]"]["generation_id"]))
         line = await s.get(Generation, uuid.UUID(steps["line[sone:2]"]["generation_id"]))
-    assert "says:" not in take.compiled["prompt"] and line.request["params"]["voice_id"] == "nPczCjzI2devNBz1zQrb"
+    assert "says:" not in take.compiled["prompt"] and line.request["params"]["voice_id"] == "8dEUmyPMdDdK91vboYih"
 
     raw = steps["take[sone:1]"]["output"]["asset_id"]
     synced = steps["lip[sone:1]"]["output"]["asset_id"]
