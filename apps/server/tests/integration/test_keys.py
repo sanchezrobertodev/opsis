@@ -64,6 +64,14 @@ async def test_a_key_the_secret_cant_read_shows_as_unreadable_and_env_applies(cl
     assert (row["unreadable"], row["source"]) == (True, None) and get_settings().fal_key == ""
 
 
+def test_keys_saved_before_an_upgrade_can_still_be_read(monkeypatch):
+    # made by cryptography 50.0.2, with a secret as people type one: its last character has spare bits set and a newline
+    # follows it. 51.0.0 refused both, and the saved keys with them
+    monkeypatch.setattr(get_settings(), "keys_secret", "not-a-real-secret-only-for-this-one-test-01=\n")
+    assert keys._fernet().decrypt(b"gAAAAABrK5b1Q96hSSA_BY1FSnHIvjL1W3uVqnwFapcvhf3Xpd1cQsw5K9Qo91rhQbHdR_Vocf2DSfer1xt"
+                                  b"UpnYStzg5bZZUhA==") == b"a saved key"
+
+
 async def test_refusals(client):
     assert (await client.put("/keys/database_url", json={"value": "postgresql://x"})).status_code == 404
     assert (await client.put("/keys/fal_key", json={"value": "two words"})).status_code == 422
