@@ -526,7 +526,8 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
 - `runpod_wan_core` (adapter `runpod_comfy`): our own serverless endpoint, `infra/runpod/wan-core` (worker-comfyui
   5.10.0 = ComfyUI 0.34 with a CUDA 13 torch, which turns on comfy-kitchen's kernels; models on a network volume;
   RTX PRO 6000 hosts with CUDA 13 drivers only). LTX-2.5 and VACE also fit on a free Global Volume, too slow to read in
-  place: the handler copies a graph's files to the worker's disk first (`WAN_CORE_COPY_READERS`), and
+  place: the handler first gets a graph's files onto the worker's disk, from Hugging Face (the links in `models.yaml`,
+  gated ones with `HF_TOKEN`) or else the volume, each in `WAN_CORE_COPY_READERS` parts at once, and
   `RUNPOD_WAN_CORE_MODELS` lists the model ids it holds; the others are hidden and never sent there
   (`local_status.local_blockers`). A paused endpoint (max workers 0, which RunPod sets after 14 days without a job) is
   refused before the send, so the take moves on. Routes name `workflows/comfy/runpod_*.json` templates, like

@@ -12,7 +12,7 @@ reference clip, on the Wan 2.2 experts). The studio reaches it through the
 | File | Purpose |
 |---|---|
 | `Dockerfile` | `runpod/worker-comfyui:5.10.0-base` (ComfyUI 0.34.0) with torch 2.11 reinstalled for CUDA 13 (cu130, from 0.3.0), plus the files below. No custom nodes: every node the workflows use is built into ComfyUI 0.34. |
-| `handler.py` | Replaces worker-comfyui's handler. Takes `{"workflow", "inputs": [{name, url or data}], "uploads": [{url, file_url}]}`, returns `{"outputs": [{node, filename, kind, mime, data or url}], "gpu", "seconds"}`. Also `{"action": "check"}` and `{"action": "fetch_models"}`. On a Global Volume it copies a graph's model files to the worker's disk first. |
+| `handler.py` | Replaces worker-comfyui's handler. Takes `{"workflow", "inputs": [{name, url or data}], "uploads": [{url, file_url}]}`, returns `{"outputs": [{node, filename, kind, mime, data or url}], "gpu", "seconds"}`. Also `{"action": "check"}` and `{"action": "fetch_models"}`. On a Global Volume it gets a graph's model files onto the worker's disk first. |
 | `fetch_models.py`, `models.yaml` | The 20 model files (180.4 GB, exact sizes) and an idempotent downloader for the network volume. Gated repos (LTX-2.5) need `HF_TOKEN`. |
 | `extra_model_paths.yaml` | Points ComfyUI at `/runpod-volume/models/<folder>` (upstream's file lacks `diffusion_models` and `text_encoders`; 0.4.0 adds `latent_upscale_models` for LTX-2.5's upscaler). |
 
@@ -139,7 +139,10 @@ Rolled out 2026-10-11:
 RunPod's Global Volumes (object storage, usable from every data center) are free up to 100 GB per account. LTX-2.5 and
 the two VACE models need 9 of the files, 81.7 GB, so keeping them costs nothing, against $18/month for the network
 volume above. The price is a slower first take: ComfyUI reads a file with one reader, which gets about 30 MB/s from
-such a volume, so the handler first copies the files a graph names to the worker's disk, each in many parts at once.
+such a volume, so the handler first gets the files a graph names onto the worker's disk, each in many parts at once. It
+downloads them from Hugging Face (the links in `models.yaml`) and copies from the volume only what it can't get there.
+Copying alone is too uneven to count on: on 2026-12-23 it gave LTX-2.5's files 210 MB/s and, hours later, VACE's 42 GB
+41 MB/s, so that take was stopped after 500 s of GPU time and $0.62.
 
 | LTX-2.5, 720p 2 s, cold worker | Its 40 GB of weights | Run time | Cost |
 |---|---|---|---|
@@ -153,8 +156,9 @@ To set one up:
    /stage/models`, with a manifest (`WAN_CORE_MANIFEST`) of just the `ltx` and `vace` groups,
    `umt5_xxl_fp8_e4m3fn_scaled` and `wan_2.1_vae`, then `cp -r /stage/models /workspace/`.
 2. Create the endpoint with the volume attached (one Global Volume or network volumes, never both), the GPU pool and
-   CUDA version above, 100 GB of container disk for the copies, `WAN_CORE_COPY_READERS=16`, and workers 0 to 1: a
-   second worker would copy everything again, so a take waits for the warm one instead.
+   CUDA version above, 100 GB of container disk for the files, `WAN_CORE_COPY_READERS=16`, and workers 0 to 1: a
+   second worker would fetch everything again, so a take waits for the warm one instead. Add
+   `HF_TOKEN={{ RUNPOD_SECRET_hf_token }}` (above): without it LTX-2.5's gated files come from the volume.
 3. In the studio's `.env`, set `RUNPOD_WAN_CORE_ENDPOINT` to its id and
    `RUNPOD_WAN_CORE_MODELS=ltx-2.5,wan-vace,wan-vace-depth`, which hides the models whose files it doesn't have.
 
