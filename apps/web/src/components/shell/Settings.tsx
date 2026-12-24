@@ -190,11 +190,12 @@ export function SpendingSettings() {
               />
             </div>
             <BudgetForm
-              key={`${budget.daily_cap_usd}-${budget.monthly_cap_usd}-${budget.confirm_over_usd}`}
+              key={`${budget.daily_cap_usd}-${budget.monthly_cap_usd}-${budget.confirm_over_usd}-${budget.default_run_cap_usd}`}
               initial={{
                 daily: String(budget.daily_cap_usd),
                 monthly: String(budget.monthly_cap_usd),
                 confirm: String(budget.confirm_over_usd),
+                run: String(budget.default_run_cap_usd),
               }}
             />
           </>
@@ -462,7 +463,7 @@ function SpendHistory() {
 }
 
 /** Keyed by the saved values, so it re-initializes after a save instead of syncing in an effect. */
-function BudgetForm({ initial }: { initial: { daily: string; monthly: string; confirm: string } }) {
+function BudgetForm({ initial }: { initial: { daily: string; monthly: string; confirm: string; run: string } }) {
   const update = useUpdateBudget();
   const [form, setForm] = useState(initial);
   return (
@@ -475,15 +476,17 @@ function BudgetForm({ initial }: { initial: { daily: string; monthly: string; co
             daily_cap_usd: Number(form.daily),
             monthly_cap_usd: Number(form.monthly),
             confirm_over_usd: Number(form.confirm),
+            default_run_cap_usd: Number(form.run),
           },
           { onSuccess: () => toast("Spending limits saved") }, // a failure is said by the hook
         );
       }}
     >
-      <div className="grid items-start gap-4 sm:grid-cols-3">
+      <div className="grid items-start gap-4 sm:grid-cols-2">
         <MoneyField id="daily" label="Daily limit" hint="Jobs that would go over don't start." value={form.daily} onChange={(v) => setForm({ ...form, daily: v })} />
         <MoneyField id="monthly" label="Monthly limit" hint="The same, for the whole month." value={form.monthly} onChange={(v) => setForm({ ...form, monthly: v })} />
         <MoneyField id="confirm" label="Ask before runs over" hint="Anything estimated above this needs a second click." value={form.confirm} onChange={(v) => setForm({ ...form, confirm: v })} />
+        <MoneyField id="run" label="Limit per run" hint="The most a template, episode or other run may spend. One that needs more asks you first." value={form.run} onChange={(v) => setForm({ ...form, run: v })} />
       </div>
       <Button type="submit" disabled={update.isPending}>
         Save limits

@@ -31,6 +31,7 @@ class SpendSummary:
     daily_cap_usd: Decimal
     monthly_cap_usd: Decimal
     confirm_over_usd: Decimal
+    default_run_cap_usd: Decimal
     live_enabled: bool
 
 
@@ -75,7 +76,8 @@ async def summary(session: AsyncSession, user_id: uuid.UUID, *, lock: bool = Fal
     return SpendSummary(
         today_usd=Decimal(row.today), month_usd=Decimal(row.month), reserved_usd=Decimal(row.reserved),
         daily_cap_usd=policy.daily_cap_usd, monthly_cap_usd=policy.monthly_cap_usd,
-        confirm_over_usd=policy.confirm_over_usd, live_enabled=policy.live_enabled,
+        confirm_over_usd=policy.confirm_over_usd, default_run_cap_usd=policy.default_run_cap_usd,
+        live_enabled=policy.live_enabled,
     )
 
 

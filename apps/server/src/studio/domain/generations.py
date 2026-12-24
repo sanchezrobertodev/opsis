@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from collections import Counter
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -19,7 +20,7 @@ from studio.db.models import Asset, Generation, GenerationAttempt, Project
 from studio.director.compiler import Compiled, ShotDirection, compile_prompt, handle_of
 from studio.director.elements import resolve_mentions, style_slug, unknown_styles, with_style
 from studio.domain import fsm
-from studio.domain.enums import AssetStatus, AttemptStatus, GenStatus
+from studio.domain.enums import AssetKind, AssetStatus, AttemptStatus, GenStatus
 from studio.domain.health import load_health
 from studio.providers.factory import adapter_implemented
 from studio.providers.local_status import local_state
@@ -31,10 +32,11 @@ from studio.registry.virtual import resolve as resolve_virtual
 
 
 class GenerationRequestError(Exception):
-    def __init__(self, errors: list[str], *, candidates: list[dict] | None = None):
+    def __init__(self, errors: list[str], *, candidates: list[dict] | None = None, needs_cap_usd: Decimal | None = None):
         super().__init__("; ".join(errors))
         self.errors = errors
         self.candidates = candidates or []
+        self.needs_cap_usd = needs_cap_usd
 
 
 class ConfirmationRequired(Exception):
@@ -144,6 +146,11 @@ async def resolve_media_kinds(session: AsyncSession, user_id: uuid.UUID, media: 
             continue
         if asset.status != AssetStatus.ready:
             errors.append(f"asset {asset_id} is not ready ({asset.status})")
+            continue
+        # it would be priced at $0, past every cap
+        if asset.kind in (AssetKind.video, AssetKind.audio) and not asset.duration_ms:
+            errors.append(f"{asset.title or 'a clip'} doesn't say how long it plays, so it can't be priced; upload it "
+                          "again and it will be measured")
             continue
         refs.append(MediaRef(role=m.get("role", ""), asset_id=str(asset_id), kind=asset.kind.value,
                              duration_ms=asset.duration_ms, fps=asset.fps, width=asset.width, height=asset.height,
@@ -406,11 +413,11 @@ async def quick_estimate(
     m = spec.mode(mode)
     if m is None:
         raise GenerationRequestError([f"{spec.name} has no mode {mode!r}"])
-    refs = list(known or [])  # inputs that exist already; stand-ins for the rest
-    have = {r.role for r in refs}
+    refs = list(known or [])  # inputs that exist already; stand-ins for the rest (a saved style's pictures by yours)
+    rest = Counter(roles) - Counter(r.role for r in refs)
     refs += [MediaRef(role=r, asset_id=f"planned-{i}", kind=slot.kinds[0],
                       duration_ms=round((seconds or {}).get(r, 0) * 1000) or None)
-             for i, r in enumerate(roles) if r not in have and (slot := m.slot(r))]
+             for i, r in enumerate(rest.elements()) if (slot := m.slot(r))]
     try:
         req = normalize(spec, mode, prompt, params, refs)
     except RequestError as exc:

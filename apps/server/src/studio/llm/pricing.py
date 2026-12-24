@@ -91,6 +91,12 @@ TYPICAL_CALLS = {
 }
 
 
+def longest_cost(model: str) -> Decimal:
+    """What a run's cap must have left for any of its Claude steps to start (`client._check_budget`): the visuals planned
+    from the longest script the form takes, with the longest answer allowed (`faceless/writer.py:plan`)."""
+    return ceiling(model, input_tokens=10_000, max_tokens=16_000)
+
+
 def typical_cost(purpose: str, model: str) -> Decimal:
     _, tokens_in, tokens_out = TYPICAL_CALLS[purpose]
     return cost(model, input_tokens=tokens_in, output_tokens=tokens_out)

@@ -120,11 +120,13 @@ class CompareRecipe(Recipe):
         for e in inp.entries:
             mode = self._mode(inp, reg, e)
             assert mode is not None
-            roles = [m["role"] for m in self._media(inp, reg, e, mode)]
+            media = [(m["role"], m["asset_id"]) for m in self._media(inp, reg, e, mode)]
+            roles = [r for r, _ in media]
             # a saved style's pictures attach where the mode takes references, priced like pictures of yours
             roles += mention_refs(reg.models[e.model_id], mode, style=(take_direction(inp, e) or {}).get("style"),
                                   have=roles)
-            out.append(PlannedJob(e.model_id, mode, e.params, tuple(roles), prompt_chars=len(inp.prompt)))
+            out.append(PlannedJob(e.model_id, mode, e.params, tuple(roles), prompt_chars=len(inp.prompt),
+                                  media=tuple(media)))
         return out
 
     def plan(self, inp: CompareInput, settled: Settled, reg: Registry) -> list[StepSpec]:

@@ -208,3 +208,31 @@ async def test_local_jobs_are_visible_to_poll_workers_in_other_processes(monkeyp
     running.touch()
     assert await poller.cancel(route, job2) and (running.parent / "cancel").exists()
     await submitter.cancel(route, job2)
+
+
+async def test_a_free_job_cut_off_by_a_restart_runs_again(client, monkeypatch):
+    """Its worker was restarted mid-job: the tools have no other route to fail over to, and running it again is free."""
+    from studio.providers import local_tools
+    from studio.providers.factory import get_adapter
+
+    release, reverse = asyncio.Event(), local_tools.OPS["reverse"]
+
+    async def held(src, dest, params):
+        await release.wait()
+        await reverse(src, dest, params)
+
+    monkeypatch.setitem(local_tools.OPS, "reverse", held)
+    up = (await client.post("/uploads", files={"file": ("clip.mp4", CLIP.read_bytes(), "video/mp4")})).json()
+    gen = uuid.UUID((await client.post("/generations", json={
+        "model_id": "video-tools", "mode": "reverse", "media": [{"role": "input_video", "asset_id": up["id"]}],
+    })).json()["id"])
+    await run_submit(gen)
+    attempt = await latest_attempt(gen)
+    running = get_adapter("local_tools").store.root / attempt.provider_job_id / "running"
+    old = running.stat().st_mtime - local_tools.STALE_S - 1
+    os.utime(running, (old, old))  # nobody refreshes it any more
+    await run_poll(attempt.id)
+    release.set()
+    assert (await status_of(gen)).status == GenStatus.queued
+    done = await drive_local(gen)
+    assert done.status == GenStatus.succeeded and (await latest_attempt(gen)).attempt_no == 2

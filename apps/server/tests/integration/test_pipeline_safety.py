@@ -237,7 +237,7 @@ async def test_canceling_a_run_leaves_takes_that_cant_be_stopped_to_settle_and_r
                     run_id=run.id,
                     key=f"shot[{i:02d}]",
                     kind=StepKind.generate,
-                    input={},
+                    input={"model_id": "kling-4.0", "mode": "t2v"},
                     sort=i,
                     input_hash="x",
                     status=StepStatus.running,
