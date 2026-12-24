@@ -4,6 +4,7 @@ import { ChevronsUpDown, Search } from "lucide-react";
 import { useState } from "react";
 import type { ModelSummary } from "@/lib/api";
 import { cn, usd } from "@/lib/cn";
+import { defaultModel } from "@/lib/studioKinds";
 import { Dialog } from "@/components/ui/controls";
 
 const VENDORS: Record<string, string> = {
@@ -51,11 +52,7 @@ function price(m: ModelSummary): string | null {
 
 const isOpen = (m: ModelSummary) => m.license_tier.startsWith("open");
 
-/** The model a form starts on: one this computer can run now for free when there is one, else the form's pick. */
-export function defaultModel(models: ModelSummary[], preferred?: string): string | undefined {
-  return (models.find((m) => m.id === preferred && m.local_ready) ?? models.find((m) => m.local_ready)
-    ?? models.find((m) => m.id === preferred) ?? models[0])?.id;
-}
+export { defaultModel }; // kept in studioKinds.ts, so lib/ can use it too
 
 const local = (m: ModelSummary) => (m.local_ready ? 2 : m.runs_on === "local" ? 1 : 0);
 

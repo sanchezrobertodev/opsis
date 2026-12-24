@@ -27,6 +27,7 @@ import { modelFor } from "@/lib/studioKinds";
 import { type Direction, DirectorPanel, mentionSlugs } from "@/components/create/DirectorPanel";
 import { modelOptions } from "@/components/create/ModelPicker";
 import { LibraryPicker } from "@/components/library/LibraryPicker";
+import { VOICE_MODEL, VoicePicker } from "@/components/voice/VoicePicker";
 import { AspectPicker, Button, Field, Segmented, Select, Slider } from "@/components/ui/controls";
 import { ConfirmDelete, reportRemoval, SelectButton, SelectionBar, SelectMark, useSelection } from "@/components/ui/Selection";
 import type { Launch } from "./Editor";
@@ -50,6 +51,7 @@ export function mergedDirection(settings: CinemaSettings, shot: Shot): Record<st
 type TakeShot = {
   key: string; prompt: string; direction: Record<string, unknown>; duration: number | null;
   start_asset_id?: string | null; continue_from?: string; continue_from_asset_id?: string; end_asset_id?: string;
+  take_asset_id?: string; // its lines are said over this take: nothing is filmed
 };
 
 /** Whether a model can animate from one picked frame to another (a mode taking a start and an end frame). */
@@ -100,6 +102,14 @@ function takesRun(projectId: string, doc: CinemaDoc, shots: TakeShot[]): RunCrea
     voice_model: doc.settings.voice_model ?? "eleven-v4", ...dialogueInput(doc),
     params: { ...doc.settings.model_params, aspect_ratio: doc.settings.aspect_ratio, resolution: doc.settings.resolution },
     shots } };
+}
+
+/** The shot's lines said over a take it has, with nothing filmed: null until it has any. */
+export function linesRun(projectId: string, doc: CinemaDoc, shot: Shot, takeId: string): RunCreate | null {
+  const direction = withDialogue(mergedDirection(doc.settings, shot), shot);
+  if (!("dialogue" in direction)) return null;
+  return takesRun(projectId, doc, [{ key: shot.id, prompt: shot.action.trim() || "Dialogue", duration: shot.duration, direction,
+                                    take_asset_id: takeId }]);
 }
 
 type ShotEstimate = { usd: number; charged: number; live: boolean };
@@ -624,6 +634,9 @@ function ShotInspector({ projectId, launch, doc, number, scene, shot, takes, pat
       </div>
       {models}
       <DialogueEditor shot={shot} cast={[...new Set([...mentionSlugs(shot.action), ...doc.cast])]}
+                      // the film's model says them in voices of its own
+                      voiceModel={doc.settings.dialogue_voices === "model" && model?.prompt.dialogue ? undefined
+                        : doc.settings.voice_model ?? VOICE_MODEL}
                       onChange={(lines) => patch({ lines })} />
       <DirectorPanel direction={shot.direction} onChange={(d) => patch({ direction: d })} stills={false}
                      cast={mentionSlugs(shot.action)} />
@@ -706,13 +719,15 @@ function FromLibrary({ onClick }: { onClick: () => void }) {
   );
 }
 
-/** What's said in the shot: each line's speaker and words. */
-function DialogueEditor({ shot, cast, onChange }: { shot: Shot; cast: string[]; onChange: (lines: Line[]) => void }) {
+/** What's said in the shot: each line's speaker, words and, with a `voiceModel`, voice. */
+function DialogueEditor({ shot, cast, voiceModel, onChange }: {
+  shot: Shot; cast: string[]; voiceModel?: string; onChange: (lines: Line[]) => void;
+}) {
   const lines = shot.lines ?? [];
   const speakers = [...cast.map((c) => `@${c}`), "Narrator"];
   const set = (i: number, p: Partial<Line>) => onChange(lines.map((l, j) => (j === i ? { ...l, ...p } : l)));
   return (
-    <Field label="Dialogue" hint="Each line is spoken in its speaker's voice (Film settings say how); a character's voice comes from their page.">
+    <Field label="Dialogue" hint="Each line is spoken in its speaker's voice (Film settings say how): a character's own comes from their page, unless you pick one for the line.">
       {lines.length > 0 && (
         <ol className="flex flex-col gap-2">
           {lines.map((l, i) => (
@@ -730,6 +745,10 @@ function DialogueEditor({ shot, cast, onChange }: { shot: Shot; cast: string[]; 
               <input value={l.text} onChange={(e) => set(i, { text: e.target.value })} maxLength={500}
                      aria-label={`Line ${i + 1}`} placeholder="What they say"
                      className="h-9 rounded-[var(--radius-control)] border border-line-soft bg-panel px-2 text-sm outline-none placeholder:text-faint focus:border-tungsten/60" />
+              {voiceModel && (
+                <VoicePicker compact modelId={voiceModel} label={`Voice of line ${i + 1}`} value={l.voice_id} allowNone
+                             noneLabel="Their own voice, or the default" onChange={(voice_id) => set(i, { voice_id })} />
+              )}
             </li>
           ))}
         </ol>
@@ -861,6 +880,14 @@ function FilmSettings({ doc, update }: { doc: CinemaDoc; update: Update }) {
   const { data: registry } = useRegistry();
   const s = doc.settings;
   const set = (p: Partial<CinemaSettings>) => update((d) => ({ ...d, settings: { ...d.settings, ...p } }));
+  /** Each model has voices of its own, so a line's picked one goes with the model it was picked from. */
+  function voiceWith(voice_model: string) {
+    update((d) => ({ ...d, settings: { ...d.settings, voice_model }, scenes: d.scenes.map((sc) => ({ ...sc, shots: sc.shots.map((x) => (
+      { ...x, lines: x.lines?.map((l) => ({ ...l, voice_id: null })) })) })) }));
+    if (allShots(doc).some(({ shot }) => shot.lines?.some((l) => l.voice_id))) {
+      toast("The voices picked for single lines were cleared: this model has other voices.");
+    }
+  }
   const { data: model } = useModel(s.model_id);
   const video = (registry?.models ?? []).filter((m) => m.output_type === "video" && m.modes.some((x) => x.animates))
     .sort((a, b) => Number(b.kind === "virtual") - Number(a.kind === "virtual"));
@@ -903,7 +930,7 @@ function FilmSettings({ doc, update }: { doc: CinemaDoc; update: Update }) {
              hint={speakers.find((m) => m.id === (s.voice_model ?? "eleven-v4"))?.runs_on === "local"
                ? "Speaks each line the take doesn't say, in its speaker's voice sample (set on their page), else its default voice."
                : "Speaks each line in its speaker's voice when the take doesn't say it."}>
-        <Select id="voice-model" value={current(s.voice_model ?? "eleven-v4")} onChange={(v) => set({ voice_model: v })}
+        <Select id="voice-model" value={current(s.voice_model ?? VOICE_MODEL)} onChange={voiceWith}
                 options={modelOptions(speakers)} />
       </Field>
       <Field label="Lip-synced with" htmlFor="lipsync-model"

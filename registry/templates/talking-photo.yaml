@@ -10,7 +10,13 @@ fields:
     label: What they say
     placeholder: Hi! I'm Ana, and today I'll show you three tricks for better coffee at home.
     max_chars: 2000
+  - key: voice
+    label: Their voice
+    placeholder: A saved character's own voice, or the default one
+    required: false
+    choices: eleven-v4.voice_id
 input:
   script: "{script}"
+  voice: {voice_id: "{voice}"}
   models: [{model_id: kling-avatar-2}]
 tags: [lipsync]

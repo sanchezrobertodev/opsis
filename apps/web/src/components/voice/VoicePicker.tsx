@@ -25,9 +25,12 @@ export function useVoices(modelId = VOICE_MODEL): [string, string][] {
 
 /** Pick a voice and hear it. Built-in voices play a ready-made clip (`public/voices/<id>.mp3`); others get a sample
  * made once (the same request returns the same take after that). */
-export function VoicePicker({ value: saved, onChange, label = "Voice", hint, allowNone, noneLabel = "No voice set", modelId = VOICE_MODEL }: {
+export function VoicePicker({ value: saved, onChange, label = "Voice", hint, allowNone, noneLabel = "No voice set", modelId = VOICE_MODEL,
+                              compact }: {
   value: string | null | undefined; onChange: (voiceId: string | null) => void; label?: string; hint?: string;
   allowNone?: boolean; noneLabel?: string; modelId?: string;
+  /** In a list of them: the label is only read out. */
+  compact?: boolean;
 }) {
   const voices = useVoices(modelId);
   const param = useModel(modelId).data?.parameters.find((p) => p.name === "voice_id");
@@ -76,36 +79,35 @@ export function VoicePicker({ value: saved, onChange, label = "Voice", hint, all
     }
   }
 
-  return (
-    <Field label={label} hint={hint}>
-      <div className="flex items-center gap-2">
-        <select value={value ?? ""} aria-label={label} onChange={(e) => {
-                  // a new source stops the old sound without a pause event, which left the button stuck on Stop
-                  audio.current?.pause();
-                  setPlaying(false);
-                  wanted.current = false;
-                  onChange(e.target.value || null);
-                }}
-                className="h-9 min-w-0 flex-1 rounded-[var(--radius-control)] border border-line-soft bg-bay px-2 text-sm text-chalk outline-none focus:border-tungsten/60">
-          {(allowNone || !value) && <option value="">{noneLabel}</option>}
-          {voices.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-        </select>
-        <button type="button" onClick={() => void hear()} disabled={!value || making}
-                aria-label={playing ? "Stop the sample" : "Hear this voice"}
-                className="grid size-9 shrink-0 place-items-center rounded-full border border-line-soft text-muted hover:border-tungsten/50 hover:text-chalk disabled:opacity-40">
-          {making ? <LoaderCircle className="size-4 animate-spin" aria-hidden />
-            : playing ? <Square className="size-3.5" aria-hidden /> : <Play className="size-4" aria-hidden />}
-        </button>
-        <audio ref={audio} src={clip ?? (sampleOf?.voice === value ? url : undefined)} preload="none"
-               onError={() => {
-                 if (!clip || !value) return;
-                 setNoClip((n) => [...n, value]);
-                 if (wanted.current) void makeSample(value);
-                 wanted.current = false;
-               }}
-               onPlay={() => setPlaying(true)}
-               onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)} hidden />
-      </div>
-    </Field>
+  const picker = (
+    <div className="flex items-center gap-2">
+      <select value={value ?? ""} aria-label={label} onChange={(e) => {
+                // a new source stops the old sound without a pause event, which left the button stuck on Stop
+                audio.current?.pause();
+                setPlaying(false);
+                wanted.current = false;
+                onChange(e.target.value || null);
+              }}
+              className="h-9 min-w-0 flex-1 rounded-[var(--radius-control)] border border-line-soft bg-bay px-2 text-sm text-chalk outline-none focus:border-tungsten/60">
+        {(allowNone || !value) && <option value="">{noneLabel}</option>}
+        {voices.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+      </select>
+      <button type="button" onClick={() => void hear()} disabled={!value || making}
+              aria-label={playing ? "Stop the sample" : "Hear this voice"}
+              className="grid size-9 shrink-0 place-items-center rounded-full border border-line-soft text-muted hover:border-tungsten/50 hover:text-chalk disabled:opacity-40">
+        {making ? <LoaderCircle className="size-4 animate-spin" aria-hidden />
+          : playing ? <Square className="size-3.5" aria-hidden /> : <Play className="size-4" aria-hidden />}
+      </button>
+      <audio ref={audio} src={clip ?? (sampleOf?.voice === value ? url : undefined)} preload="none"
+             onError={() => {
+               if (!clip || !value) return;
+               setNoClip((n) => [...n, value]);
+               if (wanted.current) void makeSample(value);
+               wanted.current = false;
+             }}
+             onPlay={() => setPlaying(true)}
+             onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)} hidden />
+    </div>
   );
+  return compact ? picker : <Field label={label} hint={hint}>{picker}</Field>;
 }

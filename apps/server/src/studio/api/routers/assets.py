@@ -18,7 +18,7 @@ from studio.api.deps import current_user, get_session
 from studio.api.schemas import AssetLineageOut, AssetOut, AssetPage, AssetPatch, FrameIn, LineageEdge
 from studio.api.serializers import asset_out
 from studio.db.base import uuid7
-from studio.db.models import Asset, AssetLineage, Generation, User
+from studio.db.models import Asset, AssetLineage, Element, ElementAsset, Generation, User
 from studio.domain import fsm
 from studio.domain.derived import frame_of
 from studio.domain.enums import ACTIVE_STATUSES, AssetKind, AssetSource, AssetStatus
@@ -268,7 +268,8 @@ async def list_assets(
     tag: str | None = Query(None, description="Only assets with this tag (e.g. `driving` for movement clips)"),
     projection: Literal["equirectangular"] | None = Query(None, description="Only 360 panoramas"),
     q: str | None = Query(None, max_length=200, description="Words to find in the name, the prompt, the uploaded "
-                                                            "file's name or the tags; all of them must be there"),
+                                                            "file's name, the tags or the name of the saved character "
+                                                            "it shows; all of them must be there"),
     limit: int = Query(40, ge=1, le=200),
     cursor: str | None = None,
     session: AsyncSession = Depends(get_session),
@@ -289,7 +290,9 @@ async def list_assets(
         stmt = stmt.where(Asset.metadata_["projection"].astext == projection)
     # shortcut: reads every row of the library; a pg_trgm index once one passes some 100,000 files
     for word in (q or "").split():
-        stmt = stmt.where(or_(*(text.icontains(word, autoescape=True) for text in (
+        theirs = select(ElementAsset.asset_id).join(Element, Element.id == ElementAsset.element_id).where(
+            Element.user_id == user.id, Element.deleted_at.is_(None), Element.name.icontains(word, autoescape=True))
+        stmt = stmt.where(or_(Asset.id.in_(theirs), *(text.icontains(word, autoescape=True) for text in (
             Asset.title, Asset.metadata_["prompt"].astext, Asset.metadata_["original_filename"].astext,
             func.array_to_string(Asset.tags, " ")))))
     if cursor:

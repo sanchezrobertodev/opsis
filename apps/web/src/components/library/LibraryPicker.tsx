@@ -73,7 +73,7 @@ export function LibraryList({ kinds, tag, picked, hide, upload, empty, disabled,
   return (
     <div className="flex flex-col gap-3">
       <div className="flex gap-2">
-        <SearchBox label="Search your library" placeholder="Search by name, prompt or tag" value={q} onSearch={setQ} className="flex-1" />
+        <SearchBox label="Search your library" placeholder="Search by name, character, prompt or tag" value={q} onSearch={setQ} className="flex-1" />
         {upload && <UploadButton uploads={uploads} kinds={kinds} onFiles={(files) => void send(files)} className="h-9" />}
       </div>
       {query.isLoading ? <p>Loading your library…</p>

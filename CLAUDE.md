@@ -314,8 +314,8 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
   sheet marked primary, then the primary one) and, for a script with no voice
   picked, their saved voice, and notes the handle in `resolved_for`. The stored input keeps all three, which
   validation accepts: a revise keeps them even once the character is renamed or deleted, and one naming another
-  character takes that one's picture and voice. The talking-photo template offers the character as the alternative
-  to a portrait.
+  character takes that one's picture and voice. The talking-photo template and the Lipsync page offer the character as
+  the alternative to a portrait, and name no voice until one is picked, so theirs speaks.
 - Web: the editor's Profile section (`Profile.tsx`; a draft fills only the empty fields and those a draft wrote, never
   what was saved or typed, `lib/profile.ts`, and nothing is kept until Save) and Make section (`QuickActions.tsx`;
   Place in a location shares `MakePanels.tsx:useReferenceShot` with the cast's group shot; like the group shot, the
@@ -328,15 +328,18 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
   `registry/templates/<id>.yaml`: `recipe`, a fixed recipe `input` whose string values may hold `{key}` blanks from
   `fields`, and `inputs` (`{key, kind, label, optional}`: media whose asset id goes into the input at `key`, or
   `kind: character`, a saved character's handle, picked from a list; `alternative: true` inputs are alternatives: the user
-  gives exactly one, and choosing one clears the others). A field with `choices: <model>.<param>` (an enum param, e.g.
-  `eleven-v4.voice_id`) is picked from that param's options and labels, filled in when the registry loads; the
-  Character vlog asks for the voice this way, and a saved character's own `voice` speaks when a run names none. The `vlog` and `music_video` recipes take `character` (a
+  gives exactly one, or at most one when they're `optional: true` too, and choosing one clears the others). A field with
+  `choices: <model>.<param>` (an enum param, e.g. `eleven-v4.voice_id`) is picked from that param's options and labels,
+  filled in when the registry loads. An input setting whose blanks were all left empty is left out, so the recipe's own
+  choice stands: the voice of the Character vlog and the Talking photo, left open, is the saved character's own. The
+  `vlog` and `music_video` recipes take `character` (a
   handle) as well as `character_image`: each frame prompt mentions `@handle`, so the character's pictures attach
   through the usual mention resolution. The character must exist and have a picture: the music video checks when it's
   priced or started (`resolve()`), the vlog in its first Claude step, which also takes their name. Rendering
   (`POST /templates/{id}/render`, `registry/presets.py:render_template`) returns a `RunCreate`; the page estimates and
-  starts it like any run. The lint checks the recipe exists, blanks match fields, and a sample input passes the
-  recipe's `Input` model and `validate()` (unknown models, wrong lipsync modes).
+  starts it like any run. The lint checks the recipe exists, blanks match fields, and two sample inputs, everything
+  answered and only what it asks for, pass the recipe's `Input` model and `validate()` (unknown models, wrong lipsync
+  modes).
 
 ## Pipelines (recipe runs)
 - `studio/pipelines/`: a recipe is a **pure planner**. `plan(input, settled_outputs)` returns every step it can
@@ -367,7 +370,7 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
   then lip-synced on camera or animated as a cutaway; a failed one falls back to its picture -> music -> cut ->
   captions). A narrated cut's block with `hold: true` (a lip-synced clip) is never slowed to fill its block; its last
   frame is held instead.
-- `music_video`: a song (+ an optional star's picture) -> `transcribe` (a speech-to-text model, op `transcribe`;
+- `music_video`: a song (+ an optional star: a picture or a saved character) -> `transcribe` (a speech-to-text model, op `transcribe`;
   `scribe-v2`, ElevenLabs Scribe v2 on fal, $0.008/min) -> `shots` (local op `lyric_shots`, `media/transcript.py:shots`:
   cut at the breaths nearest ~6 s, 3-10 s each) -> `plan` (Claude: a visual per section from its lyrics) -> a picture
   and a clip per shot (a failed clip shows its picture) -> `parts` (the song cut at the shots) -> `cut` (gap 0, so the
@@ -698,11 +701,16 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
   never misses a model the API accepts; a broken file keeps the last good registry.
 
 ## Library
-- `GET /assets?q=` finds files whose name, prompt, uploaded file name or tags hold every word. The page keeps what it
-  shows in its address: `/library?show=<filter>&q=<words>&asset=<id>`; link to a file with `?asset=`.
+- `GET /assets?q=` finds files whose name, prompt, uploaded file name, tags or saved character's name (for a picture of
+  one) hold every word. The page keeps what it shows in its address: `/library?show=<filter>&q=<words>&asset=<id>`; link
+  to a file with `?asset=`.
 - Anything that picks a file uses `components/library/LibraryPicker.tsx` (`LibraryPicker` the dialog, `LibraryList` its
   inside: search, `kinds`, `tag`, `upload`), and anything that sends files `useUploads` (one after another, with progress;
   a model gets its picture drawn).
+- "Use in…" (`library/UseIn.tsx`; the file viewer, take cards and run results) lists where a picture, clip or sound can go
+  next: studios, whose kept form it fills (`useDraft`, or `useKept` for Object swap and Lipsync), every template with an
+  input of its kind (`lib/presets.ts:useTemplateStart` opens it with the file in place), and films, which are saved with
+  it (`lib/cinema.ts:useAddToFilm`). A studio that starts taking files gets its line there.
 
 ## Cinema Studio (projects)
 - A film is a `projects` row (`kind: cinema`) whose JSONB `document` is `studio/cinema/document.py:CinemaDocument`
@@ -766,6 +774,9 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
   models use their own voices. `cinema_scene` refuses voiced lines its multi-shot mode can't take, under
   `characters`. A voice sample is a ready recording of 2-30 s (`elements.py:_check_sample`); a cloned voice keeps its
   first 2-15 s recording as its sample, and a character whose voice is a saved voice uses that sample.
+- A line can name its own voice (`voice_id`, picked under it in the storyboard; cleared when Film settings change the
+  voice model, whose voices are its own). `TakeShot.take_asset_id` says a shot's lines over a take there already is and
+  films nothing: the take's "Lines" action (`Storyboard.tsx:linesRun`), a new take lip-synced from it.
 - A voice model with a clone mode (op `tts`, a required `audio_references` slot: Qwen3-TTS's `clone`,
   `cinema.py:clone_mode`) speaks a line whose speaker has a sample and no voice id for it from that recording
   (`_speech`), so a sample-only speaker isn't refused. Film settings mark each voice and lip-sync choice free (this

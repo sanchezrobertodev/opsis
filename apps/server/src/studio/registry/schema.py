@@ -528,7 +528,8 @@ class TemplateInput(_Strict):
     key: str = Field(pattern=r"^[a-z][a-z0-9_]*$")
     kind: Literal["image", "video", "audio", "character"]
     label: str
-    # one of a template's alternatives (a picture or a saved character): the user gives exactly one of them
+    # one of a template's alternatives (a picture or a saved character): the user gives exactly one of them, or at
+    # most one when they're optional too
     alternative: bool = False
     # may be left out (a saved creature to star, or none)
     optional: bool = False

@@ -1,19 +1,21 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
 import { LoaderCircle } from "lucide-react";
 import Link from "next/link";
 import { useRef, useState } from "react";
-import { toast } from "sonner";
-import { api, ApiError, type MediaSlot, mediaUrl, unwrap } from "@/lib/api";
-import { cn, usd } from "@/lib/cn";
+import { type MediaSlot, mediaUrl } from "@/lib/api";
+import { cn } from "@/lib/cn";
 import type { SlotAsset } from "@/lib/draft";
-import { useDebounced } from "@/lib/hooks";
-import { useRegistry } from "@/lib/queries";
-import { type RunCreate, useAnswerCheckpoint, useEstimateRun, useStartRun } from "@/lib/runs";
+import { useElements } from "@/lib/elements";
+import { useKept } from "@/lib/kept";
+import { hasPictures } from "@/lib/mentions";
+import { useAsset, useRegistry } from "@/lib/queries";
+import { type RunCreate, useAnswerCheckpoint, useCancelRun, useRun } from "@/lib/runs";
 import { MediaSlotField } from "@/components/create/MediaSlots";
 import { defaultModel } from "@/components/create/ModelPicker";
-import { Button, Field, Segmented } from "@/components/ui/controls";
+import { Files } from "@/components/runs/Finished";
+import { quotePrice, quoteText, useRunQuote, useStartQuoted } from "@/components/runs/RunQuote";
+import { Button, Field, Segmented, Select } from "@/components/ui/controls";
 import { VOICE_MODEL, VoicePicker } from "@/components/voice/VoicePicker";
 
 const WHO: MediaSlot = { role: "character_image", kinds: ["image", "video"], label: "Who speaks: a picture or a clip",
@@ -23,31 +25,29 @@ const RECORDING: MediaSlot = { role: "input_audio", kinds: ["audio"], label: "Re
 const MAX_MODELS = 3;
 const DEFAULT_VOICE = "6WwXjDDEMyNmFG95zycZ";
 
-function useLiveRun(id: string | null) {
-  return useQuery({
-    queryKey: ["run", id],
-    queryFn: () => unwrap(api.GET("/pipelines/{run_id}", { params: { path: { run_id: id! } } })),
-    enabled: Boolean(id),
-    refetchInterval: (q) => (q.state.data && !["running", "waiting"].includes(q.state.data.status) ? false : 1500),
-  });
-}
+/** What's kept when you leave, with the run it last started. `character` is a saved one, instead of a file in `who`; no
+ * `voice` is the one they start with. */
+export type LipsyncForm = { who: SlotAsset[]; character: string | null; speech: "script" | "recording"; script: string;
+                            recording: SlotAsset[]; voice?: string | null; prompt: string; models: string[] | null;
+                            runId: string | null };
+const EMPTY: LipsyncForm = { who: [], character: null, speech: "script", script: "", recording: [], prompt: "", models: null,
+                             runId: null };
 
-/** Make a picture or a clip speak a script or a recording, on one model or several side by side. */
+/** Make a picture, a saved character or a clip speak a script or a recording, on one model or several side by side. */
 export function Lipsync() {
   const { data: registry } = useRegistry();
-  const start = useStartRun();
-  const [who, setWho] = useState<SlotAsset[]>([]);
-  const [speech, setSpeech] = useState<"script" | "recording">("script");
-  const [script, setScript] = useState("");
-  const [recording, setRecording] = useState<SlotAsset[]>([]);
-  const [voice, setVoice] = useState<string | null>(DEFAULT_VOICE);
-  const [prompt, setPrompt] = useState("");
-  const [chosen, setChosen] = useState<string[] | null>(null);
-  const [confirm, setConfirm] = useState<number | null>(null);
-  const [runId, setRunId] = useState<string | null>(null);
+  const { data: characters } = useElements("character");
+  const [kept, setKept] = useKept<LipsyncForm>("lipsync", EMPTY);
+  const { who, character, speech, script, recording, voice: chosenVoice, prompt, models: chosen, runId } = { ...EMPTY, ...kept };
+  const set = (patch: Partial<LipsyncForm>) => setKept((f) => ({ ...f, ...patch }));
+  const start = useStartQuoted("Started. The take lands here when it’s done.", (run) => set({ runId: run.id }));
 
   const source = who[0];
+  const star = source ? undefined : characters?.find((c) => c.slug === character);
   const isClip = source?.kind === "video";
+  // a saved character starts with their own voice, anyone else with the studio's
+  const voice = chosenVoice === undefined ? (star ? null : DEFAULT_VOICE) : chosenVoice;
+  const ownVoice = Boolean((star?.voice as { params?: { voice_id?: string } } | null | undefined)?.params?.voice_id);
   // pictures need a talking-portrait model, clips a lipsync model; both are picked by what their modes do
   const models = (registry?.models ?? []).filter((m) => m.output_type === "video" && m.modes.some(
     (x) => x.ops.includes("lipsync") && (isClip ? !x.ops.includes("avatar") : x.ops.includes("avatar"))));
@@ -55,65 +55,57 @@ export function Lipsync() {
   const picked = (chosen ?? (first ? [first] : [])).filter((id) => models.some((m) => m.id === id));
   const hasSpeech = speech === "script" ? script.trim().length > 0 : recording.length > 0;
 
-  const body: RunCreate | null = source && hasSpeech && picked.length ? {
+  const body: RunCreate | null = (source || star) && hasSpeech && picked.length ? {
     recipe: "talking_shot",
     input: {
-      ...(isClip ? { video_asset_id: source.id } : { image_asset_id: source.id }),
+      ...(star ? { character: star.slug } : isClip ? { video_asset_id: source.id } : { image_asset_id: source.id }),
       ...(speech === "script" ? { script: script.trim(), voice_model: VOICE_MODEL, voice: voice ? { voice_id: voice } : {} }
         : { audio_asset_id: recording[0].id }),
       prompt: prompt.trim(), models: picked.map((model_id) => ({ model_id })),
     },
   } : null;
-  const estimate = useEstimateRun(useDebounced(body, 300));
-  const problem = estimate.error instanceof ApiError
-    ? ((estimate.error.body as { errors?: string[] })?.errors ?? [estimate.error.message]).join(" ") : null;
-
-  async function go(confirmCost?: number) {
-    if (!body) return;
-    try {
-      const run = await start.mutateAsync({ ...body, confirm_cost_usd: confirmCost ?? null });
-      setRunId(run.id);
-      setConfirm(null);
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 409) {
-        setConfirm((err.body as { estimate_usd: number }).estimate_usd);
-        return;
-      }
-      toast.error(err instanceof Error ? err.message : "Could not start");
-    }
-  }
+  const quote = useRunQuote(body);
 
   const voiceName = registry?.models.find((m) => m.id === VOICE_MODEL)?.name ?? VOICE_MODEL;
-  const takes = `${picked.length} take${picked.length === 1 ? "" : "s"}${picked.length > 1 ? ", one per model" : ""}`
-    + (speech === "script" ? `, the script voiced first on ${voiceName}` : "");
-  const e = estimate.data;
-  const cost = !e ? "Working out the cost…" : e.estimate_usd ? `About ${usd(e.estimate_usd)}`
-    : `Free mock run${e.live_estimate_usd ? `; live it would cost about ${usd(e.live_estimate_usd)}` : ""}`;
-  const toggle = (id: string) => setChosen(picked.includes(id) ? picked.filter((m) => m !== id) : [...picked, id].slice(-MAX_MODELS));
+  const toggle = (id: string) => set({
+    models: picked.includes(id) ? picked.filter((m) => m !== id) : [...picked, id].slice(-MAX_MODELS) });
+  /** Someone else speaks: with another kind of model perhaps, and in their own voice. */
+  const speaks = (next: Pick<LipsyncForm, "who" | "character">) => set({
+    ...next, models: null, runId: null, ...(star || next.character ? { voice: undefined } : {}) });
 
   return (
     <div className="grid h-full grid-cols-1 lg:grid-cols-[minmax(0,1fr)_360px]">
       <div className="min-h-0 overflow-y-auto p-6 scrollbar-quiet">
         <div className="flex max-w-3xl flex-col gap-6">
-          <MediaSlotField slot={WHO} value={who} onAdd={(a) => { setWho([a]); setChosen(null); setRunId(null); }}
-                          onRemove={() => { setWho([]); setRunId(null); }} />
+          <div className="flex flex-wrap items-end gap-x-6 gap-y-4">
+            <MediaSlotField slot={WHO} value={who} onAdd={(a) => speaks({ who: [a], character: null })}
+                            onRemove={() => speaks({ who: [], character: null })} />
+            <Field label="Or one of your characters" htmlFor="lipsync-character">
+              <Select id="lipsync-character" value={star?.slug ?? ""} onChange={(slug) => speaks({ who: [], character: slug || null })}
+                      options={[
+                        { value: "", label: characters?.length ? "None" : "No saved characters yet" },
+                        ...(characters ?? []).map((c) => ({ value: c.slug, disabled: !hasPictures(c),
+                                                            label: `${c.name} (@${c.slug})${hasPictures(c) ? "" : ", no picture yet"}` })),
+                      ]} />
+            </Field>
+          </div>
           <section className="flex flex-col gap-3">
             <Segmented label="Speech" value={speech} options={["script", "recording"] as const}
-                       render={(v) => (v === "script" ? "Type a script" : "Use a recording")} onChange={setSpeech} />
+                       render={(v) => (v === "script" ? "Type a script" : "Use a recording")} onChange={(v) => set({ speech: v })} />
             {speech === "script" ? (
               <Field label="What they say" htmlFor="lipsync-script" hint={`${script.trim().length} of 5000 characters`}>
-                <textarea id="lipsync-script" value={script} onChange={(e) => setScript(e.target.value)} rows={5} maxLength={5000}
+                <textarea id="lipsync-script" value={script} onChange={(e) => set({ script: e.target.value })} rows={5} maxLength={5000}
                           placeholder="The lamp has burned every night for forty years. Tonight it goes dark."
                           className="resize-y rounded-[var(--radius-control)] border border-line-soft bg-bay px-3 py-2 text-sm leading-relaxed outline-none placeholder:text-faint focus:border-tungsten/60" />
               </Field>
             ) : (
-              <MediaSlotField slot={RECORDING} value={recording} onAdd={(a) => setRecording([a])} onRemove={() => setRecording([])} />
+              <MediaSlotField slot={RECORDING} value={recording} onAdd={(a) => set({ recording: [a] })} onRemove={() => set({ recording: [] })} />
             )}
           </section>
-          {runId ? <Result runId={runId} source={source} /> : (
+          {runId ? <Result key={runId} runId={runId} /> : (
             <p className="text-sm text-muted">
-              {source ? "Pick a model on the right, then start. The take lands here next to the original."
-                : "Add a portrait, a drawing or a clip with a visible face."}
+              {source || star ? "Pick a model on the right, then start. The take lands here next to the original."
+                : "Add a portrait, a drawing or a clip with a visible face, or pick a character."}
             </p>
           )}
         </div>
@@ -136,34 +128,39 @@ export function Lipsync() {
             </ul>
           ) : <p className="text-2xs text-faint">Add who speaks first.</p>}
         </Field>
-        {speech === "script" && <VoicePicker value={voice} onChange={setVoice} label={`Voice (on ${voiceName})`} />}
+        {speech === "script" && (
+          <VoicePicker value={voice} onChange={(v) => set({ voice: v })} label={voice ? `Voice (on ${voiceName})` : "Voice"} allowNone={Boolean(star)}
+                       noneLabel={ownVoice ? `${star!.name}’s own voice` : "The default voice"} />
+        )}
         {!isClip && (
           <Field label="How they move (optional)" htmlFor="lipsync-prompt">
-            <textarea id="lipsync-prompt" value={prompt} onChange={(e) => setPrompt(e.target.value)} rows={2} maxLength={1000}
+            <textarea id="lipsync-prompt" value={prompt} onChange={(e) => set({ prompt: e.target.value })} rows={2} maxLength={1000}
                       placeholder="Leans in and speaks quietly, small hand gestures"
                       className="resize-y rounded-[var(--radius-control)] border border-line-soft bg-bay px-3 py-2 text-sm outline-none placeholder:text-faint focus:border-tungsten/60" />
           </Field>
         )}
         <div className="mt-auto flex flex-col gap-2">
-          <p className="text-2xs text-faint">
-            {problem ?? (body ? `${takes}. ${cost}` : "")}
+          <p className={cn("text-2xs", quote.error ? "text-fault" : "text-faint")}>
+            {body && quoteText(quote, ["generation", "generations"])}
           </p>
-          {confirm !== null ? (
-            <Button tone="primary" onClick={() => void go(confirm)} disabled={start.isPending}>Start for {usd(confirm)}</Button>
-          ) : (
-            <Button tone="primary" onClick={() => void go()} disabled={!body || Boolean(problem) || start.isPending}>
-              Make it speak
-            </Button>
-          )}
+          <Button tone="primary" onClick={() => body && void start.go(body, quote)}
+                  disabled={!body || quote.count == null || Boolean(quote.error) || start.pending}>
+            Make it speak{quotePrice(quote) && ` · ${quotePrice(quote)}`}
+          </Button>
         </div>
       </aside>
     </div>
   );
 }
 
-function Result({ runId, source }: { runId: string; source: SlotAsset | undefined }) {
-  const { data: run } = useLiveRun(runId);
+/** The run's take beside what it was made from: how far it is, the pick between several, then the result. */
+function Result({ runId }: { runId: string }) {
+  const { data: run } = useRun(runId);
+  const spoke = run?.input as { video_asset_id?: string | null; image_asset_id?: string | null } | undefined;
+  const isClip = Boolean(spoke?.video_asset_id);
+  const { data: source } = useAsset(spoke?.video_asset_id ?? spoke?.image_asset_id ?? undefined);
   const answer = useAnswerCheckpoint();
+  const cancel = useCancelRun();
   const [view, setView] = useState<"result" | "source" | "both">("result");
   const result = useRef<HTMLVideoElement>(null);
   const original = useRef<HTMLVideoElement>(null);
@@ -171,7 +168,6 @@ function Result({ runId, source }: { runId: string; source: SlotAsset | undefine
   const assets = new Map(run.steps.flatMap((s) => s.assets).map((a) => [a.id, a]));
   const take = assets.get(String(run.output.asset_id ?? ""));
   const pick = run.steps.find((s) => s.kind === "checkpoint" && s.status === "waiting");
-  const isClip = source?.kind === "video";
 
   // the original clip follows the take, so the two play side by side in step
   const follow = (play: boolean) => {
@@ -180,8 +176,15 @@ function Result({ runId, source }: { runId: string; source: SlotAsset | undefine
     void (play ? original.current.play() : Promise.resolve(original.current.pause())).catch(() => undefined);
   };
 
-  if (run.status === "failed") return <p className="text-sm text-fault">{run.error}</p>;
-  if (run.status === "canceled") return <p className="text-sm text-muted">Canceled.</p>;
+  const everyStep = <Link href={`/runs/${run.id}`} className="text-2xs text-muted hover:text-chalk">See every step</Link>;
+  if (run.status === "failed" || run.status === "canceled") {
+    return (
+      <div className="flex flex-wrap items-center gap-3">
+        <p className={cn("text-sm", run.error ? "text-fault" : "text-muted")}>{run.error || "Canceled."}</p>
+        {everyStep}
+      </div>
+    );
+  }
   if (pick) {
     return (
       <section className="flex flex-col gap-3">
@@ -203,12 +206,24 @@ function Result({ runId, source }: { runId: string; source: SlotAsset | undefine
     );
   }
   if (!take) {
-    const steps = run.steps.filter((s) => s.kind === "generate");
+    const now = run.steps.find((s) => s.kind === "generate" && s.status !== "succeeded");
+    const held = run.steps.some((s) => s.status === "running" && s.generation_status === "unknown");
     return (
-      <p className="flex items-center gap-2 text-sm text-muted">
-        <LoaderCircle className="size-4 animate-spin text-tungsten" aria-hidden />
-        {steps.find((s) => s.status !== "succeeded")?.label ?? "Starting"}
-      </p>
+      <div className="flex flex-wrap items-center gap-3">
+        <p className="flex items-center gap-2 text-sm text-muted" aria-live="polite">
+          <LoaderCircle className="size-4 animate-spin text-tungsten" aria-hidden />
+          {now?.label ?? "Starting"}
+          <span className="tabular text-faint">{run.steps_done} of {run.steps_total} steps</span>
+        </p>
+        {everyStep}
+        <Button size="sm" tone="danger" onClick={() => cancel.mutate(run.id)} disabled={cancel.isPending}>Cancel</Button>
+        {held && (
+          <p className="basis-full text-xs leading-relaxed text-tungsten">
+            The provider hasn&rsquo;t confirmed a take, so it&rsquo;s held: sending it again could be paid twice. Its steps say
+            what to do.
+          </p>
+        )}
+      </div>
     );
   }
   const sourcePane = source && (isClip
@@ -225,10 +240,11 @@ function Result({ runId, source }: { runId: string; source: SlotAsset | undefine
       <div className="flex flex-wrap items-center gap-3">
         <Segmented label="Show" value={view} options={["result", "source", "both"] as const} onChange={setView}
                    render={(v) => (v === "result" ? "Take" : v === "source" ? "Original" : "Side by side")} />
-        <Link href={`/runs/${run.id}`} className="text-2xs text-muted hover:text-chalk">See every step</Link>
+        {everyStep}
       </div>
       {view === "both" ? <div className="grid gap-3 sm:grid-cols-2">{sourcePane}{takePane}</div>
         : view === "source" ? sourcePane : takePane}
+      <Files run={run} asset={take} />
     </section>
   );
 }

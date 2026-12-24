@@ -59,6 +59,18 @@ export function modelsFor(models: ModelSummary[], kind: StudioKind, ops: string[
   );
 }
 
+/** The model a form starts on: one this computer can run now for free when there is one, else the form's pick. */
+export function defaultModel(models: ModelSummary[], preferred?: string): string | undefined {
+  return (models.find((m) => m.id === preferred && m.local_ready) ?? models.find((m) => m.local_ready)
+    ?? models.find((m) => m.id === preferred) ?? models[0])?.id;
+}
+
+/** The model Create video animates a picture with: the one picked there, unless it only takes words. */
+export function modelForPicture(models: ModelSummary[], picked?: string) {
+  const able = modelsFor(models, "video").filter((m) => m.modes.some((mode) => mode.animates));
+  return (picked && modelFor(able, picked)) || able.find((m) => m.id === defaultModel(able, KINDS.video.preferred));
+}
+
 const LINES: Record<string, number> = { "2k": 1440, "4k": 2160 };
 /** A size's lines: "720p" is 720. */
 export const linesOf = (size: string) => LINES[size.toLowerCase()] ?? parseInt(size, 10);

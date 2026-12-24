@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ModelDetail, ModelSummary } from "./api.ts";
-import { footageSizes, modelName } from "./studioKinds.ts";
+import { footageSizes, modelForPicture, modelName } from "./studioKinds.ts";
 
 const models = [
   { id: "kling-4.0", name: "Kling 4.0", replaces: ["kling-3.0", "kling-o3-edit"] },
@@ -11,6 +11,16 @@ const models = [
 test("a take keeps the name of the model that made it, also once that model is gone", () => {
   const names = ["kling-4.0", "kling-3.0", "kling-o3-edit", "gpt-image-2.5", "hunyuan-world-panorama"].map((id) => modelName(models, id));
   assert.deepEqual(names, ["Kling 4.0", "Kling 3.0", "Kling O3 Edit", "GPT Image 2.5", "Hunyuan World Panorama"]);
+});
+
+test("a picture is animated by the model picked for it, or by one that can when that one only takes words", () => {
+  const video = (id: string, animates: boolean, more = {}) => ({ id, output_type: "video", ...more,
+    modes: [{ id: "t2v", ops: ["t2v"], animates: false }, ...(animates ? [{ id: "i2v", ops: ["i2v"], animates }] : [])] });
+  const all = [video("words-only", false), video("kling-4.0", true, { replaces: ["kling-3.0"] }), video("veo-3.1", true)] as unknown as ModelSummary[];
+  const picks = ["kling-4.0", "kling-3.0", "words-only", undefined].map((id) => modelForPicture(all, id)?.id);
+  assert.deepEqual(picks, ["kling-4.0", "kling-4.0", "veo-3.1", "veo-3.1"]);
+  assert.equal(modelForPicture([...all, video("local", true, { local_ready: true })] as unknown as ModelSummary[], "words-only")?.id, "local");
+  assert.equal(modelForPicture([], "kling-4.0"), undefined);
 });
 
 test("an episode's clips can be filmed at the sizes that suit it, and the model's own", () => {

@@ -145,8 +145,9 @@ export function ModelSelect({ id, label = "Model", models, recommended, value, o
   );
 }
 
-/** Starts a run whose price the button showed, so pressing it confirms that spend, then opens the run. */
-export function useStartQuoted(started: string) {
+/** Starts a run whose price the button showed, so pressing it confirms that spend, then opens the run, or gives it to
+ * `then`. */
+export function useStartQuoted(started: string, then?: (run: Run) => void) {
   const router = useRouter();
   const qc = useQueryClient();
   const start = useStartRun();
@@ -154,7 +155,8 @@ export function useStartQuoted(started: string) {
     try {
       const run = await start.mutateAsync({ ...body, confirm_cost_usd: quote.charged });
       toast.success(started);
-      router.push(`/runs/${run.id}`);
+      if (then) then(run);
+      else router.push(`/runs/${run.id}`);
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
         const now = (err.body as { estimate_usd: number }).estimate_usd;

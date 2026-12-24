@@ -201,6 +201,11 @@ async def test_the_library_is_searched_by_name_prompt_file_and_tag(client):
     assert await found("lighthouse dawn") == await found("scotland") == await found("img_2041") == [sent["id"]]
     assert await found("quokka 50%") == [made["id"]] and await found("quokka 5%g") == []  # not a wildcard
     assert {made["id"], sent["id"]} <= set(await found("  "))
+    keeper = (await client.post("/elements", json={"kind": "character", "name": "Ottoline", "images": [
+        {"asset_id": sent["id"]}]})).json()
+    assert await found("ottoline scotland") == [sent["id"]]  # a saved character's pictures, by their name
+    await client.delete(f"/elements/{keeper['id']}")
+    assert await found("ottoline") == []
 
 
 async def test_budget_reserve_caps_and_settle(db):

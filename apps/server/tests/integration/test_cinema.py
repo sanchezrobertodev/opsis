@@ -461,6 +461,67 @@ async def test_characters_keep_their_voices_on_models_that_speak_their_own(clien
     assert take.request["params"].get("generate_audio") is not True
 
 
+async def test_a_line_is_said_again_over_a_take_without_filming(client, in_memory_queue):
+    """The words or a voice changed: they're voiced and lip-synced onto the take there is, as another take of the
+    shot. Nothing is filmed, whatever the film's model and its number of takes."""
+    p = await new_project(client)
+    clip = await upload(client, ROOT / "fixtures" / "videos" / "clip_3s.mp4", "video/mp4")
+    line = {"who": "Narrator", "text": "It never went dark again.", "voice_id": "8dEUmyPMdDdK91vboYih"}
+    shot = {"key": "sone", "prompt": "The lamp at night", "duration": 3, "take_asset_id": clip,
+            "direction": {"dialogue": [line]}}
+    body = {"project_id": p["id"], "model_id": "kling-4.0", "takes": 3, "shots": [shot]}
+    estimate = (await client.post("/pipelines/estimate", json={"recipe": "cinema_takes", "input": body})).json()
+    assert estimate["generations"] == 2  # the line and one lip sync
+    run = await start(client, "cinema_takes", **body)
+    await drain(in_memory_queue)
+    done = await get(client, run["id"])
+    assert done["status"] == "succeeded", done["error"]
+    steps = {s["key"]: s for s in done["steps"]}
+    assert set(steps) == {"line[sone:1]", "track[sone]", "lip[sone:1]"}
+    said = steps["lip[sone:1]"]["output"]["asset_id"]
+    assert done["output"]["takes"] == {"sone": [said]}
+    async with session_scope() as s:
+        lip = await s.get(Generation, uuid.UUID(steps["lip[sone:1]"]["generation_id"]))
+        voice = await s.get(Generation, uuid.UUID(steps["line[sone:1]"]["generation_id"]))
+    assert {"role": "input_video", "asset_id": clip} in [
+        {"role": m["role"], "asset_id": m["asset_id"]} for m in lip.request["media"]]
+    assert voice.request["params"]["voice_id"] == "8dEUmyPMdDdK91vboYih"  # the line's own, not the speaker's
+    takes = (await client.get(f"/projects/{p['id']}/takes")).json()
+    assert [(t["made_by"], t["parent_asset_id"]) for t in takes if t["shot_key"] == "sone"] == [("lipsync", clip)]
+
+    silent = {**shot, "direction": {"dialogue": [{**line, "text": " "}]}}
+    r = await client.post("/pipelines/estimate", json={"recipe": "cinema_takes", "input": {**body, "shots": [silent]}})
+    assert r.status_code == 422 and "write the line" in r.text
+
+
+async def test_new_lines_go_by_the_takes_own_length(client, in_memory_queue):
+    """Not by the shot's setting: an uploaded or extended take can be longer, and is billed and remade as long as it is."""
+    p = await new_project(client)
+    clip = await upload(client, ROOT / "fixtures" / "videos" / "person_5s.mp4", "video/mp4")
+
+    def body(lipsync: str, text: str, duration: int | None, take: str = clip) -> dict:
+        return {"project_id": p["id"], "model_id": "kling-4.0", "lipsync_model_id": lipsync, "shots": [
+            {"key": "sone", "prompt": "The lamp at night", "duration": duration, "take_asset_id": take,
+             "direction": {"dialogue": [{"who": "Narrator", "text": text}]}}]}
+
+    # one moves the take's mouths, the other remakes it from its first frame
+    for lipsync, text in (("sync-lipsync-3", "It never went dark again. " * 8), ("kling-avatar-2", "Dark.")):
+        quotes = [(await client.post("/pipelines/estimate", json={
+            "recipe": "cinema_takes", "input": body(lipsync, text, seconds)})).json()["live_estimate_usd"]
+            for seconds in (1, None, 5, 10)]
+        assert quotes[0] and len(set(quotes)) == 1, (lipsync, quotes)
+    run = await start(client, "cinema_takes", **body("kling-avatar-2", "Dark.", 1))
+    await drain(in_memory_queue)
+    done = await get(client, run["id"])
+    assert done["status"] == "succeeded", done["error"]
+    lip = next(s for s in done["steps"] if s["key"] == "lip[sone:1]")
+    assert lip["output"]["duration_ms"] == pytest.approx(5000, abs=250)
+
+    gone = await client.post("/pipelines/estimate", json={
+        "recipe": "cinema_takes", "input": body("sync-lipsync-3", "Dark.", 5, str(uuid.uuid4()))})
+    assert gone.status_code == 422 and "not found" in gone.text  # before its lines are paid for
+
+
 async def test_h3_speaks_in_the_characters_voice_sample(client, in_memory_queue):
     speech = await upload(client, ROOT / "fixtures" / "audio" / "line.mp3", "audio/mpeg")  # 5.5 s
     nova = await character(client, "Nova", sample=speech)

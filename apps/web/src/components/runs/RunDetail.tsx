@@ -190,10 +190,7 @@ function Output({ run }: { run: Run }) {
             Your models, to place it.{" "}
           </>
         )}
-        <Link href="/library" className="text-chalk underline">
-          Open the library
-        </Link>{" "}
-        to reuse it.
+        <Link href={`/library?asset=${out.id}`} className="text-chalk underline">See it in the library</Link>
       </p>
       {!run.output_current && (
         <p className="mt-1 text-xs text-tungsten">

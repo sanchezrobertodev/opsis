@@ -8111,7 +8111,7 @@ export interface operations {
                 tag?: string | null;
                 /** @description Only 360 panoramas */
                 projection?: "equirectangular" | null;
-                /** @description Words to find in the name, the prompt, the uploaded file's name or the tags; all of them must be there */
+                /** @description Words to find in the name, the prompt, the uploaded file's name, the tags or the name of the saved character it shows; all of them must be there */
                 q?: string | null;
                 limit?: number;
                 cursor?: string | null;

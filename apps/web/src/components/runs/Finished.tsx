@@ -1,10 +1,11 @@
 "use client";
 
-import { Copy, Download, Share2 } from "lucide-react";
+import { Copy, Download, Forward, Share2 } from "lucide-react";
 import { useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import { type Asset, downloadUrl, mediaUrl } from "@/lib/api";
 import type { Run } from "@/lib/runs";
+import { usable, UseIn } from "@/components/library/UseIn";
 import { Button } from "@/components/ui/controls";
 import { canRedo, Redo } from "./Redo";
 
@@ -17,9 +18,10 @@ const FILES: Record<string, { label: string; hint: string }> = {
 };
 const LINK = "inline-flex h-8 items-center gap-2 rounded-[var(--radius-control)] bg-raised px-3 text-xs font-medium hover:bg-line";
 
-/** A result and what comes with it, to save or to hand to another app. */
+/** A result and what comes with it, to save, to hand to another app or to go on with here. */
 export function Files({ run, asset }: { run: Run; asset: Asset }) {
   const name = asset.title ?? run.title;
+  const [using, setUsing] = useState(false);
   return (
     <div className="mt-3 flex flex-wrap gap-2">
       {asset.kind === "video" && <ShareFile key={asset.id} asset={asset} name={name} />}
@@ -32,6 +34,13 @@ export function Files({ run, asset }: { run: Run; asset: Asset }) {
           {f.label}
         </a>
       ))}
+      {usable(asset) && (
+        <Button size="sm" onClick={() => setUsing(true)}>
+          <Forward className="size-4" aria-hidden />
+          Use in…
+        </Button>
+      )}
+      <UseIn asset={asset} open={using} onClose={() => setUsing(false)} />
     </div>
   );
 }
