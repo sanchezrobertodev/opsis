@@ -76,6 +76,27 @@ test("3D files that can't be loaded say so instead of taking the page down", asy
   await expect(page.getByText(/^This world’s file couldn’t be loaded/)).toBeVisible({ timeout: 15_000 });
 });
 
+test("3D blocking: a render gives up on a world whose download stalls", async ({ page, request }) => {
+  const name = `e2e stalled ${Date.now()}`;
+  const headers = { origin: "http://localhost:3000" };
+  const world = await (await request.post(`${API}/uploads`, { headers,
+    multipart: { file: { name: `${name}.ply`, mimeType: "application/octet-stream", buffer: splat() } } })).json();
+  const scene = await (await request.post(`${API}/projects`, { headers, data: { kind: "jutsu3d", title: name, document: {
+    objects: [{ id: "cam", kind: "camera", name: "Camera" }, { kind: "world", name: "Old yard", asset_id: world.id }],
+    active_camera_id: "cam" } } })).json();
+  await page.clock.install();
+  const asked = page.waitForRequest("**/*.ply");
+  await page.route("**/*.ply", () => {}); // never answered
+  await page.goto(`/jutsu3d/${scene.id}`);
+  await asked;
+  const render = page.getByRole("button", { name: "Render", exact: true });
+  await render.click();
+  await expect(render).toBeHidden(); // it shows how far it is instead
+  await page.clock.fastForward(61_000);
+  await expect(page.getByText("Some of the scene is still loading. Try again in a moment.")).toBeVisible();
+  await expect(render).toBeEnabled();
+});
+
 test("Worlds: an uploaded splat world opens and is filmed in 3D blocking", async ({ page, request }) => {
   const place = `e2e yard ${Date.now()}`;
   const up = await request.post(`${API}/uploads`, { headers: { origin: "http://localhost:3000" },

@@ -9,7 +9,7 @@ import { API_URL, type Asset, mediaUrl } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { evaluate, fovFor, LIGHTS, type SceneDoc, trackOf, useScene, useSceneProject } from "@/lib/jutsu3d";
 import { Button, Field, Segmented } from "@/components/ui/controls";
-import { sparkIn, splatsIn } from "@/components/three/Splat";
+import { sparkIn } from "@/components/three/Splat";
 import type { ViewportHandle } from "./Viewport";
 import { OpensFullSize } from "@/components/ui/PictureViewer";
 
@@ -177,7 +177,6 @@ async function viewReady(ref: ViewRef): Promise<ViewportHandle> {
   if (!view) throw new Error("The 3D view didn't open. Reload the page and try again.");
   const loading = () => { let any = false; view.scene.traverse((n) => { any ||= Boolean(n.userData.loading); }); return any; };
   if (!await soon(() => !loading(), 60)) throw new Error("Some of the scene is still loading. Try again in a moment.");
-  await Promise.allSettled(splatsIn(view.scene).map((s) => s.initialized));
   return view;
 }
 

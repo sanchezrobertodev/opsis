@@ -28,18 +28,13 @@ export function sparkIn(scene: THREE.Scene): SparkRenderer | null {
   return found;
 }
 
-/** The splats in a scene. One is there before its file has loaded (see its `initialized`). */
-export function splatsIn(scene: THREE.Scene): SplatMesh[] {
-  const splats: SplatMesh[] = [];
-  scene.traverse((n) => { if (n.userData.splat) splats.push(n as SplatMesh); });
-  return splats;
-}
-
 /** A splat file (.spz or .ply) by URL. Key it by URL: a new file is a new mesh. */
 export function Splat({ url, onLoad, onFail }: { url: string; onLoad?: (mesh: SplatMesh) => void; onFail?: () => void }) {
   const [mesh] = useState(() => {
     const m = new SplatMesh({ url });
-    m.userData.splat = true; // for `splatsIn`
+    m.userData.loading = true; // a render waits for its file, as it does for a model's (`viewReady`)
+    const settled = () => { m.userData.loading = false; };
+    void m.initialized.then(settled, settled);
     return m;
   });
   useEffect(() => {
