@@ -156,3 +156,4 @@ async def test_a_restored_database_doesnt_pay_again_for_what_it_had_under_way(db
         assert "restored from a backup" in (await s.get(PipelineRun, going.id)).error
         assert (await s.execute(text("SELECT shobj_description(oid, 'pg_database') FROM pg_database "
                                      "WHERE datname = current_database()"))).scalar_one() is None  # once only
+        (await s.get(Generation, later.id)).status = GenStatus.canceled  # nothing a later test's reaper would send

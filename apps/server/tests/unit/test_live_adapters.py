@@ -669,6 +669,25 @@ async def test_runpod_comfy_finds_a_forgotten_jobs_result_in_its_upload_slot(wan
 
 
 @respx.mock
+async def test_runpod_comfy_never_guesses_which_output_a_forgotten_job_left_where(wan_core, tmp_path, monkeypatch):
+    """The worker fills several slots by size, not in the template's order: a human checks such a job, as before."""
+    monkeypatch.setattr(get_settings(), "fal_key", "fal-key")
+    both = (tmp_path / "t.map.yaml").read_text() + "  - {node: '2', kind: image}\n"
+    (tmp_path / "t.map.yaml").write_text(both)
+    url = "https://v3b.fal.media/files/up/one.bin"
+    respx.post(url__startswith="https://rest.fal.ai/storage/upload/initiate").respond(200, json={
+        "upload_url": "https://v3b.fal.media/files/up/slot?signature=s", "file_url": url})
+    respx.get(ENDPOINT).respond(200, json={"workers": {"min": 0, "max": 1}})
+    respx.post(f"{RP}/ep1/run").respond(200, json={"id": "j9", "status": "IN_QUEUE"})
+    res = await wan_core.submit(route(endpoint="t"), "t", {"prompt": "a fox"}, client_ref="c1")
+    assert res.raw["upload_slots"] == 2
+    respx.get(f"{RP}/ep1/status/j9").respond(404)
+    respx.get(url).respond(200, content=b"which one?")
+    with pytest.raises(ProviderError, match="RunPod dashboard"):
+        await wan_core.poll(route(), res.job_id)
+
+
+@respx.mock
 async def test_runpod_comfy_submits_without_slots_when_fal_cant_make_them(wan_core, monkeypatch):
     respx.get(ENDPOINT).respond(200, json={"workers": {"min": 0, "max": 1}})
     submit = respx.post(f"{RP}/ep1/run").respond(200, json={"id": "j6", "status": "IN_QUEUE"})

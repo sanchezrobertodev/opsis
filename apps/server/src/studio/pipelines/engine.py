@@ -440,7 +440,9 @@ async def execute_step(session: AsyncSession, step: PipelineStep, run: PipelineR
 
 async def _execute_step(session: AsyncSession, step: PipelineStep, run: PipelineRun) -> list[uuid.UUID]:
     if step.kind == StepKind.generate:
-        if "_reword" in step.input:  # once: a stale copy of this job finds the reworded take already rendering
+        # once: a stale copy of this job finds the reworded take already rendering. And only while its run is going:
+        # in one that ended (failed, or stopped after a restore) the refused take settles as refused, and nothing is paid
+        if "_reword" in step.input and run.status not in RUN_DONE:
             await _reword(session, step, run)
         return []
     ops = {StepKind.local: LOCAL_OPS, StepKind.llm: LLM_OPS}.get(step.kind, {})

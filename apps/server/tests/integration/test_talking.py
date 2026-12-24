@@ -4,7 +4,6 @@ script redoing only the voice and the lipsync, and a comparison across models th
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
@@ -17,7 +16,7 @@ from studio.db.models import Generation, PipelineRun, PipelineStep, RunStatus
 from studio.db.session import session_scope
 from studio.pipelines.recipes.talking import sync_key
 from studio.registry.loader import get_registry
-from studio.worker.tasks.maintenance import reap
+from studio.worker.tasks.pipeline import defer_advance
 
 ROOT = Path(__file__).resolve().parents[4]
 PICTURE = ROOT / "fixtures" / "images" / "keyframe.png"
@@ -133,7 +132,7 @@ async def test_a_talking_shot_that_names_a_replaced_model_finishes_on_its_succes
         step.key, take = sync_key(1, "kling-avatar-2"), step.generation_id
         stuck = await s.get(PipelineRun, uuid.UUID(run["id"]))
         stuck.status, stuck.output, stuck.finished_at = RunStatus.running, {}, None
-    await reap(datetime.now(UTC) + timedelta(minutes=5))
+    await defer_advance(uuid.UUID(run["id"]))  # as the reaper does for a run that looks stuck
     await drain(in_memory_queue)
     again = await get(client, run["id"])
     assert again["status"] == "succeeded" and again["output"]["asset_id"] == done["output"]["asset_id"]
