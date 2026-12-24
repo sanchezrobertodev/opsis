@@ -5,7 +5,8 @@
     uv run python scripts/restore_db.py --replace --file <dump> --yes   # make that dump the live database
 
 --replace needs the API and worker stopped. It restores into a new database and swaps it in by renaming; the
-database it replaces is kept as studio_before_restore_<time> until you drop it yourself.
+database it replaces is kept as studio_before_restore_<time> until you drop it yourself. Takes and runs that were
+waiting or running when the dump was made are stopped as the worker starts, so they aren't paid for twice.
 """
 
 from __future__ import annotations
@@ -45,6 +46,7 @@ def main() -> int:
             return 1
         kept = backups.replace(dump)
         print(f"Restored {dump.name}. The previous database is kept as {kept}; drop it when you're sure.")
+        print("Takes and runs that were under way when it was made stop as the worker starts; retry what you still need.")
         return 0
     except backups.BackupError as exc:
         print(f"Restore failed: {exc}")

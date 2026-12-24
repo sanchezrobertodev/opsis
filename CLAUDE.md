@@ -373,6 +373,9 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
 - Revising a run while a checkpoint waits updates that checkpoint's question in place; it keeps waiting.
 
 ## Spending
+- A run's cap is `budget_policies.default_run_cap_usd` (Settings > "Limit per run") unless it's started with its own
+  `cap_usd`. A start or a retry that needs more is refused with `needs_cap_usd`; the web asks once for all of them
+  (`lib/runs.ts:askingForRoom`) and sends it again with a cap that fits.
 - Settings shows provider balances (`GET /budget/balances`, `studio/budget/balances.py`: fal, RunPod, Runway and
   ElevenLabs report one; free reads kept for a minute; the others link to their billing pages) and where the money
   went (`GET /budget/breakdown`): ledger charges by studio feature (`studio/budget/features.py`: the run's recipe, the
@@ -446,7 +449,8 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
   sandboxed (`Content-Security-Policy: sandbox`, `nosniff`) only from the caller's own folder (checked on the resolved
   path). Uploads keep a media extension (anything else is stored as `.bin`), refuse SVG and playlists or file lists
   (`hls`, `dash`, `concat`: ffmpeg would read the files they name), and are refused by `Content-Length` before the
-  body is read.
+  body is read. A clip or recording that doesn't say how long it is gets measured (`ffmpeg.measured_ms`) or refused: prices
+  and length limits count on it.
 
 ## Backups and schema checks
 - `scripts/schedule_tasks.ps1` registers two Windows scheduled tasks (`-Remove` takes them away): the database
@@ -454,7 +458,9 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
 - Backups (`studio/ops/backups.py`) run `pg_dump -Fc` inside the Postgres container (Docker must be up), keep 14
   days in `data/backups/`, and are only kept once `pg_restore --list` reads them. Restores never drop anything:
   `--check` uses a scratch database; `--replace --yes` (API and worker stopped) restores into a new database and
-  swaps it in, keeping the old one as `studio_before_restore_<time>`.
+  swaps it in, keeping the old one as `studio_before_restore_<time>`. It leaves a comment on the restored database, and
+  the worker's next start (`maintenance.stop_restored_work`) stops the takes that waited and the runs that were going
+  when it was dumped, so nothing made since is paid for twice.
 - **Media is not in the database.** `data/media/` (every asset) needs its own copy, e.g.
   `robocopy data\media <drive>:\opsis-media /MIR` to an external drive; a restored database pointing at missing files
   shows broken assets.
@@ -552,7 +558,8 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
   `comfy_local` route (YAML merge `<<: *wan_core`) for your own ComfyUI.
   Results go to a fal storage upload slot the adapter makes per output at submit (`uploads`, kept a day, where RunPod
   keeps an inline result 30 minutes; `WAN_CORE_INLINE_MB`, 0 from the next image, 5 MB up to 0.4.0) and are ingested
-  from its link; any whose upload fails (up to 20 MB), or all without `FAL_KEY`, come back inline as base64.
+  from its link; any whose upload fails (up to 20 MB), or all without `FAL_KEY`, come back inline as base64. The links are
+  parked with the job (ResultStore), so a job RunPod has forgotten is still found at fal.
 
 - `elevenlabs`: Eleven v4 TTS (with word timings), sound effects, music and the voice changer (speech to speech,
   `eleven-voice-changer`, op `voice_change`, $0.12/min) (`ELEVENLABS_API_KEY`). The API is synchronous, so submit

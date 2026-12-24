@@ -19,6 +19,7 @@ from studio.api.schemas import (
     RunCreate,
     RunEstimateOut,
     RunOut,
+    RunRetry,
     RunRevise,
     RunSummary,
     StepOut,
@@ -64,6 +65,9 @@ from studio.registry.loader import Registry, get_registry
 from studio.worker.tasks.pipeline import apply, defer_advance
 
 router = APIRouter(prefix="/pipelines", tags=["pipelines"])
+
+# a Claude step starts only when its longest answer fits the run's cap, well over the typical one an estimate prices
+LONGEST_ANSWER = Decimal("0.40")
 
 
 @router.get("/recipes", response_model=list[RecipeOut])
@@ -147,7 +151,7 @@ async def start_run(body: RunCreate, session: AsyncSession = Depends(get_session
     estimate = Decimal(str(est.estimate_usd))
     if estimate > Decimal(str(est.cap_usd)):
         raise GenerationRequestError([f"this run is estimated at ${estimate:.2f}, over its ${est.cap_usd:.2f} cap; "
-                                      "raise the cap to start it"])
+                                      "raise the cap to start it"], needs_cap_usd=estimate)
     policy = await guard.get_policy(session, user.id)
     if guard.needs_confirmation(estimate, policy.confirm_over_usd, body.confirm_cost_usd):
         raise ConfirmationRequired(estimate, f"recipe:{recipe.id}", policy.confirm_over_usd)
@@ -289,16 +293,22 @@ async def cancel(run_id: uuid.UUID, session: AsyncSession = Depends(get_session)
 @router.get("/{run_id}/retry/estimate", response_model=RunEstimateOut, responses={422: {"model": ValidationProblem}})
 async def retry_estimate(run_id: uuid.UUID, session: AsyncSession = Depends(get_session),
                          user: User = Depends(current_user)) -> RunEstimateOut:
-    """What a retry makes: the takes of the failed and canceled steps, and of those that never started. Steps the
-    plan adds once those finish aren't known yet; they start only within the run's cap."""
-    run = await _owned(session, user, run_id)
+    """What a retry makes: the takes and Claude's writing of the failed and canceled steps, and of those that never
+    started. Steps the plan adds once those finish aren't known yet; they start only within the run's cap."""
+    return await _retry_estimate(session, user, await _owned(session, user, run_id))
+
+
+async def _retry_estimate(session: AsyncSession, user: User, run: PipelineRun) -> RunEstimateOut:
     steps = (await session.execute(select(PipelineStep).where(
-        PipelineStep.run_id == run.id, PipelineStep.kind == StepKind.generate,
+        PipelineStep.run_id == run.id, PipelineStep.kind.in_([StepKind.generate, StepKind.llm]),
         PipelineStep.status.in_([StepStatus.failed, StepStatus.canceled, StepStatus.pending]))
         .order_by(PipelineStep.sort))).scalars().all()
     reg = get_registry()
-    jobs = []
+    jobs, claude = [], []
     for st in steps:
+        if st.kind == StepKind.llm:
+            claude.append(".".join(st.input["op"].rsplit("_", 1)))  # faceless_script -> its ledger purpose
+            continue
         media = [(m["role"], str(m["asset_id"])) for m in st.input.get("media") or []]
         roles = tuple(r for r, _ in media)
         prompt = st.input.get("prompt") or ""
@@ -310,16 +320,28 @@ async def retry_estimate(run_id: uuid.UUID, session: AsyncSession = Depends(get_
                                prompt_chars=len(prompt), media=tuple(media)))
     policy = await guard.get_policy(session, user.id)
     cap = run.cap_usd if run.cap_usd is not None else policy.default_run_cap_usd
-    return await _priced(session, user, jobs, json.dumps(run.input), reg, cap)
+    return await _priced(session, user, jobs, json.dumps(run.input), reg, cap, claude)
 
 
-@router.post("/{run_id}/retry", response_model=RunOut)
-async def retry(run_id: uuid.UUID, session: AsyncSession = Depends(get_session),
+@router.post("/{run_id}/retry", response_model=RunOut, responses={422: {"model": ValidationProblem}})
+async def retry(run_id: uuid.UUID, body: RunRetry | None = None, session: AsyncSession = Depends(get_session),
                 user: User = Depends(current_user)) -> RunOut:
     """Try the failed steps again. Finished steps are kept, so only what failed is redone (and paid for)."""
     run = await _owned(session, user, run_id, lock=True)
     if run.status not in (RunStatus.failed, RunStatus.canceled):
         raise HTTPException(409, "only failed or canceled runs can be retried")
+    if body and body.cap_usd is not None:
+        run.cap_usd = Decimal(str(body.cap_usd))
+    try:
+        est = await _retry_estimate(session, user, run)
+    except GenerationRequestError:  # a step that can't be priced says why itself when it starts
+        est = None
+    if est and est.estimate_usd:
+        spent = await run_spent(session, run)
+        needs = spent + Decimal(str(est.estimate_usd)) + (LONGEST_ANSWER if est.claude_usd else 0)
+        if needs > Decimal(str(est.cap_usd)):  # it would only fail again at the same step
+            raise GenerationRequestError([f"this run spent ${spent:.2f} and needs about ${needs:.2f} in all, over its "
+                                          f"${est.cap_usd:.2f} cap; raise the cap to go on"], needs_cap_usd=needs)
     await retry_run(session, run)
     await session.commit()
     await defer_advance(run.id)

@@ -136,7 +136,8 @@ app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(mcp_tools.hosts()))
 
 @app.exception_handler(GenerationRequestError)
 async def _invalid(_: Request, exc: GenerationRequestError) -> JSONResponse:
-    body = ValidationProblem(errors=exc.errors, candidates=[CandidateOut(**c) for c in exc.candidates])
+    body = ValidationProblem(errors=exc.errors, candidates=[CandidateOut(**c) for c in exc.candidates],
+                             needs_cap_usd=exc.needs_cap_usd)
     return JSONResponse(status_code=422, content=body.model_dump(mode="json"))
 
 

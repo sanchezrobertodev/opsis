@@ -90,6 +90,8 @@ podman run --rm --pod opsis --env-file .env -e DATABASE_URL=postgresql+asyncpg:/
   -w /app/apps/server localhost/opsis-server:latest alembic upgrade head
 systemctl --user start opsis-worker opsis-api opsis-web opsis-codex opsis-backup.timer
 ```
+What was waiting or running when the dump was made is stopped as the worker starts: most of it has been made, and paid
+for, since. Those takes and runs say so; check your provider's page or the media folder, then retry only what's missing.
 The database it replaces is kept as `studio_before_restore_<time>` until you drop it. A dump made by a newer version
 than the image can't be migrated down (alembic can't find its revision): deploy that version, or roll back below.
 

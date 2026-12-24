@@ -262,6 +262,34 @@ async def test_a_runs_cap_stops_a_take_however_cheap(client, in_memory_queue):
     assert done["steps"][0]["generation_id"] is None  # nothing was created, so nothing was sent
 
 
+async def test_a_run_over_its_cap_starts_and_goes_on_once_the_cap_is_raised(client, in_memory_queue):
+    from test_pipelines import drain, get
+
+    from studio.db.models import PipelineRun
+
+    usual = (await client.get("/budget")).json()["default_run_cap_usd"]
+    assert (await client.patch("/budget", json={"default_run_cap_usd": 0.01})).json()["default_run_cap_usd"] == 0.01
+    body = {"recipe": "sequence", "input": {
+        "model_id": "seedance-2.6-flash", "shots": [{"prompt": "a lighthouse at dusk", "duration": 4}]}}
+    try:
+        price = (await client.post("/pipelines/estimate", json=body)).json()["estimate_usd"]
+        r = await client.post("/pipelines", json=body)
+        assert r.status_code == 422 and r.json()["needs_cap_usd"] == price and "over its $0.01 cap" in r.json()["errors"][0]
+    finally:
+        await client.patch("/budget", json={"default_run_cap_usd": usual})
+    run_id = (await client.post("/pipelines", json={**body, "cap_usd": 1})).json()["id"]
+    async with session_scope() as s:  # as if its earlier takes had used it up
+        (await s.get(PipelineRun, uuid.UUID(run_id))).cap_usd = Decimal("0.01")
+    await drain(in_memory_queue)
+    assert (await get(client, run_id))["status"] == "failed"
+
+    r = await client.post(f"/pipelines/{run_id}/retry")  # it would fail again at the same take
+    assert r.status_code == 422 and r.json()["needs_cap_usd"] == price
+    assert (await get(client, run_id))["status"] == "failed"
+    r = await client.post(f"/pipelines/{run_id}/retry", json={"cap_usd": 2})
+    assert r.status_code == 200 and (r.json()["status"], r.json()["cap_usd"]) == ("running", 2)
+
+
 async def test_an_unreadable_status_parks_the_take_instead_of_paying_again(client, http, mp4_bytes):
     """The status call fails with 401 (a rotated key) while the accepted job runs: no failover, a human decides."""
     routes = mock_replicate(http, mp4_bytes)

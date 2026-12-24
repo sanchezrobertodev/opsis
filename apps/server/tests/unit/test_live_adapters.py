@@ -645,6 +645,30 @@ async def test_runpod_comfy_gives_big_results_an_upload_slot_and_ingests_from_it
 
 
 @respx.mock
+async def test_runpod_comfy_finds_a_forgotten_jobs_result_in_its_upload_slot(wan_core, tmp_path, monkeypatch):
+    """RunPod keeps a job for 30 minutes, fal its file for a day: a computer asleep in between still gets the clip."""
+    monkeypatch.setattr(get_settings(), "fal_key", "fal-key")
+    url = "https://v3b.fal.media/files/up/late.mp4"
+    respx.post(url__startswith="https://rest.fal.ai/storage/upload/initiate").respond(200, json={
+        "upload_url": "https://v3b.fal.media/files/up/slot?signature=s", "file_url": url})
+    respx.get(ENDPOINT).respond(200, json={"workers": {"min": 0, "max": 1}})
+    respx.post(f"{RP}/ep1/run").respond(200, json={"id": "j8", "status": "IN_QUEUE"})
+    job = (await wan_core.submit(route(endpoint="t"), "t", {"prompt": "a fox"}, client_ref="c1")).job_id
+    assert all(b"signature" not in f.read_bytes() for f in wan_core.store.root.rglob("*") if f.is_file())
+    respx.get(f"{RP}/ep1/status/j8").respond(404)
+
+    file = respx.get(url).respond(404)  # it never uploaded one: still a job for a human to check
+    with pytest.raises(ProviderError, match="RunPod dashboard"):
+        await wan_core.poll(route(), job)
+    file.respond(200, content=b"late-mp4", headers={"content-type": "video/mp4"})
+    done = await wan_core.poll(route(), job)
+    assert done.status == "succeeded" and not done.usage  # its price stays the estimate
+    dest = tmp_path / "late.mp4"
+    assert await wan_core.download(route(), done.outputs[0], dest, tmp_path) == "video/mp4"
+    assert dest.read_bytes() == b"late-mp4"
+
+
+@respx.mock
 async def test_runpod_comfy_submits_without_slots_when_fal_cant_make_them(wan_core, monkeypatch):
     respx.get(ENDPOINT).respond(200, json={"workers": {"min": 0, "max": 1}})
     submit = respx.post(f"{RP}/ep1/run").respond(200, json={"id": "j6", "status": "IN_QUEUE"})

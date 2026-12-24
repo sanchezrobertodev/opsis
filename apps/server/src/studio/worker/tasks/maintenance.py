@@ -25,6 +25,7 @@ from studio.db.session import session_scope
 from studio.domain import fsm
 from studio.domain.enums import AttemptStatus, ErrorClass, GenStatus
 from studio.domain.removal import retry_purges
+from studio.ops.backups import RESTORED
 from studio.providers.common import results_root
 from studio.storage.local import get_storage
 from studio.worker.app import Q_MAINT, app
@@ -53,6 +54,36 @@ TEMP_LEFTOVER = timedelta(days=1)
 # a synchronous provider's parked result (ResultStore): ingest copied it into the library long ago, and no job runs
 # anywhere near this long (the longest route timeout is 2 h)
 PARKED_RESULT = timedelta(days=2)
+STOPPED_BY_RESTORE = ("stopped: the database was restored from a backup, and this may have been made since. Check what "
+                      "you have, then retry only what's missing")
+
+
+async def stop_restored_work() -> None:
+    """Run before the queue starts. A database just put back from a dump (`backups.replace` marks it) still has the
+    takes that waited and the runs that were going when it was dumped, and most were made and paid for since: stop
+    them, so only what the user retries is paid for. Takes already at a provider are still followed to their result, and
+    anything made since the restore (by an older version that doesn't look at the mark) is left alone."""
+    async with session_scope() as s:
+        name, mark = (await s.execute(text(
+            "SELECT datname, shobj_description(oid, 'pg_database') FROM pg_database "
+            "WHERE datname = current_database()"))).one()
+        if not (mark or "").startswith(RESTORED):
+            return
+        at = datetime.fromisoformat(mark.removeprefix(RESTORED))
+        runs = (await s.execute(select(PipelineRun).where(PipelineRun.status == RunStatus.running,
+                                                          PipelineRun.created_at < at).with_for_update())).scalars().all()
+        for run in runs:
+            run.status, run.error, run.finished_at = RunStatus.failed, STOPPED_BY_RESTORE, datetime.now(UTC)
+            for step in (await s.execute(select(PipelineStep).where(  # its takes settle into theirs, as below
+                    PipelineStep.run_id == run.id, PipelineStep.kind != StepKind.generate,
+                    PipelineStep.status == StepStatus.running))).scalars():
+                step.status, step.finished_at = StepStatus.canceled, run.finished_at
+        takes = (await s.execute(select(Generation).where(Generation.status == GenStatus.queued,
+                                                          Generation.created_at < at).with_for_update())).scalars().all()
+        for gen in takes:
+            await fsm.transition(s, gen, GenStatus.canceled, error=(ErrorClass.internal, STOPPED_BY_RESTORE))
+        await s.execute(text(f'COMMENT ON DATABASE "{name}" IS NULL'))
+    log.warning("this database was restored from a dump: stopped %d runs and %d waiting takes", len(runs), len(takes))
 
 
 @app.periodic(cron="* * * * *")

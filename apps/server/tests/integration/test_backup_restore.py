@@ -45,3 +45,7 @@ def test_dump_check_and_replace_keep_every_row_and_drop_nothing(trial, tmp_path)
     kept = backups.replace(dump, trial)
     assert backups._psql(trial, "select count(*) from notes", TRIAL).strip() == "5"  # back to the dump
     assert backups._psql(trial, "select count(*) from notes", kept).strip() == "6"  # the replaced one is kept
+    marks = [backups._psql(trial, "select shobj_description(oid, 'pg_database') from pg_database "
+                                  f"where datname = '{name}'").strip() for name in (TRIAL, kept)]
+    # the worker stops what the dump had under way (test_reaper.py)
+    assert marks[0].startswith(backups.RESTORED) and marks[1] == ""

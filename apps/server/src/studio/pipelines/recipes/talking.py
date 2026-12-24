@@ -210,7 +210,7 @@ class TalkingShotRecipe(Recipe):
             spec = reg.models[m.model_id]
             mode = lipsync_mode(spec, inp.source)
             assert mode is not None
-            key = sync_key(i, spec.id)
+            key = sync_key(i, m.model_id)  # as asked for: a retired id's successor answers to it
             keys.append(key)
             specs.append(StepSpec(key, StepKind.generate, f"{spec.name}: lip sync",
                                   self._sync_step(inp, spec, mode, dict(m.params), audio), deps,

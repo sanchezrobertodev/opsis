@@ -96,6 +96,23 @@ async def test_seedance_uses_its_reference_tokens(client):
     assert e["compiled_prompt"].startswith("Kite (@Image1), a red kite, over the bay")
 
 
+async def test_a_picture_goes_once_however_often_the_request_names_it(client):
+    """Added by hand and mentioned, or shared by two mentions: one copy, and every name points at its number."""
+    maya = await make_element(client, "Maya", images=2)
+    first, second = (i["asset"]["id"] for i in maya["images"])
+    twin = await client.post("/elements", json={"kind": "character", "name": "Twin", "description": "her sister",
+                                                "images": [{"asset_id": second, "view": "front"}]})
+    assert twin.status_code == 201, twin.text
+    r = await client.post("/generations", json={
+        "model_id": "seedance-2.6", "mode": "omni_reference", "prompt": "@maya waves to @twin", "params": {"duration": 4},
+        "media": [{"role": "image_references", "asset_id": first}]})
+    assert r.status_code == 201, r.text
+    sent = [m["asset_id"] for m in r.json()["request"]["media"] if m["role"] == "image_references"]
+    assert sent == [first, second]
+    words = r.json()["request"]["compiled_prompt"]
+    assert "Maya (@Image1, @Image2)" in words and "Twin (@Image2)" in words
+
+
 async def test_modes_without_reference_slots_describe_in_words(client):
     await make_element(client, "Ash", description="a tall man in a grey coat")
     e = await estimate(client, model_id="veo-3.1", mode="t2v", prompt="@ash waits on the platform", params={"duration": 8})

@@ -68,7 +68,7 @@ async def save_derived(
     )
     session.add(asset)
     await session.flush()
-    for parent_id, relation in parents:
+    for parent_id, relation in dict.fromkeys(parents):  # the same file twice in one role is one parent
         session.add(AssetLineage(child_asset_id=asset_id, parent_asset_id=parent_id, relation=relation,
                                  pipeline_run_id=pipeline_run_id))
     await fsm.emit(session, user_id=user_id, topic="asset", type="asset.created", subject_id=asset_id,

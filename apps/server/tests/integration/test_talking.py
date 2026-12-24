@@ -13,6 +13,7 @@ from test_pipelines import drain, get, start
 from studio.api.main import app as api
 from studio.db.models import Generation
 from studio.db.session import session_scope
+from studio.registry.loader import get_registry
 
 ROOT = Path(__file__).resolve().parents[4]
 PICTURE = ROOT / "fixtures" / "images" / "keyframe.png"
@@ -109,3 +110,14 @@ async def test_comparing_models_waits_for_a_pick(client, in_memory_queue):
     await drain(in_memory_queue)
     done = await get(client, run["id"])
     assert done["status"] == "succeeded" and done["output"]["asset_id"] == choice
+
+
+async def test_a_talking_shot_that_names_a_replaced_model_finishes_on_its_successor(client, in_memory_queue, monkeypatch):
+    monkeypatch.setattr(get_registry().models["kling-avatar-2"], "replaces", ["avatar-old"])
+    picture = await upload(client, PICTURE, "image/png")
+    run = await start(client, "talking_shot", image_asset_id=picture["id"], script="Hello there.",
+                      models=[{"model_id": "avatar-old"}])
+    await drain(in_memory_queue)
+    done = await get(client, run["id"])
+    assert done["status"] == "succeeded", done["error"]
+    assert done["output"]["asset_id"]
