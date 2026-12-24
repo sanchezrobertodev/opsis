@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api, type Asset, ASSET_KIND, downloadUrl, mediaUrl, pictureOf, unwrap } from "@/lib/api";
 import { cn, seconds } from "@/lib/cn";
-import { useDraft } from "@/lib/draft";
+import { slotOf, useDraft } from "@/lib/draft";
 import {
   useAsset,
   useContinueFromLastFrame,
@@ -38,8 +38,13 @@ const RELATION_LABEL: Record<string, string> = {
   mask: "Mask",
 };
 
-/** Full view of one asset: player, the settings that made it, and what it was made from. */
-export function AssetViewer({ asset: initial, onClose }: { asset: Asset | null; onClose: () => void }) {
+const ADDED = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+const TAG_LABEL: Record<string, string> = { driving: "Movement clip" }; // the studio's own tag (see MediaSlots)
+
+/** Full view of one asset: player, its name and tags, the settings that made it, and what it was made from. */
+export function AssetViewer({ asset: initial, onClose, onOpen }: {
+  asset: Asset | null; onClose: () => void; onOpen: (asset: Asset) => void;
+}) {
   const ref = useRef<HTMLDialogElement>(null);
   const { data: fresh } = useAsset(initial?.id);
   const asset = fresh ?? initial;
@@ -70,7 +75,10 @@ export function AssetViewer({ asset: initial, onClose }: { asset: Asset | null; 
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    if (initial && !el.open) el.showModal();
+    if (initial && !el.open) {
+      el.showModal(); // it focuses the first control: the player, or without one the name, as if to rename it
+      el.querySelector<HTMLElement>("[data-autofocus]")?.focus();
+    }
     if (!initial && el.open) el.close();
   }, [initial]);
 
@@ -81,6 +89,8 @@ export function AssetViewer({ asset: initial, onClose }: { asset: Asset | null; 
     params?: Record<string, unknown>;
     original_filename?: string;
   };
+
+  const playable = asset?.kind === "video" || asset?.kind === "mask_video" || asset?.kind === "audio";
 
   return (
     <dialog
@@ -116,11 +126,12 @@ export function AssetViewer({ asset: initial, onClose }: { asset: Asset | null; 
 
           <aside className="flex min-h-0 flex-col border-l border-line-soft">
             <div className="flex items-start gap-3 border-b border-line-soft p-5">
-              <h2 className="type-title line-clamp-2 flex-1 text-base">{asset.title ?? "Untitled"}</h2>
+              <Name key={asset.id} asset={asset} />
               <button
                 type="button"
                 onClick={onClose}
                 aria-label="Close"
+                data-autofocus={playable ? undefined : true}
                 className="grid size-8 shrink-0 place-items-center rounded-full text-muted hover:bg-raised hover:text-chalk"
               >
                 <X className="size-4" aria-hidden />
@@ -172,8 +183,11 @@ export function AssetViewer({ asset: initial, onClose }: { asset: Asset | null; 
                     <FragmentRow key={k} label={k.replace(/_/g, " ")} value={String(v)} />
                   ))}
                   {meta.original_filename && <FragmentRow label="File" value={meta.original_filename} />}
+                  <FragmentRow label="Added" value={ADDED.format(new Date(asset.created_at))} />
                 </dl>
               </section>
+
+              <Tags key={asset.id} asset={asset} />
 
               <LikenessChecks asset={asset} mentions={made?.request.mentions} title="Likeness" />
 
@@ -182,7 +196,7 @@ export function AssetViewer({ asset: initial, onClose }: { asset: Asset | null; 
                   <h3 className="mb-1.5 text-xs text-muted">Made from</h3>
                   <ul className="flex flex-wrap gap-2">
                     {lineage.parents.map((e) => (
-                      <LineageThumb key={`${e.parent_asset_id}-${e.relation}`} id={e.parent_asset_id} relation={e.relation} />
+                      <LineageThumb key={`${e.parent_asset_id}-${e.relation}`} id={e.parent_asset_id} relation={e.relation} onOpen={onOpen} />
                     ))}
                   </ul>
                 </section>
@@ -192,7 +206,7 @@ export function AssetViewer({ asset: initial, onClose }: { asset: Asset | null; 
                   <h3 className="mb-1.5 text-xs text-muted">Used in</h3>
                   <ul className="flex flex-wrap gap-2">
                     {lineage.children.map((e) => (
-                      <LineageThumb key={`${e.child_asset_id}-${e.relation}`} id={e.child_asset_id} relation={e.relation} />
+                      <LineageThumb key={`${e.child_asset_id}-${e.relation}`} id={e.child_asset_id} relation={e.relation} onOpen={onOpen} />
                     ))}
                   </ul>
                 </section>
@@ -205,7 +219,7 @@ export function AssetViewer({ asset: initial, onClose }: { asset: Asset | null; 
                   tone="primary"
                   size="sm"
                   onClick={() => {
-                    addMedia("video", "start_image", { id: asset.id, kind: "image", thumb: asset.thumb_url, url: asset.url, title: asset.title }, 1);
+                    addMedia("video", "start_image", slotOf(asset), 1);
                     setDraft("video", { mode: "i2v" });
                     onClose();
                     router.push("/create/video");
@@ -239,7 +253,7 @@ export function AssetViewer({ asset: initial, onClose }: { asset: Asset | null; 
                   size="sm"
                   onClick={() => {
                     patch.mutate({ id: asset.id, add_tags: ["driving"] });
-                    addMedia("motion", "driving_video", { id: asset.id, kind: "video", thumb: asset.thumb_url, url: asset.url, title: asset.title }, 1);
+                    addMedia("motion", "driving_video", slotOf(asset), 1);
                     onClose();
                     router.push("/motion-transfer");
                   }}
@@ -310,6 +324,70 @@ export function AssetViewer({ asset: initial, onClose }: { asset: Asset | null; 
   );
 }
 
+/** The file's name, changed in place: Enter or leaving it saves, Escape puts the old one back. */
+function Name({ asset }: { asset: Asset }) {
+  const patch = usePatchAsset();
+  const [text, setText] = useState(asset.title ?? "");
+  function save() {
+    const title = text.trim().replace(/\s+/g, " ");
+    if (!title) setText(asset.title ?? "");
+    else if (title !== asset.title) patch.mutate({ id: asset.id, title });
+  }
+  return (
+    <textarea
+      value={text}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={save}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          e.currentTarget.blur();
+        } else if (e.key === "Escape" && text !== (asset.title ?? "")) {
+          e.preventDefault(); // or it closes the file
+          setText(asset.title ?? "");
+        }
+      }}
+      aria-label="Name"
+      placeholder="Untitled"
+      title="Change the name"
+      maxLength={200}
+      rows={2}
+      className="type-title -m-1.5 max-h-28 min-w-0 flex-1 resize-none rounded-[var(--radius-control)] border border-transparent bg-transparent p-1.5 text-base outline-none [field-sizing:content] scrollbar-quiet placeholder:text-faint hover:border-line-soft focus:border-tungsten/60"
+    />
+  );
+}
+
+/** Words of your own to find the file by. */
+function Tags({ asset }: { asset: Asset }) {
+  const patch = usePatchAsset();
+  const [text, setText] = useState("");
+  return (
+    <section>
+      <h3 className="mb-1.5 text-xs text-muted">Tags</h3>
+      <div className="flex flex-wrap items-center gap-1.5">
+        {asset.tags.map((t) => (
+          <span key={t} className="flex min-w-0 items-center gap-0.5 rounded-full bg-raised py-0.5 pr-0.5 pl-2.5 text-xs">
+            <span className="truncate">{TAG_LABEL[t] ?? t}</span>
+            <button type="button" aria-label={`Remove the tag ${TAG_LABEL[t] ?? t}`}
+                    onClick={() => patch.mutate({ id: asset.id, tags: asset.tags.filter((x) => x !== t) })}
+                    className="grid size-6 shrink-0 place-items-center rounded-full text-faint hover:bg-line hover:text-chalk">
+              <X className="size-3" aria-hidden />
+            </button>
+          </span>
+        ))}
+        <form onSubmit={(e) => {
+          e.preventDefault();
+          if (text.trim()) patch.mutate({ id: asset.id, add_tags: [text.trim()] }, { onSuccess: () => setText("") });
+        }}>
+          <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Add a tag" aria-label="Add a tag"
+                 maxLength={64} enterKeyHint="done"
+                 className="h-7 w-28 rounded-full border border-line-soft bg-bay px-2.5 text-xs outline-none placeholder:text-faint focus:border-tungsten/60" />
+        </form>
+      </div>
+    </section>
+  );
+}
+
 function FragmentRow({ label, value }: { label: string; value: string }) {
   return (
     <>
@@ -319,18 +397,22 @@ function FragmentRow({ label, value }: { label: string; value: string }) {
   );
 }
 
-function LineageThumb({ id, relation }: { id: string; relation: string }) {
-  const { data } = useAsset(id);
+function LineageThumb({ id, relation, onOpen }: { id: string; relation: string; onOpen: (asset: Asset) => void }) {
+  const { data, isError } = useAsset(id);
   return (
     <li className="w-20">
-      <div className="aspect-square overflow-hidden rounded-[var(--radius-frame)] bg-raised">
-        {data && (pictureOf(data) ? (
+      <button type="button" disabled={!data} onClick={() => data && onOpen(data)} aria-label={`Open ${data?.title ?? "the file"}`}
+              title={data?.title ?? undefined}
+              className="block aspect-square w-full overflow-hidden rounded-[var(--radius-frame)] bg-raised enabled:hover:opacity-85">
+        {data && pictureOf(data) ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img src={pictureOf(data)} alt="" className="size-full object-cover" />
         ) : (
-          <span className="grid size-full place-items-center text-2xs text-muted">{ASSET_KIND[data.kind] ?? data.kind}</span>
-        ))}
-      </div>
+          <span className="grid size-full place-items-center text-2xs text-muted">
+            {data ? ASSET_KIND[data.kind] ?? data.kind : isError ? "Deleted" : ""}
+          </span>
+        )}
+      </button>
       <p className="mt-1 truncate text-2xs text-faint">{RELATION_LABEL[relation] ?? relation.replace(/_/g, " ")}</p>
     </li>
   );

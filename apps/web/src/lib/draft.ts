@@ -3,10 +3,13 @@
 import { toast } from "sonner";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import type { Asset } from "./api";
 import { tabStorage } from "./kept";
 import type { StudioKind } from "./studioKinds";
 
 export type SlotAsset = { id: string; kind: string; thumb?: string | null; url: string; title?: string | null };
+/** A library file as a form's slot keeps it. */
+export const slotOf = (a: Asset): SlotAsset => ({ id: a.id, kind: a.kind, thumb: a.thumb_url, url: a.url, title: a.title });
 
 type Draft = {
   modelId?: string;

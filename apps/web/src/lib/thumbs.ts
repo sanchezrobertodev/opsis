@@ -45,6 +45,16 @@ export async function modelThumbnail(url: string): Promise<Blob> {
   }
 }
 
+/** Give a model a library picture if it has none. */
+export async function ensureThumb(asset: Asset): Promise<void> {
+  if (asset.thumb_url) return;
+  try {
+    await saveThumbnail(asset.id, await modelThumbnail(mediaUrl(asset.url) ?? asset.url));
+  } catch {
+    /* a missing picture is cosmetic */
+  }
+}
+
 /**
  * Draws every GLB's library picture again (with today's lighting), and the missing ones. A world's collision mesh
  * keeps a picture its world gave it, but one with none (Marble's never come with one) gets drawn like any model. A

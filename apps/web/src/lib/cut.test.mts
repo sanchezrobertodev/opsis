@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { CinemaDoc, Shot } from "./cinema.ts";
-import { restoreShot, withDeleted } from "./cut.ts";
+import type { Asset } from "./api.ts";
+import type { CinemaDoc, Shot, Take } from "./cinema.ts";
+import { libraryPicks, restoreShot, trimsFor, withDeleted, withPicks } from "./cut.ts";
 
 const shot = (id: string, action = id) => ({ id, action }) as Shot;
 const film = (scenes: [string, ...string[]][], items: string[] = [], audio: string[] = []) => ({
@@ -49,4 +50,30 @@ test("shots deleted one after another go back to their places in whatever order 
     for (const id of undone) now = restoreShot(now, gone.find((g) => g.id === id)!.before, id);
     assert.deepEqual([shots(now), items(now)], [[["a", ...all]], all], `deleted ${deleted}, undone ${undone}`);
   }
+});
+
+test("what a shot picked elsewhere stands ahead of its own takes, and is asked for only when no shot made it", () => {
+  const file = (id: string) => ({ id, title: id, created_at: "" }) as Asset;
+  const take = (key: string, id: string, output_type: Take["output_type"], frame: Take["frame"] = null) =>
+    ({ shot_key: key, output_type, frame, made_by: "model", asset: file(id) }) as Take;
+  const doc = film([["a", "s1", "s2"]]);
+  const [s1, s2] = doc.scenes[0].shots;
+  Object.assign(s1, { hero_asset_id: "photo", take_asset_id: "v1" });
+  Object.assign(s2, { hero_asset_id: "f2", end_asset_id: "f2", take_asset_id: "v1" }); // s2 plays s1's take
+  const made = [take("s1", "v2", "video"), take("s1", "v1", "video"), take("s2", "f2", "image", "start")];
+  assert.deepEqual(libraryPicks(doc, made), ["photo"]);
+  const listed = withPicks(doc, made, new Map([["photo", file("photo")]]));
+  assert.deepEqual(listed.map((t) => [t.shot_key, t.asset?.id, t.frame, t.made_by]), [
+    ["s1", "photo", "start", "library"], ["s2", "f2", "end", "shot"], ["s2", "v1", null, "shot"],
+    ["s1", "v2", null, "model"], ["s1", "v1", null, "model"], ["s2", "f2", "start", "model"]]);
+  assert.deepEqual(withPicks(doc, made, new Map()).length, 5); // the photo isn't there yet, or was deleted
+});
+
+test("a shot's trims stay for another take only where they fit it", () => {
+  const trimmed = { ...shot("s1"), trim_in: 1, trim_out: 4 } as Shot;
+  const clip = (seconds: number) => ({ duration_ms: seconds * 1000 }) as Asset;
+  assert.deepEqual(trimsFor(trimmed, clip(5)), { trim_in: 1, trim_out: 4 });
+  assert.deepEqual(trimsFor(trimmed, clip(3)), { trim_in: 0, trim_out: null });
+  assert.deepEqual(trimsFor({ ...trimmed, trim_out: null }, clip(1)), { trim_in: 0, trim_out: null });
+  assert.deepEqual(trimsFor(trimmed, undefined), { trim_in: 1, trim_out: 4 });
 });

@@ -1,14 +1,15 @@
 "use client";
 
-import { ArrowDown, ArrowUp, AudioLines, LoaderCircle, Trash2, Type } from "lucide-react";
+import { ArrowDown, ArrowUp, Library, LoaderCircle, Trash2, Type } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import { type Asset, isActive, mediaUrl } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { type AudioClip, audioSeconds, type CutItem, type Entry, FPS, timecode, type TitleCard, type Track,
          TRACKS } from "@/lib/cut";
-import { useAssets, useGeneration } from "@/lib/queries";
+import { useGeneration } from "@/lib/queries";
 import { QuickGenerate } from "@/components/create/QuickGenerate";
+import { LibraryList, LibraryPicker } from "@/components/library/LibraryPicker";
 import { Button, Dialog, Field, Segmented, Slider } from "@/components/ui/controls";
 
 const INPUT = "tabular h-7 w-16 rounded-[4px] border border-line-soft bg-bay px-1.5 text-xs text-chalk";
@@ -166,7 +167,9 @@ export function AddSound({ track, open, onClose, onAdd }: {
       <div className="flex flex-col gap-4">
         <Segmented label="From" value={from} options={["library", "make"] as const} onChange={setFrom}
                    render={(f) => (f === "library" ? "Your sounds" : track === "dialogue" ? "Voice a line" : `Make ${track === "music" ? "music" : "an effect"}`)} />
-        {from === "library" ? <SoundLibrary onPick={(a) => { onAdd(a); onClose(); }} /> : genId ? (
+        {from === "library" ? (
+          <LibraryList kinds={["audio"]} upload onPick={(a) => { onAdd(a); onClose(); }} empty="No sounds yet. Upload one or make one." />
+        ) : genId ? (
           <p className="flex items-center gap-2 text-sm text-muted" aria-live="polite">
             {gen && !isActive(gen.status) && gen.status !== "succeeded"
               ? <span className="text-fault">{gen.error_message ?? "It wasn't made."}</span>
@@ -182,33 +185,25 @@ export function AddSound({ track, open, onClose, onAdd }: {
   );
 }
 
-function SoundLibrary({ onPick }: { onPick: (a: Asset) => void }) {
-  const { data, isLoading } = useAssets({ kind: "audio" });
-  const sounds = data?.items ?? [];
-  if (isLoading) return <p className="text-sm text-muted">Loading your sounds…</p>;
-  if (!sounds.length) return <p className="text-sm text-muted">No sounds yet. Make one, or upload audio in the library.</p>;
+/** Puts a clip of your own in the film, as a shot. */
+export function AddClip({ onAdd }: { onAdd: (a: Asset) => void }) {
+  const [open, setOpen] = useState(false);
   return (
-    <ul className="flex max-h-[50vh] flex-col gap-1 overflow-y-auto scrollbar-quiet">
-      {sounds.map((a) => (
-        <li key={a.id}>
-          <button type="button" onClick={() => onPick(a)}
-                  className="flex w-full items-center gap-2 rounded-[var(--radius-control)] px-2 py-1.5 text-left text-xs text-muted hover:bg-raised hover:text-chalk">
-            <AudioLines className="size-3.5 shrink-0" aria-hidden />
-            <span className="min-w-0 flex-1 truncate">{a.title || "Sound"}</span>
-            <span className="tabular text-2xs text-faint">{((a.duration_ms ?? 0) / 1000).toFixed(1)} s</span>
-          </button>
-        </li>
-      ))}
-    </ul>
+    <>
+      <Button size="sm" onClick={() => setOpen(true)}><Library className="size-4" aria-hidden /> Clip from library</Button>
+      <LibraryPicker open={open} kinds={["video"]} upload onClose={() => setOpen(false)}
+                     onPick={(a) => { onAdd(a); setOpen(false); }} />
+    </>
   );
 }
 
-/** "Add a title card" and "Add sound" buttons. */
-export function AddButtons({ onCard, onSound, onDialogue, dialogueReady }: {
-  onCard: () => void; onSound: (t: Track) => void; onDialogue: () => void; dialogueReady: number;
+/** What can be added to the cut: a clip, a title card and sounds. */
+export function AddButtons({ onClip, onCard, onSound, onDialogue, dialogueReady }: {
+  onClip: (a: Asset) => void; onCard: () => void; onSound: (t: Track) => void; onDialogue: () => void; dialogueReady: number;
 }) {
   return (
     <div className="flex flex-wrap gap-1.5">
+      <AddClip onAdd={onClip} />
       <Button size="sm" onClick={onCard}><Type className="size-4" aria-hidden /> Title card</Button>
       {TRACKS.map((t) => (
         <Button key={t.id} size="sm" onClick={() => onSound(t.id)}>+ {t.label}</Button>

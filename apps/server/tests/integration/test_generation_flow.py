@@ -182,6 +182,27 @@ async def test_multi_image_output_and_library_listing(client):
     assert sorted(a["output_index"] for a in ours) == [0, 1]
 
 
+async def test_the_library_is_searched_by_name_prompt_file_and_tag(client):
+    out = await create(client, model_id="nano-banana-3", mode="t2i", prompt="A quokka over the harbour, 50% fog")
+    await drive(uuid.UUID(out["id"]))
+    made = (await client.get("/assets")).json()["items"][0]
+    buf = io.BytesIO()
+    Image.new("RGB", (64, 64), (200, 80, 40)).save(buf, "PNG")
+    sent = (await client.post("/uploads", files={"file": ("IMG_2041.png", buf.getvalue(), "image/png")})).json()
+    await client.patch(f"/assets/{sent['id']}", json={"title": "Lighthouse at dawn", "tags": ["scotland"]})
+
+    async def found(q: str) -> list[str]:
+        r = await client.get("/assets", params={"q": q})
+        assert r.status_code == 200, r.text
+        return [a["id"] for a in r.json()["items"]]
+
+    assert await found("harbour QUOKKA") == [made["id"]]  # its words, in any order and case
+    assert await found("quokka lighthouse") == []  # all of them
+    assert await found("lighthouse dawn") == await found("scotland") == await found("img_2041") == [sent["id"]]
+    assert await found("quokka 50%") == [made["id"]] and await found("quokka 5%g") == []  # not a wildcard
+    assert {made["id"], sent["id"]} <= set(await found("  "))
+
+
 async def test_budget_reserve_caps_and_settle(db):
     async with session_scope() as s:
         gen = Generation(id=uuid7(), user_id=OWNER, model_id="veo-3.1", mode="t2v", output_type="video",

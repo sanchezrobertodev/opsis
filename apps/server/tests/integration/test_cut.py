@@ -106,6 +106,25 @@ async def test_the_export_has_the_planned_length_order_and_tracks(client, in_mem
     assert film_asset.metadata_["starts"] == [seg.start for seg in expected.segments]
 
 
+async def test_your_own_clips_keep_the_films_shape(client, in_memory_queue, tmp_path):
+    """A phone clip first in a wide film: the film stays wide, with the clip inside it."""
+    phone = tmp_path / "phone.mp4"
+    await ffmpeg("-f", "lavfi", "-i", f"color=c={RED}:s=180x320:r=30:d=1", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(phone))
+    mine = await upload(client, phone)
+    wide = await upload(client, await solid(tmp_path, "wide", BLUE, 1.0, None))
+    p = (await client.post("/projects", json={"title": "Mixed", "document": {}})).json()
+    sizes = {}
+    for name, takes, aspect in (("mixed", [mine, wide], "16:9"), ("alone", [mine], "16:9"), ("older", [mine], None)):
+        run = await start(client, "cinema_export", project_id=p["id"], aspect_ratio=aspect,
+                          items=[{"take": {"asset_id": t["id"]}} for t in takes])
+        await drain(in_memory_queue)
+        done = await get(client, run["id"])
+        assert done["status"] == "succeeded", done["error"]
+        film = (await client.get(f"/assets/{done['output']['asset_id']}")).json()
+        sizes[name] = (film["width"], film["height"])
+    assert sizes == {"mixed": (320, 180), "alone": (320, 180), "older": (180, 320)}
+
+
 async def test_the_cut_lives_in_the_document_and_follows_the_storyboard(client, in_memory_queue, tmp_path):
     music = await upload(client, await sound(tmp_path, "bed", 300, 3.0))
     doc = {"scenes": [{"id": "cone", "shots": [{"id": "sone", "action": "a"}, {"id": "stwo", "action": "b"}]}],

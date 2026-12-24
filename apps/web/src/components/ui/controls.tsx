@@ -1,5 +1,6 @@
 "use client";
 
+import { Search } from "lucide-react";
 import { forwardRef, useEffect, useId, useLayoutEffect, useRef } from "react";
 import { cn } from "@/lib/cn";
 
@@ -257,6 +258,41 @@ export function Select({
   );
 }
 
+// ---------------------------------------------------------------- Search
+
+/** What to look for on the server, told a moment after the last key. It shows `value` again when that changes elsewhere
+ * (a link that clears the search), never over what's being typed. */
+export function SearchBox({ value, onSearch, label, placeholder, className }: {
+  value: string; onSearch: (q: string) => void; label: string; placeholder: string; className?: string;
+}) {
+  const box = useRef<HTMLInputElement>(null);
+  const wait = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(wait.current), []);
+  useEffect(() => {
+    if (box.current && box.current !== document.activeElement) box.current.value = value;
+  }, [value]);
+  return (
+    <label className={cn("flex h-9 items-center gap-2 rounded-[var(--radius-control)] border border-line-soft bg-bay px-3 focus-within:border-tungsten/60",
+                         className)}>
+      <Search className="size-4 shrink-0 text-faint" aria-hidden />
+      <input
+        ref={box}
+        type="search"
+        defaultValue={value}
+        maxLength={200}
+        onChange={(e) => {
+          const q = e.target.value.trim();
+          clearTimeout(wait.current);
+          wait.current = setTimeout(() => onSearch(q), 250);
+        }}
+        placeholder={placeholder}
+        aria-label={label}
+        className="min-w-0 flex-1 bg-transparent text-sm text-chalk outline-none placeholder:text-faint"
+      />
+    </label>
+  );
+}
+
 // ---------------------------------------------------------------- Paged lists and load failures
 
 /** "Load more" under a paged list (useGenerations, useAssets, useRuns), shown while older items remain. */
@@ -274,9 +310,11 @@ export function LoadMore({ query }: {
 }
 
 /** A list or page that couldn't load, said as such: never "nothing here", which during a deploy reads as lost work. */
-export function LoadFailed({ what, error, retry }: { what: string; error: unknown; retry: () => unknown }) {
+export function LoadFailed({ what, error, retry, className }: {
+  what: string; error: unknown; retry: () => unknown; className?: string;
+}) {
   return (
-    <div className="mt-20 max-w-md" role="alert">
+    <div className={cn("mt-20 max-w-md", className)} role="alert">
       <p className="type-title text-xl">Couldn&rsquo;t load {what}</p>
       <p className="mt-2 text-sm leading-relaxed text-muted">
         {error instanceof Error ? `${error.message}. ` : ""}Nothing was deleted; the studio may be restarting.

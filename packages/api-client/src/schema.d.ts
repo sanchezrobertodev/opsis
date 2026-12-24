@@ -1019,7 +1019,8 @@ export interface paths {
          * @description Hero frames and takes made for the project's shots, newest first, finished or not. Besides the generations
          *     made for a shot, this lists takes cut from a multi-shot scene take and takes extended or edited from another
          *     (derived clips whose metadata names the project and shot), each with the take it came from. Takes the document
-         *     has picked are always listed, however old, so the storyboard and the cut can show and export them.
+         *     has picked are always listed, however old, so the storyboard and the cut can show and export them; files a shot
+         *     picked from the library aren't takes, so the editor reads those itself (`withPicks` in the web app).
          */
         get: operations["list_takes_projects__project_id__takes_get"];
         put?: never;
@@ -8110,6 +8111,8 @@ export interface operations {
                 tag?: string | null;
                 /** @description Only 360 panoramas */
                 projection?: "equirectangular" | null;
+                /** @description Words to find in the name, the prompt, the uploaded file's name or the tags; all of them must be there */
+                q?: string | null;
                 limit?: number;
                 cursor?: string | null;
             };

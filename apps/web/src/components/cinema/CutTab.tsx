@@ -1,19 +1,18 @@
 "use client";
 
 import type { PlayerRef } from "@remotion/player";
-import { useQueries } from "@tanstack/react-query";
 import { Clapperboard } from "lucide-react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, type Asset, mediaUrl, unwrap } from "@/lib/api";
-import { type CinemaDoc, type Shot, type Take, useDialogue } from "@/lib/cinema";
+import { type Asset, mediaUrl } from "@/lib/api";
+import { addOwn, type CinemaDoc, type Shot, type Take, useDialogue } from "@/lib/cinema";
 import { type AudioClip, type Cut, cutOf, DEFAULT_CARD, exportInput, FPS, itemsOf, newCutId,
          placeSounds, sequence, soundFrames, timecode, toFrames, type Track } from "@/lib/cut";
-import { keys } from "@/lib/queries";
+import { useAssetsById } from "@/lib/queries";
 import type { Run } from "@/lib/runs";
-import { Button, Switch } from "@/components/ui/controls";
-import { AddButtons, AddSound, ItemEditor, SoundEditor } from "./CutInspector";
+import { Button, Toggle } from "@/components/ui/controls";
+import { AddButtons, AddClip, AddSound, ItemEditor, SoundEditor } from "./CutInspector";
 import type { PreviewItem, PreviewSound } from "./CutPreview";
 import { CutTimeline, type Selection } from "./CutTimeline";
 import type { Launch } from "./Editor";
@@ -25,18 +24,6 @@ const CutPlayer = dynamic(() => import("./CutPreview").then((m) => m.CutPlayer),
 
 const SIZE: Record<string, [number, number]> = { "16:9": [1280, 720], "9:16": [720, 1280], "1:1": [1024, 1024],
                                                  "21:9": [1344, 576], "4:3": [1024, 768] };
-
-/** Assets a cut's sounds use (fetched one by one, cached like any asset). */
-function useSoundAssets(ids: string[]) {
-  return useQueries({
-    queries: ids.map((id) => ({
-      queryKey: keys.asset(id),
-      queryFn: () => unwrap(api.GET("/assets/{asset_id}", { params: { path: { asset_id: id } } })),
-      staleTime: 60_000,
-    })),
-    combine: (results) => new Map(results.flatMap((r) => (r.data ? [[r.data.id, r.data as Asset] as const] : []))),
-  });
-}
 
 /**
  * The cut: picked takes and title cards in order with cuts or fades, and dialogue, music and SFX tracks under
@@ -51,7 +38,7 @@ export function CutTab({ projectId, title, doc, update, takes, launch, runs }: {
   const { entries, frames } = useMemo(() => sequence(doc, takeAssets), [doc, takeAssets]);
   const cut = cutOf(doc);
   const sounds = useMemo(() => placeSounds(cut, entries), [cut, entries]);
-  const soundAssets = useSoundAssets([...new Set(cut.audio.map((a) => a.asset_id))]);
+  const soundAssets = useAssetsById([...new Set(cut.audio.map((a) => a.asset_id))]);
   const dialogue = useDialogue(projectId);
   const player = useRef<PlayerRef>(null);
   const [playhead, setPlayhead] = useState(0);
@@ -121,8 +108,9 @@ export function CutTab({ projectId, title, doc, update, takes, launch, runs }: {
 
   if (!entries.length) {
     return (
-      <div className="p-6 text-sm text-muted">
+      <div className="flex flex-col items-start gap-4 p-6 text-sm text-muted">
         Pick a take for at least one shot in the storyboard; picked takes line up here in story order.
+        <AddClip onAdd={(a) => update((d) => addOwn(d, a))} />
       </div>
     );
   }
@@ -150,7 +138,11 @@ export function CutTab({ projectId, title, doc, update, takes, launch, runs }: {
         <CutTimeline entries={entries} sounds={sounds} assets={soundAssets} frames={frames} playhead={playhead}
                      selected={selected} onSelect={setSelected} onSeek={seek}
                      onMoveSound={(id, start) => patchSound(id, { start })} />
-        <AddButtons onCard={() => {
+        <AddButtons onClip={(a) => {
+          const shown = entries.filter((e) => e.shot); // it goes after the shot at the playhead
+          const at = shown.findLast((e) => e.start <= playhead) ?? shown[0];
+          update((d) => addOwn(d, a, at?.shot?.id));
+        }} onCard={() => {
           const at = entries.findIndex((e) => e.start + e.frames > playhead);
           const item = { id: newCutId("i"), card: { ...DEFAULT_CARD }, volume: 1 };
           setCut((c) => { const items = [...c.items]; items.splice(at < 0 ? items.length : at, 0, item); return { ...c, items }; });
@@ -172,11 +164,11 @@ export function CutTab({ projectId, title, doc, update, takes, launch, runs }: {
                        onRemove={() => { setCut((c) => ({ ...c, audio: c.audio.filter((a) => a.id !== sound.id) })); setSelected(null); }} />
         ) : (
           <p className="text-xs leading-relaxed text-muted">
-            Select a shot, card or sound on the timeline to edit it. New cards and sounds go in at the playhead.
+            Select a shot, card or sound on the timeline to edit it. New clips, cards and sounds go in at the playhead.
           </p>
         )}
         <div className="mt-auto flex flex-col gap-3 border-t border-line-soft pt-4">
-          <Switch label="Lower the music under dialogue" checked={cut.duck_music}
+          <Toggle label="Lower the music under dialogue" hint="So the words stay clear" checked={cut.duck_music}
                   onChange={(v) => setCut((c) => ({ ...c, duck_music: v }))} />
           {latest && (
             <p className="text-xs text-muted">

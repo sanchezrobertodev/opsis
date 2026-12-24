@@ -18,7 +18,7 @@ import {
   allShots, type CinemaDoc, type CinemaSettings, duplicateShot, type Line, moveShot, newId, newShot, type Scene,
   type Shot, splitShot, type Take, useProjectSpend,
 } from "@/lib/cinema";
-import { clipSeconds, restoreShot, withDeleted } from "@/lib/cut";
+import { clipSeconds, restoreShot, trimsFor, withDeleted } from "@/lib/cut";
 import { useDebounced } from "@/lib/hooks";
 import { useModel, useRegistry, useRemove } from "@/lib/queries";
 import { useEstimateRun } from "@/lib/runs";
@@ -26,6 +26,7 @@ import type { RunCreate } from "@/lib/runs";
 import { modelFor } from "@/lib/studioKinds";
 import { type Direction, DirectorPanel, mentionSlugs } from "@/components/create/DirectorPanel";
 import { modelOptions } from "@/components/create/ModelPicker";
+import { LibraryPicker } from "@/components/library/LibraryPicker";
 import { AspectPicker, Button, Field, Segmented, Select, Slider } from "@/components/ui/controls";
 import { ConfirmDelete, reportRemoval, SelectButton, SelectionBar, SelectMark, useSelection } from "@/components/ui/Selection";
 import type { Launch } from "./Editor";
@@ -557,6 +558,7 @@ function ShotInspector({ projectId, launch, doc, number, scene, shot, takes, pat
   frameCost?: ShotEstimate; filmCost?: ShotEstimate; models: ReactNode; sending: boolean;
 }) {
   const [splitting, setSplitting] = useState(false);
+  const [choosing, setChoosing] = useState<"hero_asset_id" | "end_asset_id" | "take_asset_id" | null>(null);
   const { data: model } = useModel(doc.settings.model_id);
   const order = allShots(doc).map((x) => x.shot);
   const prev = order[order.findIndex((s) => s.id === shot.id) - 1];
@@ -627,9 +629,10 @@ function ShotInspector({ projectId, launch, doc, number, scene, shot, takes, pat
                      cast={mentionSlugs(shot.action)} />
 
       {shot.continuity === "cut" && (
-        <section className="flex flex-col gap-2">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="text-xs text-muted">Opening frame</h3>
+        <section className="flex flex-col gap-2" aria-label="Opening frame">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="mr-auto text-xs text-muted">Opening frame</h3>
+            <FromLibrary onClick={() => setChoosing("hero_asset_id")} />
             <Button size="sm" onClick={() => onFrames("start")} disabled={!shot.action.trim() || sending}>
               <ImageIcon className="size-4" aria-hidden />
               Make {doc.settings.hero_frames}{priced(frameCost)}
@@ -641,8 +644,9 @@ function ShotInspector({ projectId, launch, doc, number, scene, shot, takes, pat
         </section>
       )}
       <section className="flex flex-col gap-2" aria-label="Closing frame">
-        <div className="flex items-center justify-between gap-2">
-          <h3 className="text-xs text-muted">Closing frame</h3>
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="mr-auto text-xs text-muted">Closing frame</h3>
+          {endFrames && <FromLibrary onClick={() => setChoosing("end_asset_id")} />}
           <Button size="sm" onClick={() => onFrames("end")} disabled={!shot.action.trim() || !endFrames || sending}>
             <ImageIcon className="size-4" aria-hidden />
             Make {doc.settings.hero_frames}{priced(frameCost)}
@@ -660,9 +664,10 @@ function ShotInspector({ projectId, launch, doc, number, scene, shot, takes, pat
                       : "Optional. Pick an opening frame first: the take animates from it to this one."} />
         )}
       </section>
-      <section className="flex flex-col gap-2">
-        <div className="flex items-center justify-between gap-2">
-          <h3 className="text-xs text-muted">Takes</h3>
+      <section className="flex flex-col gap-2" aria-label="Takes">
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="mr-auto text-xs text-muted">Takes</h3>
+          <FromLibrary onClick={() => setChoosing("take_asset_id")} />
           <Button size="sm" tone="primary" onClick={onFilm} disabled={!canFilm || sending}>
             <Film className="size-4" aria-hidden />
             Film {doc.settings.takes_per_shot}{priced(filmCost)}
@@ -675,15 +680,29 @@ function ShotInspector({ projectId, launch, doc, number, scene, shot, takes, pat
             : shot.hero_asset_id ? "Starts from the picked opening frame." : "Starts from the description alone."}
           {endFrames && shot.end_asset_id && startsOnAFrame && " Ends on the picked closing frame."}
         </p>
-        <TakeGrid takes={videos} picked={shot.take_asset_id} onPick={(id) => patch({ take_asset_id: id === shot.take_asset_id ? null : id })}
-                  empty="No takes yet." video />
+        <TakeGrid takes={videos} picked={shot.take_asset_id} empty="No takes yet. Film one, or use a clip of your own." video
+                  onPick={(id) => patch(id === shot.take_asset_id ? { take_asset_id: null }
+                    : { take_asset_id: id, ...trimsFor(shot, videos.find((t) => t.asset?.id === id)?.asset ?? undefined) })} />
       </section>
+      <LibraryPicker open={choosing !== null} kinds={[choosing === "take_asset_id" ? "video" : "image"]} upload
+                     onClose={() => setChoosing(null)}
+                     onPick={(a) => {
+                       patch(choosing === "take_asset_id" ? { take_asset_id: a.id, trim_in: 0, trim_out: null } : { [choosing!]: a.id });
+                       setChoosing(null);
+                     }} />
       {shot.take_asset_id ? (
         <TakeActions projectId={projectId} doc={doc} shot={shot} takeId={shot.take_asset_id} launch={launch} />
       ) : videos.some((t) => t.asset) ? (
         <p className="text-2xs text-faint">Put a take in the cut to continue it, lead into it or edit it.</p>
       ) : null}
     </div>
+  );
+}
+
+/** Picks a picture or clip of your own instead of making one. */
+function FromLibrary({ onClick }: { onClick: () => void }) {
+  return (
+    <Button size="sm" tone="ghost" onClick={onClick}>From library</Button>
   );
 }
 
@@ -733,6 +752,9 @@ const MADE_BY: Record<string, [string, string]> = {
   region_edit: ["object changed in take", "object changed"],
 };
 
+// picked from outside the shot's own takes (lib/cut.ts:withPicks), so it has no number among them
+const PICKED: Record<string, string> = { library: "From your library", shot: "Another shot’s take" };
+
 function madeBy(t: Take, number: Map<string, number>): string {
   const phrase = MADE_BY[t.made_by];
   if (!phrase) return "";
@@ -748,7 +770,7 @@ function TakeGrid({ takes, picked, onPick, empty, video, columns = 2, alt = "Ope
   const [confirming, setConfirming] = useState(false);
   const removal = useRemove();
   if (!takes.length) return <p className="text-2xs text-faint">{empty}</p>;
-  const number = new Map(takes.flatMap((t, i) => (t.asset ? [[t.asset.id, takes.length - i]] : [])));
+  const number = new Map(takes.flatMap((t, i) => (t.asset && !PICKED[t.made_by] ? [[t.asset.id, takes.length - i]] : [])));
   const noun: [string, string] = video ? ["take", "takes"] : ["frame", "frames"];
   // a file, or a take that made none (failed); the one in the cut stays until it's unpicked
   const key = (t: Take) => t.asset?.id ?? t.generation_id;
@@ -810,7 +832,7 @@ function TakeGrid({ takes, picked, onPick, empty, video, columns = 2, alt = "Ope
             )}
             {video && (
               <span className="truncate text-2xs text-faint" title={t.prompt}>
-                Take {takes.length - i}{madeBy(t, number)}
+                {PICKED[t.made_by] ?? `Take ${takes.length - i}${madeBy(t, number)}`}
               </span>
             )}
             {video && t.asset && (
