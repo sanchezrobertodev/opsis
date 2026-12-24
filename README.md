@@ -73,6 +73,8 @@ Across every studio:
   reports its bill, corrected to match.
 - **Mock first.** By default every hosted and RunPod model answers with a labelled test clip, so the app works
   without a GPU or keys. Local models run for real once ComfyUI is up and has their files.
+- **It tells your phone.** When a run has a question for you, is done or fails while you're away, a message with its
+  link arrives through the free [ntfy](https://ntfy.sh) app (Settings > General).
 - **Characters stay themselves.** A saved character's pictures attach to any prompt that mentions them; models that
   take a LoRA load the identity trained for them instead (FLUX 3 Klein's). A look (`@maya:winter`)
   attaches that outfit's pictures first, and a cast (`@crew`) shares the reference slots among its characters. Claude

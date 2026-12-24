@@ -1335,6 +1335,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/settings/phone": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Phone */
+        get: operations["get_phone_settings_phone_get"];
+        /**
+         * Save Phone
+         * @description Where to post messages about runs (studio/phone.py). A test message goes there first, and the address is saved only
+         *     if that was taken; an empty one stops the messages.
+         */
+        put: operations["save_phone_settings_phone_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/budget": {
         parameters: {
             query?: never;
@@ -3777,6 +3799,15 @@ export interface components {
             max_points: number;
             /** Default */
             default?: unknown[] | null;
+        };
+        /** PhoneSettings */
+        PhoneSettings: {
+            /**
+             * Url
+             * @description Where messages about runs are posted, e.g. an ntfy topic's address; empty: none are sent
+             * @default
+             */
+            url: string;
         };
         /** PlanIn */
         PlanIn: {
@@ -8326,6 +8357,57 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    get_phone_settings_phone_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhoneSettings"];
+                };
+            };
+        };
+    };
+    save_phone_settings_phone_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PhoneSettings"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhoneSettings"];
+                };
+            };
+            /** @description Can't send there */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

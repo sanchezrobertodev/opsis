@@ -413,6 +413,11 @@ class SpendHistoryOut(ApiModel):
     by_provider: list[SpendBreakdown] = Field(description="This month's charges per provider")
 
 
+class PhoneSettings(ApiModel):
+    url: str = Field("", max_length=500, description="Where messages about runs are posted, e.g. an ntfy topic's address; "
+                                                       "empty: none are sent")
+
+
 class BudgetUpdate(ApiModel):
     daily_cap_usd: float | None = Field(None, ge=0)
     monthly_cap_usd: float | None = Field(None, ge=0)
