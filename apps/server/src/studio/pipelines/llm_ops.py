@@ -16,6 +16,7 @@ from studio.characters.profile import profile_block
 from studio.db.models import Asset, Element, ElementAsset, ElementKind, Generation, PipelineRun, PipelineStep
 from studio.director.elements import UNATTACHED_VIEWS, worn
 from studio.domain.enums import AssetStatus
+from studio.faceless import series
 from studio.faceless.catalog import get_catalog
 from studio.faceless.writer import (
     WORDS_PER_MINUTE,
@@ -64,12 +65,20 @@ async def faceless_script(session: AsyncSession, run: PipelineRun, step: Pipelin
     voice = FacelessRecipe().voice_params(asked, get_registry(), theme)
     wpm = await voice_pace(session, run.user_id, asked.voice_model, voice.get("voice_id", ""))
     fmt, open_s = inp.get("format", "motion"), inp.get("open_seconds", 0)
+    told = series.stories(await _earlier(session, run))
     res = await write_script(session, run.user_id, topic=inp["topic"], theme=theme, minutes=inp["minutes"],
                              language=inp.get("language", "English"), notes=inp.get("notes", ""),
-                             star=element.name if element else "", fmt=fmt, wpm=wpm, open_s=open_s,
+                             star=element.name if element else "", fmt=fmt, wpm=wpm, open_s=open_s, earlier=told,
                              star_profile=profile_block(element.profile) if element else "")
     return {"title": res.output.title, "script": res.output.narration, "model": res.model,
             "cost_usd": float(res.cost_usd), "pace": pace(wpm, fmt, open_s)}
+
+
+async def _earlier(session: AsyncSession, run: PipelineRun) -> list[series.Episode]:
+    """The channel's episodes before this one. Read when the step runs, not planned into it: an episode made meanwhile
+    redoes nothing."""
+    channel = run.input.get("channel_id")
+    return await series.earlier(session, run.user_id, channel, run) if channel else []
 
 
 def pace(wpm: float, fmt: str, open_s: float) -> dict[str, float]:
@@ -102,9 +111,10 @@ async def faceless_plan(session: AsyncSession, run: PipelineRun, step: PipelineS
     element = await _star(session, run, inp["character"]) if inp.get("character") else None
     star, look = (element.name, (element.description or "").strip()) if element else ("", "")
     res = await plan_blocks(session, run.user_id, script=inp["script"], title=inp["title"], style=style,
-                            fmt=inp["format"], star=star, star_look=look, open_s=inp.get("open_seconds", 0))
+                            fmt=inp["format"], star=star, star_look=look, open_s=inp.get("open_seconds", 0),
+                            earlier=series.looks(await _earlier(session, run)))
     plan = res.output
-    return {"world": plan.world, "roster": [r.model_dump() for r in plan.roster],
+    return {"summary": plan.summary, "world": plan.world, "roster": [r.model_dump() for r in plan.roster],
             **({"star": star, "star_look": look} if star else {}),
             **({"opening": plan.opening.model_dump()} if isinstance(plan, OpenedPlan) else {}),
             "blocks": [b.model_dump() for b in plan.blocks], "model": res.model, "cost_usd": float(res.cost_usd)}
@@ -116,7 +126,8 @@ async def faceless_song(session: AsyncSession, run: PipelineRun, step: PipelineS
     if theme is None:
         raise StepFailed(f"unknown theme {inp['theme']!r}")
     res = await write_song(session, run.user_id, topic=inp["topic"], theme=theme, minutes=inp["minutes"],
-                           language=inp.get("language", "English"), notes=inp.get("notes", ""))
+                           language=inp.get("language", "English"), notes=inp.get("notes", ""),
+                           earlier=series.stories(await _earlier(session, run)))
     song = res.output
     return {"title": song.title, "script": song_text(song), "song": song.model_dump(), "model": res.model,
             "cost_usd": float(res.cost_usd)}
