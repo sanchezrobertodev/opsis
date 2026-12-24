@@ -9,7 +9,7 @@ import { trackOf, TRACKS } from "@/lib/cut";
 import { slotOf, useDraft } from "@/lib/draft";
 import { useKept } from "@/lib/kept";
 import { useTemplates, useTemplateStart } from "@/lib/presets";
-import { useContinueFromLastFrame, useModel, usePatchAsset } from "@/lib/queries";
+import { useContinueFromLastFrame, useModel, usePatchAsset, useStartFrame } from "@/lib/queries";
 import { STUDIOS } from "@/lib/studios";
 import { useReferenceShot } from "@/components/characters/MakePanels";
 import type { LipsyncForm } from "@/components/lipsync/Lipsync";
@@ -40,6 +40,7 @@ function Places({ asset, onUsed }: { asset: Asset; onUsed: () => void }) {
   const reference = useReferenceShot();
   const { data: drawing } = useModel(reference.model?.id);
   const lastFrame = useContinueFromLastFrame();
+  const startFrame = useStartFrame();
   const patch = usePatchAsset();
   const [, setSwap] = useKept<Partial<SwapForm>>("swap", {});
   const [, setLipsync] = useKept<Partial<LipsyncForm>>("lipsync", {});
@@ -59,10 +60,7 @@ function Places({ asset, onUsed }: { asset: Asset; onUsed: () => void }) {
     setLipsync((f) => ({ ...f, who: [file], character: null, voice: f.character ? undefined : f.voice, models: null, runId: null })));
 
   const studios: Place[] = asset.kind === "image" ? [
-    studio("create-video", "The clip starts on it", () => {
-      addMedia("video", "start_image", file, 1);
-      setDraft("video", { mode: "i2v" });
-    }),
+    studio("create-video", "The clip starts on it", () => startFrame(asset)),
     ...(reference.model && reference.mode ? [studio("create-image", "A reference for new pictures", () => {
       const slot = drawing?.modes.find((m) => m.id === reference.mode!.id)?.medias.find((m) => m.role === "image_references");
       addMedia("image", "image_references", file, slot?.max ?? 1);

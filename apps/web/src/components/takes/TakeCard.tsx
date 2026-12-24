@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { ApiError, type Asset, downloadUrl, type Generation, isActive, mediaUrl, viaOf } from "@/lib/api";
 import { cn, seconds, timecode, usd } from "@/lib/cn";
-import { fillDraft, useDraft } from "@/lib/draft";
+import { fillDraft } from "@/lib/draft";
 import { retryMedia } from "@/lib/mentions";
 import {
   useCancelGeneration,
@@ -17,6 +17,7 @@ import {
   useRegistry,
   useResolveUnknown,
   useRevealAsset,
+  useStartFrame,
 } from "@/lib/queries";
 import { EDIT_OPS, type StudioKind } from "@/lib/studioKinds";
 import { LikenessChecks } from "@/components/characters/Likeness";
@@ -345,9 +346,8 @@ function TakeFooter({
   prompt: string;
   assets: Asset[];
 }) {
-  const setDraft = useDraft((s) => s.set);
   const { data: registry } = useRegistry();
-  const addMedia = useDraft((s) => s.addMedia);
+  const startFrame = useStartFrame();
   const create = useCreateGeneration();
   const patch = usePatchAsset();
   const [saving, setSaving] = useState(false);
@@ -425,8 +425,7 @@ function TakeFooter({
               <IconButton
                 label="Use as start frame for a video"
                 onClick={() => {
-                  addMedia("video", "start_image", { id: first.id, kind: "image", thumb: first.thumb_url, url: first.url, title: first.title }, 1);
-                  setDraft("video", { mode: "i2v" });
+                  startFrame(first);
                   toast("Added as the start frame in Create video");
                 }}
               >

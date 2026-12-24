@@ -7,7 +7,6 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api, type Asset, ASSET_KIND, downloadUrl, mediaUrl, pictureOf, unwrap } from "@/lib/api";
 import { cn, seconds } from "@/lib/cn";
-import { slotOf, useDraft } from "@/lib/draft";
 import {
   useAsset,
   useContinueFromLastFrame,
@@ -16,6 +15,7 @@ import {
   useLineage,
   usePatchAsset,
   useRevealAsset,
+  useStartFrame,
 } from "@/lib/queries";
 import { Button } from "@/components/ui/controls";
 import { LikenessChecks } from "@/components/characters/Likeness";
@@ -64,8 +64,7 @@ export function AssetViewer({ asset: initial, onClose, onOpen }: {
   const remove = useDeleteAsset();
   const reveal = useRevealAsset();
   const { data: health } = useHealth();
-  const addMedia = useDraft((s) => s.addMedia);
-  const setDraft = useDraft((s) => s.set);
+  const startFrame = useStartFrame();
   const router = useRouter();
   const [saving, setSaving] = useState(false);
   const [using, setUsing] = useState(false);
@@ -221,8 +220,7 @@ export function AssetViewer({ asset: initial, onClose, onOpen }: {
                   tone="primary"
                   size="sm"
                   onClick={() => {
-                    addMedia("video", "start_image", slotOf(asset), 1);
-                    setDraft("video", { mode: "i2v" });
+                    startFrame(asset);
                     onClose();
                     router.push("/create/video");
                   }}

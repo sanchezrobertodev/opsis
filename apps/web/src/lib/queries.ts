@@ -5,6 +5,7 @@ import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { slotOf, useDraft } from "./draft";
 import { api, API_URL, ApiError, isActive, unwrap, type Asset, type Generation } from "./api";
+import { modelFor, modelForPicture } from "./studioKinds";
 
 export const keys = {
   registry: ["registry"] as const,
@@ -329,17 +330,30 @@ export function useGrabFrame() {
   });
 }
 
+/** Makes a picture the start frame in Create video. A model picked there that only takes words gives way to one that
+ * can start from it: the picture would be left out without a word. */
+export function useStartFrame() {
+  const { data: registry } = useRegistry();
+  return (picture: Asset) => {
+    const { video, addMedia, set } = useDraft.getState();
+    const models = registry?.models ?? [];
+    const model = modelForPicture(models, video.modelId);
+    const was = video.modelId ? modelFor(models, video.modelId) : undefined;
+    addMedia("video", "start_image", slotOf(picture), 1);
+    set("video", model ? { modelId: model.id, mode: model.modes.find((m) => m.animates)!.id } : { mode: "i2v" });
+    if (was && model && was !== model) toast(`${was.name} can’t start from a picture, so Create video is on ${model.name}.`);
+  };
+}
+
 /** Grab a clip's last frame and make it the start frame in Create video. */
 export function useContinueFromLastFrame() {
   const grab = useGrabFrame();
-  const addMedia = useDraft((s) => s.addMedia);
-  const setDraft = useDraft((s) => s.set);
+  const startFrame = useStartFrame();
   return {
     isPending: grab.isPending,
     run: async (videoId: string) => {
       const f = await grab.mutateAsync({ id: videoId });
-      addMedia("video", "start_image", slotOf(f), 1);
-      setDraft("video", { mode: "i2v" });
+      startFrame(f);
       return f;
     },
   };

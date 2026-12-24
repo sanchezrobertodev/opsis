@@ -24,6 +24,15 @@ test("Use in…: a picture opens in a studio and in a template, already in place
   await expect(page).toHaveURL(/\/lipsync$/);
   await expect(page.getByRole("group", { name: "Who speaks: a picture or a clip" }).locator("img")).toBeVisible();
 
+  // a model that only takes words would leave the picture out, so one that starts from it takes over
+  await page.goto("/create/video");
+  await page.getByRole("button", { name: /Veo 3\.1/ }).first().click();
+  await page.getByRole("dialog", { name: "Choose a model" }).getByRole("button", { name: /^Topview T1/ }).click();
+  await expect(page.getByRole("button", { name: /^Topview T1/ })).toBeVisible();
+  await useIn(page, picture, /^Create video/);
+  await expect(page.getByText("Topview T1 can’t start from a picture, so Create video is on Veo 3.1.")).toBeVisible();
+  await expect(page.getByRole("group", { name: "Start frame" }).locator("img")).toBeVisible();
+
   await useIn(page, picture, /^Talking photo/);
   const form = page.getByRole("dialog", { name: "Talking photo" });
   await expect(form.getByRole("group", { name: "A portrait" }).locator("img")).toBeVisible();

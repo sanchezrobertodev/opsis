@@ -314,6 +314,7 @@ class TakeShot(BaseModel):
     end_asset_id: uuid.UUID | None = Field(None, description="The picked closing frame: the take ends on it")
     take_asset_id: uuid.UUID | None = Field(None, description="A take to say the dialogue over instead of filming: its "
                                             "picture stays, its mouths follow the words and its sound is replaced")
+    take_seconds: float | None = Field(None, description="Filled in when the run starts: that take's length")
 
     def starts_on_a_frame(self) -> bool:
         return bool(self.start_asset_id or self.continue_from or self.continue_from_asset_id)
@@ -363,7 +364,14 @@ class CinemaTakesRecipe(Recipe):
 
     async def resolve(self, session: AsyncSession, user_id: uuid.UUID, inp: CinemaTakesInput,
                       reg: Registry) -> CinemaTakesInput:
-        return inp.model_copy(update={"shots": await fill_voices(session, user_id, inp.shots, inp.voice_model)})
+        from studio.domain.generations import resolve_media_kinds
+
+        shots = await fill_voices(session, user_id, inp.shots, inp.voice_model)
+        # a take there already is can be longer than its shot says (uploaded, extended): measured, so it's priced as it is
+        takes = {t.asset_id: (t.duration_ms or 0) / 1000 for t in await resolve_media_kinds(session, user_id, [
+            {"role": "input_video", "asset_id": str(s.take_asset_id)} for s in shots if s.take_asset_id])}
+        return inp.model_copy(update={"shots": [
+            s.model_copy(update={"take_seconds": takes.get(str(s.take_asset_id))}) for s in shots]})
 
     def validate(self, inp: CinemaTakesInput, reg: Registry) -> list[str]:
         spec = reg.model(inp.model_id)
@@ -462,10 +470,11 @@ class CinemaTakesRecipe(Recipe):
                                           prompt_chars=len(line.text), key=shot.key,
                                           media=tuple((m["role"], m["asset_id"]) for m in media)))
                 speech = sum(len(x.text) for x in lines) / CHARS_PER_SECOND + LINE_GAP_S * (len(lines) - 1)
-                seconds = float(shot.duration or 5)
+                seconds = shot.take_seconds or float(shot.duration or 5)
+                take = (("input_video", str(shot.take_asset_id)),) if shot.take_asset_id else ()
                 out += [PlannedJob(lip.id, lip_mode.id, {}, ("character_image", "input_audio"), planned_seconds=(
                     ("input_audio", max(seconds, speech)),), key=shot.key) if remake else
-                    PlannedJob(lip.id, lip_mode.id, {}, ("input_video", "input_audio"), planned_seconds=(
+                    PlannedJob(lip.id, lip_mode.id, {}, ("input_video", "input_audio"), media=take, planned_seconds=(
                         ("input_video", seconds), ("input_audio", max(1.0, speech))), key=shot.key)] * (
                             1 if shot.take_asset_id else inp.takes)
         return out
@@ -539,7 +548,7 @@ class CinemaTakesRecipe(Recipe):
         assert found is not None
         lip_mode, remake = found
         # a remake is as long as the speech it's given: silence after the lines keeps it as long as the shot
-        pad = {"pad_to": float(shot.duration or 5)} if remake else {}
+        pad = {"pad_to": shot.take_seconds or float(shot.duration or 5)} if remake else {}
         specs.append(StepSpec(track_key(shot.key), StepKind.local, f"{shot.key} dialogue", {
             "op": "join_audio", "asset_ids": [v["asset_id"] for v in voiced if v], "gap": LINE_GAP_S,
             "shot_key": shot.key, "title": f"Dialogue: {lines[0].text[:60]}", **pad}, tuple(keys)))
