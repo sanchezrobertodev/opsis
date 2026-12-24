@@ -109,34 +109,34 @@ export function SelectMark({ selected }: { selected: boolean }) {
   );
 }
 
-/** Asks before deleting what's selected, which can't be undone. `noun` is [one, many]. */
-export function ConfirmDelete({ open, count, noun, pending, onConfirm, onClose, children }: {
-  open: boolean;
-  count: number;
-  noun: [string, string];
-  pending: boolean;
-  onConfirm: () => void;
-  onClose: () => void;
-  children: React.ReactNode;
+type Asked = { open: boolean; onConfirm: () => void; onClose: () => void; children: React.ReactNode };
+
+/** Asks before something that can't be undone; `children` say what's lost. */
+export function Confirm({ title, action, keep = "Keep it", disabled, onConfirm, ...dialog }: Asked & {
+  title: string; action: string; keep?: string; disabled?: boolean;
 }) {
   return (
     <Dialog
-      open={open}
-      onClose={onClose}
-      title={`Delete ${count} ${count === 1 ? noun[0] : noun[1]}?`}
+      {...dialog}
+      title={title}
       footer={
         <>
-          <Button tone="ghost" onClick={onClose}>
-            {count === 1 ? "Keep it" : "Keep them"}
-          </Button>
-          <Button tone="danger" onClick={onConfirm} disabled={pending || count === 0}>
-            {pending ? "Deleting…" : `Delete ${count}`}
-          </Button>
+          <Button type="button" tone="ghost" onClick={dialog.onClose}>{keep}</Button>
+          <Button type="button" tone="danger" onClick={onConfirm} disabled={disabled}>{action}</Button>
         </>
       }
-    >
-      {children}
-    </Dialog>
+    />
+  );
+}
+
+/** Asks before deleting what's selected, which can't be undone. `noun` is [one, many]. */
+export function ConfirmDelete({ count, noun, pending, ...asked }: Asked & {
+  count: number; noun: [string, string]; pending: boolean;
+}) {
+  return (
+    <Confirm {...asked} title={`Delete ${count} ${count === 1 ? noun[0] : noun[1]}?`}
+             keep={count === 1 ? "Keep it" : "Keep them"} action={pending ? "Deleting…" : `Delete ${count}`}
+             disabled={pending || count === 0} />
   );
 }
 

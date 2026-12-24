@@ -71,6 +71,8 @@ export function fovFor(focal: number) {
 type EditorState = {
   doc: SceneDoc | null;
   selected: string | null;
+  /** How often a document was loaded. */
+  loads: number;
   /** A fresh document from the server: replaces the scene and forgets the undo history. */
   load: (doc: SceneDoc) => void;
   /** One undoable edit. */
@@ -81,7 +83,8 @@ type EditorState = {
 export const useScene = create<EditorState>()(temporal((set) => ({
   doc: null,
   selected: null,
-  load: (doc) => set({ doc, selected: null }),
+  loads: 0,
+  load: (doc) => set((s) => ({ doc, selected: null, loads: s.loads + 1 })),
   change: (fn) => set((s) => (s.doc ? { doc: fn(s.doc) } : s)),
   select: (selected) => set({ selected }),
 }), { partialize: (s) => ({ doc: s.doc }), equality: (a, b) => a.doc === b.doc, limit: 200 }));

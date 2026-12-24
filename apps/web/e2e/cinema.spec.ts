@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
 
+const API = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8400";
+
 test("Cinema: script, Claude's shot plan, film every shot, pick takes, export the cut", async ({ page }) => {
   test.setTimeout(180_000);
   await page.goto("/cinema");
@@ -116,6 +118,19 @@ test("Cinema storyboard: duplicate, drag to reorder, split, and what each shot c
   await expect(page.getByRole("heading", { name: "Shot 02" })).toBeVisible();
   await expect(page.getByRole("radio", { name: "From last" })).toHaveAttribute("aria-checked", "true");
   await expect(page.getByRole("button", { name: /^Film 4 unfilmed shots/ })).toBeVisible();
+
+  // a deleted shot comes back where it was, after a save too, and what was written meanwhile stays
+  await expect(page.getByText(/^Saved, version/)).toBeVisible();
+  await page.getByRole("button", { name: "Delete shot" }).click();
+  await page.getByRole("button", { name: /It climbs into the wind\./ }).click();
+  await page.getByLabel("What happens").fill("It climbs into the storm.");
+  await expect(page.getByText(/^Saved, version/)).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Film 3 unfilmed shots/ })).toBeVisible();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByRole("heading", { name: "Shot 02" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Film 4 unfilmed shots/ })).toBeVisible();
+  await expect(cards.nth(1)).toContainText("The string snaps");
+  await expect(cards.nth(3)).toContainText("It climbs into the storm.");
 });
 
 test("Cinema: pick an opening and a closing frame, then film from one to the other", async ({ page }) => {
@@ -163,12 +178,13 @@ test("Cinema: the AI Director proposes changes as a diff, applied only when aske
   const changes = director.getByRole("list", { name: "Proposed changes" });
   await expect(changes).toContainText("Removed");
   await expect(changes).toContainText("Shot 2");
-  await expect(page.getByText("It climbs into the wind.")).toBeVisible();  // not yet
+  const second = page.getByRole("button", { name: /It climbs into the wind\./ });
+  await expect(second).toBeVisible();  // not yet
 
   await director.getByRole("button", { name: "Apply changes" }).click();
   await expect(director.getByText("Applied")).toBeVisible();
   await expect(page.getByText("Saved, version 3")).toBeVisible();
-  await expect(page.getByText("It climbs into the wind.")).toHaveCount(0);
+  await expect(second).toHaveCount(0);
 
   // the conversation carries on, and a discarded answer changes nothing
   await director.getByLabel("Message the director").fill("Make shot 1 tighter");
@@ -177,4 +193,34 @@ test("Cinema: the AI Director proposes changes as a diff, applied only when aske
   await director.getByRole("button", { name: "Discard" }).click();
   await expect(director.getByText("Discarded")).toBeVisible();
   await expect(page.getByText("Saved, version 3")).toBeVisible();
+});
+
+test("Cinema: a plan stays until the saved film holds it, and its characters are saved and drawn once", async ({ page, request }) => {
+  const headers = { origin: "http://localhost:3000" };
+  const film = await (await request.post(`${API}/projects`, { headers, data: { kind: "cinema", title: `e2e plan ${Date.now()}`,
+    document: { script: "A kite lifts off the beach. It climbs into the wind." } } })).json();
+  const sent: string[] = [];
+  page.on("request", (r) => {
+    if (r.method() !== "POST") return;
+    if (r.url().endsWith("/cast")) sent.push("characters");
+    if (r.url().endsWith("/pipelines") && r.postDataJSON().recipe === "cinema_cast") sent.push("portraits");
+  });
+  await page.goto(`/cinema/${film.id}`);
+  await page.getByRole("radio", { name: "Script" }).click();
+  await page.getByRole("button", { name: "Plan shots with Claude" }).click();
+  const use = page.getByRole("button", { name: "Use this plan" });
+  await expect(use).toBeVisible();
+  const elsewhere = await request.put(`${API}/projects/${film.id}`, { headers,
+    data: { version: film.version, document: { ...film.document, logline: "Saved in another tab" } } });
+  expect(elsewhere.ok()).toBeTruthy();
+
+  await use.click(); // this tab's save comes too late, so the film is read again without the plan
+  await expect(page.getByText(/^This film was saved somewhere else/)).toBeVisible();
+  await page.getByRole("radio", { name: "Script" }).click();
+  await expect(page.getByLabel("Logline")).toHaveValue("Saved in another tab");
+  await use.click();
+  await expect(page.getByText("Saved, version 3")).toBeVisible();
+  await expect.poll(() => sent).toEqual(["characters", "portraits"]);
+  await page.getByRole("radio", { name: "Script" }).click();
+  await expect(use).toHaveCount(0);
 });

@@ -3,11 +3,11 @@
 import { BookOpen, Package, Palette, Scissors, Smartphone, Sparkles, UserRound } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api, ApiError, unwrap } from "@/lib/api";
 import { cn, usd } from "@/lib/cn";
-import { type SlotAsset, useDraft } from "@/lib/draft";
+import { fillDraft, type SlotAsset, useDraft } from "@/lib/draft";
 import { useDebounced } from "@/lib/hooks";
 import {
   CATEGORY_LABEL,
@@ -64,6 +64,8 @@ export function Presets() {
   const [chosen, setFilter] = useState<Filter>("all");
   const [open, setOpen] = useState<Preset | null>(null);
   const [openTemplate, setOpenTemplate] = useState<Template | null>(null);
+  const filledRef = useRef(false); // the open form has something filled in
+  const keepOpen = () => filledRef.current && !window.confirm("Close and drop what you filled in?");
   const { data, isLoading } = usePresets();
   const { data: templates } = useTemplates();
   const onShelf = (data ?? []).filter((p) => shelf === "all" || (p.output_type === "image" ? "image" : "video") === shelf);
@@ -110,11 +112,12 @@ export function Presets() {
         </ul>
       )}
 
-      <Dialog open={open !== null} onClose={() => setOpen(null)} title={open?.name ?? ""} wide>
-        {open && <PresetForm key={open.id} preset={open} onDone={() => setOpen(null)} />}
+      <Dialog open={open !== null} onClose={() => setOpen(null)} title={open?.name ?? ""} wide keepOpen={keepOpen}>
+        {open && <PresetForm key={open.id} preset={open} filledRef={filledRef} onDone={() => setOpen(null)} />}
       </Dialog>
-      <Dialog open={openTemplate !== null} onClose={() => setOpenTemplate(null)} title={openTemplate?.name ?? ""} wide>
-        {openTemplate && <TemplateForm key={openTemplate.id} template={openTemplate} />}
+      <Dialog open={openTemplate !== null} onClose={() => setOpenTemplate(null)} title={openTemplate?.name ?? ""} wide
+              keepOpen={keepOpen}>
+        {openTemplate && <TemplateForm key={openTemplate.id} template={openTemplate} filledRef={filledRef} />}
       </Dialog>
     </div>
   );
@@ -220,7 +223,11 @@ function useRendered<A, T>(key: string, answers: A | null, render: (answers: A) 
   return { data: current ? (q.data ?? null) : null, error: current && q.error instanceof Error ? q.error.message : null };
 }
 
-function PresetForm({ preset, onDone }: { preset: Preset; onDone: () => void }) {
+/** Whether a form's blanks hold anything but what they start with. */
+const written = (values: Record<string, string>, fields: { key: string; default?: string | null }[]) =>
+  fields.some((f) => (values[f.key] ?? "") !== (f.default ?? ""));
+
+function PresetForm({ preset, filledRef, onDone }: { preset: Preset; filledRef: RefObject<boolean>; onDone: () => void }) {
   const router = useRouter();
   const draft = useDraft();
   const renderPreset = useRenderPreset();
@@ -232,6 +239,9 @@ function PresetForm({ preset, onDone }: { preset: Preset; onDone: () => void }) 
   const [confirm, setConfirm] = useState<number | null>(null);
   const studio = preset.output_type === "image" ? "image" : "video";
   const busy = renderPreset.isPending || create.isPending;
+  useEffect(() => {
+    filledRef.current = written(values, preset.fields) || Object.values(media).some((list) => list.length);
+  });
 
   const missing = [
     ...preset.fields.filter((f) => f.required && !values[f.key]?.trim()).map((f) => f.label),
@@ -269,14 +279,14 @@ function PresetForm({ preset, onDone }: { preset: Preset; onDone: () => void }) 
   async function openInCreate() {
     try {
       const req = await rendered();
-      draft.set(studio, {
+      fillDraft(studio, {
         modelId: req.model_id,
         mode: req.mode,
         prompt: req.prompt,
         params: { ...draft[studio].params, [req.model_id]: req.params },
         media: Object.fromEntries(preset.inputs.map((i) => [i.role, media[i.role] ?? []])),
         direction: (req.direction ?? {}) as Record<string, unknown>,
-      });
+      }, `${preset.name} is in the form`);
       onDone();
       router.push(`/create/${studio}`);
     } catch (err) {
@@ -403,7 +413,7 @@ function TemplateCard({ template, onOpen }: { template: Template; onOpen: () => 
 const ROLE_FOR_KIND = { image: "start_image", video: "input_video", audio: "input_audio" } as const;
 
 /** A guided template: answer its blanks, add its media, and it starts a run you follow on the Runs page. */
-function TemplateForm({ template }: { template: Template }) {
+function TemplateForm({ template, filledRef }: { template: Template; filledRef: RefObject<boolean> }) {
   const router = useRouter();
   const renderTemplate = useRenderTemplate();
   const start = useStartRun();
@@ -416,6 +426,10 @@ function TemplateForm({ template }: { template: Template }) {
   const { data: characters } = useElements("character");
   const cloned = useClonedVoices(); // listed in fields that take values beyond their options (voices)
   const busy = renderTemplate.isPending || start.isPending;
+  useEffect(() => {
+    filledRef.current = written(values, template.fields) || Object.values(media).some((list) => list.length)
+      || Object.values(picked).some(Boolean);
+  });
   // a confirmation was for the old answers and media
   const changed = () => setConfirm(null);
   const either = template.inputs.filter((i) => i.alternative);

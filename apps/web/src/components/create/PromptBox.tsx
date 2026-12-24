@@ -18,6 +18,7 @@ export function PromptBox({
   mode,
   direction,
   value,
+  current,
   onChange,
   onSubmit,
   placeholder = "Describe the shot: subject, action, setting, camera, light and sound. Type @ to bring in a character.",
@@ -27,6 +28,8 @@ export function PromptBox({
   /** Shot direction, so the rewrite leaves camera and look to the director. */
   direction: Record<string, unknown> | null;
   value: string;
+  /** The prompt right now, also for an answer that comes after you left the page. */
+  current: () => string;
   onChange: (v: string) => void;
   onSubmit: () => void;
   placeholder?: string;
@@ -48,12 +51,18 @@ export function PromptBox({
     const before = value;
     try {
       const r = await enhance.mutateAsync();
-      onChange(r.prompt);
-      toast(r.mock ? "Enhanced with the mock writer" : `Enhanced with Claude for ${usd(r.cost_usd)}`, {
-        description: [...r.changes, ...r.warnings].join(". ") || undefined,
-        action: { label: "Undo", onClick: () => onChange(before) },
-        duration: 10_000,
-      });
+      const done = r.mock ? "Enhanced with the mock writer" : `Enhanced with Claude for ${usd(r.cost_usd)}`;
+      const put = () => {
+        const replaced = current();
+        onChange(r.prompt);
+        toast(done, {
+          description: [...r.changes, ...r.warnings].join(". ") || undefined,
+          action: { label: "Undo", onClick: () => onChange(replaced) },
+          duration: 10_000,
+        });
+      };
+      if (current() === before) put();
+      else toast(`${done}, but you changed the prompt meanwhile`, { action: { label: "Use it", onClick: put }, duration: 30_000 });
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not enhance the prompt");
     }
@@ -82,7 +91,7 @@ export function PromptBox({
                      cover: e.cover ?? e.members[0]?.cover ?? null }));
   }
   const matches = suggestions();
-  const open = matches.length > 0;
+  const open = matches.length > 0 && !enhance.isPending;
 
   function sync(el: HTMLTextAreaElement) {
     const typed = el.selectionStart === el.selectionEnd ? typedMention(el.value.slice(0, el.selectionStart)) : null;
@@ -136,6 +145,7 @@ export function PromptBox({
         value={value}
         maxLength={max}
         rows={5}
+        readOnly={enhance.isPending} // the answer replaces what's here
         aria-autocomplete="list"
         aria-controls={open ? `${id}-mentions` : undefined}
         aria-activedescendant={open ? `${id}-m${active}` : undefined}
@@ -170,7 +180,7 @@ export function PromptBox({
           }
         }}
         placeholder={placeholder}
-        className="min-h-28 resize-y rounded-[var(--radius-control)] border border-line-soft bg-bay px-3 py-2.5 text-sm leading-relaxed text-chalk outline-none placeholder:text-faint focus:border-tungsten/60"
+        className="min-h-28 resize-y rounded-[var(--radius-control)] border border-line-soft bg-bay px-3 py-2.5 text-sm leading-relaxed text-chalk outline-none placeholder:text-faint read-only:text-muted focus:border-tungsten/60"
       />
       <p className="text-2xs text-faint">Enhance uses {claude.text}.</p>
       {open && (

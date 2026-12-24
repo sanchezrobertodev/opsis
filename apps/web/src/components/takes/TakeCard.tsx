@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { ApiError, type Asset, type Generation, isActive, mediaUrl, viaOf } from "@/lib/api";
 import { cn, seconds, timecode, usd } from "@/lib/cn";
-import { useDraft } from "@/lib/draft";
+import { fillDraft, useDraft } from "@/lib/draft";
 import { retryMedia } from "@/lib/mentions";
 import {
   useCancelGeneration,
@@ -14,9 +14,11 @@ import {
   useDeleteGeneration,
   useHealth,
   usePatchAsset,
+  useRegistry,
   useResolveUnknown,
   useRevealAsset,
 } from "@/lib/queries";
+import { EDIT_OPS, type StudioKind } from "@/lib/studioKinds";
 import { LikenessChecks } from "@/components/characters/Likeness";
 import { SaveAsElement } from "@/components/characters/SaveAsElement";
 import { Button, Dialog } from "@/components/ui/controls";
@@ -67,6 +69,7 @@ function useNow(active: boolean) {
 
 export function TakeCard({
   gen,
+  studio,
   takeNumber,
   modelName,
   modelFamily,
@@ -76,6 +79,8 @@ export function TakeCard({
   onToggle,
 }: {
   gen: Generation;
+  /** The studio it's shown in, whose form its prompt goes back into. */
+  studio: StudioKind;
   takeNumber: number;
   modelName: string;
   modelFamily?: string;
@@ -129,7 +134,7 @@ export function TakeCard({
       ) : (
         <Fault gen={gen} aspect={aspectOf(gen)} />
       )}
-      <TakeFooter gen={gen} takeNumber={takeNumber} modelName={modelName} modelFamily={modelFamily} prompt={prompt} assets={assets} />
+      <TakeFooter gen={gen} studio={studio} takeNumber={takeNumber} modelName={modelName} modelFamily={modelFamily} prompt={prompt} assets={assets} />
     </article>
   );
 }
@@ -324,6 +329,7 @@ function Frame({ asset, aspect, onOpen }: { asset: Asset; aspect: string; onOpen
 
 function TakeFooter({
   gen,
+  studio,
   takeNumber,
   modelName,
   modelFamily,
@@ -331,14 +337,15 @@ function TakeFooter({
   assets,
 }: {
   gen: Generation;
+  studio: StudioKind;
   takeNumber: number;
   modelName: string;
   modelFamily?: string;
   prompt: string;
   assets: Asset[];
 }) {
-  const studio = gen.output_type === "image" ? "image" : "video";
   const setDraft = useDraft((s) => s.set);
+  const { data: registry } = useRegistry();
   const addMedia = useDraft((s) => s.addMedia);
   const create = useCreateGeneration();
   const patch = usePatchAsset();
@@ -465,11 +472,17 @@ function TakeFooter({
         )}
         <IconButton
           label="Reuse this prompt"
-          onClick={() => setDraft(studio, { prompt, modelId: viaOf(gen)?.model_id ?? gen.model_id, mode: viaOf(gen)?.mode ?? gen.mode,
-                                            // only what this studio's form shows and can clear: no lines (a Cinema
-                                            // take's), and a style only where Create image's picker is
-                                            direction: Object.fromEntries(Object.entries((gen.request.direction ?? {}) as Record<string, unknown>)
-                                              .filter(([k]) => k !== "dialogue" && (studio === "image" || k !== "style"))) })}
+          onClick={() => {
+            const modelId = viaOf(gen)?.model_id ?? gen.model_id, mode = viaOf(gen)?.mode ?? gen.mode;
+            const ops = registry?.models.find((m) => m.id === modelId)?.modes.find((m) => m.id === mode)?.ops ?? [];
+            const op = EDIT_OPS.find((o) => ops.includes(o.op))?.op;
+            fillDraft(studio, { prompt, modelId, mode, ...(studio === "edit" && op ? { op } : {}),
+                                // only what this studio's form shows and can clear: no lines (a Cinema
+                                // take's), and a style only where Create image's picker is
+                                direction: Object.fromEntries(Object.entries((gen.request.direction ?? {}) as Record<string, unknown>)
+                                  .filter(([k]) => k !== "dialogue" && (studio === "image" || k !== "style"))) },
+                      "This take's prompt is in the form");
+          }}
         >
           <span className="text-2xs">Aa</span>
         </IconButton>

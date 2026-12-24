@@ -110,6 +110,7 @@ export function CreateStudio({
                 <TakeCard
                   key={g.id}
                   gen={g}
+                  studio={studio}
                   takeNumber={total - i}
                   modelName={viaName(g, modelName(registered, g.model_id))}
                   modelFamily={modelFor(registered, g.model_id)?.family}

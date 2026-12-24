@@ -24,6 +24,23 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
 - Storage: **local disk** (`data/media/`) behind a `Storage` interface. Provider inputs go through the InputStager,
   with results cached in `asset_provider_uploads`.
 
+## Keeping what someone typed, paid for or made (web)
+- `lib/kept.ts:useKept(key, initial)` is a form value that outlives the page: use it for long text and for anything paid
+  that a form still waits to use (Claude's shot plan, a rigging job, an object's mask, Faceless's settings). Each tab keeps
+  its own copy, also over a reload, and a new tab starts from what was set last (`tabStorage`, Create's drafts too). Its
+  setter also works after the page is gone, so an answer that comes late checks that what it's for is still there.
+- Clear a kept value (`undefined`) once it's been used. What goes into a film or a scene is used when the *saved* document
+  holds it, since a save can be refused (another tab saved first) and the page left before it's made.
+- A model id kept from another day goes through `studioKinds.ts:modelFor`: one replaced since is its successor.
+- Fill Create's form from elsewhere only with `lib/draft.ts:fillDraft(studio, patch, note)`: its toast has an Undo.
+- A dialog around a form passes `keepOpen`, so Escape or a click outside asks first. A delete that can't be undone asks with
+  `ui/Selection.tsx:Confirm` and says what goes with it; a film's shot is deleted at once, with an Undo
+  (`lib/cut.ts:restoreShot`).
+- What loads a file into a 3D view sits in a `ui/Boundary.tsx`, so a missing or damaged one says so and the rest goes on;
+  any other page that breaks shows `app/error.tsx`. While its file is on its way it's `<Loading>` (`SceneObjects.tsx`):
+  `renderScene` waits until none is left before the first frame, since renders feed paid models.
+- `domain/removal.py:in_use` says what still uses a file, so a delete keeps it: a new place that stores asset ids goes there.
+
 ## Non-negotiable rules
 - **Mock first.** `PROVIDER_MODE=mock` is the default. Never call a paid route in tests. Live calls only via
   `PROVIDER_MODE=mixed` + `LIVE_ROUTE_ALLOWLIST`, or `scripts/smoke_live.py` with a `--cap`. (A deployment you

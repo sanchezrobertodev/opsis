@@ -59,6 +59,37 @@ export function allShots(doc: CinemaDoc): { scene: Scene; shot: Shot; index: num
   return doc.scenes.flatMap((scene) => scene.shots.map((shot) => ({ scene, shot, index: ++index })));
 }
 
+/** `now` with `x` back where `before` had it: after the closest one ahead of it that's still there. */
+function putBack<T extends { id: string }>(now: T[], before: T[], x: T): T[] {
+  if (now.some((y) => y.id === x.id)) return now;
+  const ahead = before.slice(0, before.findIndex((y) => y.id === x.id)).map((y) => y.id);
+  const at = now.findLastIndex((y) => ahead.includes(y.id)) + 1;
+  return [...now.slice(0, at), x, ...now.slice(at)];
+}
+
+/** Undoes a shot's deletion, given the film from before it: the shot goes back to its place in its scene, with its item
+ * and tied sound in the cut (a save drops them with it). What was changed since stays. */
+export function restoreShot(doc: CinemaDoc, before: CinemaDoc, shotId: string): CinemaDoc {
+  const home = before.scenes.find((sc) => sc.shots.some((s) => s.id === shotId));
+  const shot = home?.shots.find((s) => s.id === shotId);
+  if (!home || !shot || allShots(doc).some((x) => x.shot.id === shotId)) return doc;
+  const scenes = doc.scenes.some((sc) => sc.id === home.id)
+    ? doc.scenes.map((sc) => (sc.id === home.id ? { ...sc, shots: putBack(sc.shots, home.shots, shot) } : sc))
+    : [...doc.scenes, { ...home, shots: [shot] }];
+  const [cut, was] = [cutOf(doc), cutOf(before)];
+  return { ...doc, scenes, cut: {
+    ...cut,
+    items: was.items.filter((i) => i.shot_id === shotId).reduce((now, i) => putBack(now, was.items, i), cut.items),
+    audio: was.audio.filter((a) => a.shot_id === shotId).reduce((now, a) => putBack(now, was.audio, a), cut.audio),
+  } };
+}
+
+/** A film as it was with every shot of `gone` in it (the ones deleted so far, oldest first): what the next deletion
+ * remembers, so shots undone in any order land where they were. */
+export function withDeleted(doc: CinemaDoc, gone: { id: string; before: CinemaDoc }[]): CinemaDoc {
+  return gone.reduceRight((d, g) => restoreShot(d, g.before, g.id), doc);
+}
+
 /**
  * The picture track: the cut's items whose shots have a picked take (cards always), then picked shots the cut
  * doesn't list yet, in story order. Timed in frames exactly as the export times them.

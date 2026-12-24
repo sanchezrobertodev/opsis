@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 import { cn } from "@/lib/cn";
-import { useDraft } from "@/lib/draft";
+import { fillDraft, useDraft } from "@/lib/draft";
 import { CATEGORIES, type Direction, glyphClass, MAX_MOVES, type Move, useDirectorLibrary } from "@/components/create/DirectorPanel";
 import { Button, Segmented } from "@/components/ui/controls";
 
@@ -17,7 +17,6 @@ export function Motion() {
   const router = useRouter();
   const { data: library } = useDirectorLibrary();
   const draft = useDraft((s) => s.video);
-  const setDraft = useDraft((s) => s.set);
   const [stack, setStack] = useState<Picked[]>([]);
   const [subject, setSubject] = useState("");
   const [query, setQuery] = useState("");
@@ -35,13 +34,13 @@ export function Motion() {
 
   function shoot() {
     const direction = (draft.direction ?? {}) as Direction;
-    setDraft("video", {
+    fillDraft("video", {
       direction: {
         ...direction,
         camera_moves: stack.map((p) => ({ id: p.move.id, speed: p.speed })),
         subject: subject.trim() || direction.subject || null,
       } as Record<string, unknown>,
-    });
+    }, "The camera moves are in the form");
     router.push("/create/video");
   }
 
