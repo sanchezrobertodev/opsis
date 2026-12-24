@@ -104,7 +104,7 @@ export function Properties({ doc, object, onPose, handleRef, projectId }: {
         </>
       )}
       {o.kind === "mannequin" && <PoseEditor o={o} />}
-      {o.kind === "model" && <AnimationEditor o={o} />}
+      {o.kind === "model" && <AnimationEditor o={o} projectId={projectId} />}
     </div>
   );
 }

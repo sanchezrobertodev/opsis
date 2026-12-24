@@ -26,6 +26,7 @@ export function Characters() {
   const [editing, setEditing] = useState<Element | "new" | null>(null);
   const [building, setBuilding] = useState(false);
   const [cloning, setCloning] = useState(false);
+  const voiceFilled = useRef(false); // something is filled in in Add a voice
   const [starting, setStarting] = useState(false);
   const [making, setMaking] = useState(false);
   const selection = useSelection(); // characters to make a cast of
@@ -209,8 +210,9 @@ export function Characters() {
                         made.current = false;
                       }}
                       onMade={() => { made.current = true; setMaking(false); selection.stop(); }} />
-      <Dialog open={cloning} onClose={() => setCloning(false)} title="Add a voice">
-        {cloning && <AddVoice onDone={() => setCloning(false)} />}
+      <Dialog open={cloning} onClose={() => setCloning(false)} title="Add a voice"
+              keepOpen={() => voiceFilled.current && !window.confirm("Close and drop what you filled in?")}>
+        {cloning && <AddVoice filledRef={voiceFilled} onDone={() => setCloning(false)} />}
       </Dialog>
       <StartersDialog open={starting} onClose={() => setStarting(false)} design={design}
                       onDesign={() => { setStarting(false); setDesigner((n) => n + 1); setBuilding(true); }} />

@@ -262,6 +262,7 @@ export function CreatePanel({ studio, models, ops = KINDS[studio].ops }: {
             mode={mode.id}
             direction={body?.direction ?? null}
             value={draft.prompt}
+            current={() => useDraft.getState()[studio].prompt}
             onChange={(prompt) => setDraft(studio, { prompt })}
             onSubmit={() => void submit()}
             placeholder={PLACEHOLDER[studio]}

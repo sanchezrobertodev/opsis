@@ -77,3 +77,25 @@ test("every studio has shipped, so none is shown as coming soon", async ({ page 
   await page.goto("/create/video");
   await expect(page.getByRole("link", { name: "Worlds" })).toHaveAttribute("href", "/worlds");
 });
+
+test("Enhance leaves what's typed after leaving and coming back, and offers its answer", async ({ page }) => {
+  let answer!: () => void;
+  const answered = new Promise<void>((done) => { answer = done; });
+  await page.route("**/llm/enhance", async (route) => { await answered; await route.continue(); });
+  await page.goto("/create/video");
+  const prompt = page.getByPlaceholder(/Describe the shot/);
+  await prompt.fill("a fox");
+  await page.getByRole("button", { name: "Enhance", exact: true }).click();
+  await expect(prompt).not.toBeEditable();
+  await page.getByRole("link", { name: "Library" }).click();
+  await expect(prompt).toHaveCount(0);
+  await page.getByRole("link", { name: "Create video" }).click();
+  await prompt.fill("a fox in the snow");
+  answer();
+  await expect(page.getByText(/but you changed the prompt meanwhile$/)).toBeVisible();
+  await expect(prompt).toHaveValue("a fox in the snow");
+  await page.getByRole("button", { name: "Use it" }).click();
+  await expect(prompt).not.toHaveValue("a fox in the snow");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(prompt).toHaveValue("a fox in the snow");
+});

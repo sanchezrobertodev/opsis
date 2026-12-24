@@ -1,7 +1,7 @@
 "use client";
 
 import { Trash2 } from "lucide-react";
-import { useState } from "react";
+import { type RefObject, useEffect, useState } from "react";
 import { toast } from "sonner";
 import type { MediaSlot } from "@/lib/api";
 import type { SlotAsset } from "@/lib/draft";
@@ -14,23 +14,27 @@ import { Button, Dialog, Segmented } from "@/components/ui/controls";
 const SAMPLE_SLOT: MediaSlot = { role: "input_audio", kinds: ["audio", "video"], label: "Recordings of the voice", max: 5, min: 1, required: true, auto: false };
 
 /** A voice of your own: cloned from recordings, or one you already have on ElevenLabs, by its ID. */
-export function AddVoice({ onDone }: { onDone: () => void }) {
+export function AddVoice({ filledRef, onDone }: { filledRef: RefObject<boolean>; onDone: () => void }) {
   const [how, setHow] = useState<"clone" | "id">("clone");
   return (
     <div className="space-y-4">
       <Segmented label="How" value={how} options={["clone", "id"] as const} onChange={setHow}
                  render={(h) => (h === "clone" ? "Clone from recordings" : "ElevenLabs voice ID")} />
-      {how === "clone" ? <CloneVoiceForm onDone={onDone} /> : <VoiceIdForm onDone={onDone} />}
+      {how === "clone" ? <CloneVoiceForm filledRef={filledRef} onDone={onDone} />
+        : <VoiceIdForm filledRef={filledRef} onDone={onDone} />}
     </div>
   );
 }
 
 /** A voice from your ElevenLabs account by its ID; deleting it here never deletes it there. */
-function VoiceIdForm({ onDone }: { onDone: () => void }) {
+function VoiceIdForm({ filledRef, onDone }: { filledRef: RefObject<boolean>; onDone: () => void }) {
   const create = useCreateElement();
   const [name, setName] = useState("");
   const [id, setId] = useState("");
   const valid = /^[A-Za-z0-9]{10,40}$/.test(id.trim());
+  useEffect(() => {
+    filledRef.current = Boolean(name.trim() || id.trim());
+  });
 
   async function save() {
     try {
@@ -71,13 +75,16 @@ function VoiceIdForm({ onDone }: { onDone: () => void }) {
 }
 
 /** Clone a voice: a minute or more of clean speech makes the best clone. */
-function CloneVoiceForm({ onDone }: { onDone: () => void }) {
+function CloneVoiceForm({ filledRef, onDone }: { filledRef: RefObject<boolean>; onDone: () => void }) {
   const clone = useCloneVoice();
   const [name, setName] = useState("");
   const [samples, setSamples] = useState<SlotAsset[]>([]);
   const [denoise, setDenoise] = useState(false);
   const [consent, setConsent] = useState(false);
   const ready = name.trim() && samples.length > 0 && consent;
+  useEffect(() => {
+    filledRef.current = Boolean(name.trim() || samples.length);
+  });
 
   async function save() {
     try {

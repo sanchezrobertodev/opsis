@@ -1,6 +1,7 @@
 """Removing what a user made: hidden from the studio and its files taken off disk. Spending records stay (they hang
 off the generation's attempts, which are kept), and files that something still uses are kept, so removing a take never
-breaks it: a saved character, a project (a film, a 3D scene), a take still rendering or a run still going.
+breaks it: a saved character (its pictures, voice sample and trained files), a project (a film, a 3D scene), a take
+still rendering or a run still going.
 
 Races with a save that adds a reference: a delete locks the assets FOR UPDATE before checking, and every writer that
 takes an asset in (project saves, characters' pictures, takes' media, run inputs) checks it FOR SHARE. So the delete
@@ -60,6 +61,10 @@ async def in_use(session: AsyncSession, user_id: uuid.UUID, asset_ids: list[uuid
     docs = await session.execute(select(Project.kind, Project.title, Project.document.cast(Text)).where(
         Project.user_id == user_id, Project.deleted_at.is_(None), mentions(Project.document)))
     texts = [(f"{PROJECT_NOUN.get(kind, 'the project')} {title}", text) for kind, title, text in docs]
+    # a character's voice sample and its trained identities' files
+    files = await session.execute(select(Element.name, Element.voice.cast(Text), Element.lora.cast(Text)).where(
+        Element.user_id == user_id, Element.deleted_at.is_(None), or_(mentions(Element.voice), mentions(Element.lora))))
+    texts += [(f"the character {name}", voice + lora) for name, voice, lora in files]
     # a take reads its inputs when it's submitted; a run reads its input and earlier steps' outputs as it goes
     rendering = await session.execute(select(Generation.request.cast(Text)).where(
         Generation.user_id == user_id, Generation.status.in_(ACTIVE_STATUSES), mentions(Generation.request)))

@@ -50,6 +50,32 @@ test("Worlds: a panorama is made, looked around in and saved as a location", asy
   await expect(page.getByText(/Mention it as @/)).toBeVisible();
 });
 
+test("3D files that can't be loaded say so instead of taking the page down", async ({ page, request }) => {
+  const name = `e2e lost ${Date.now()}`;
+  const headers = { origin: "http://localhost:3000" };
+  const upload = async (file: string, buffer: Buffer) => (await (await request.post(`${API}/uploads`, { headers,
+    multipart: { file: { name: file, mimeType: "application/octet-stream", buffer } } })).json()).id as string;
+  const model = await upload(`${name}.glb`, Buffer.from("glTF, and nothing after it"));
+  const world = await upload(`${name}.ply`, splat());
+  const scene = await (await request.post(`${API}/projects`, { headers, data: { kind: "jutsu3d", title: name, document: {
+    objects: [{ kind: "model", name: "Old lamp", asset_id: model }, { kind: "world", name: "Old yard", asset_id: world }] } } })).json();
+  await page.route("**/*.ply", (route) => route.fulfill({ status: 404 }));
+
+  await page.goto(`/jutsu3d/${scene.id}`);
+  await expect(page.getByText(/^Old lamp couldn't be loaded/)).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText(/^Old yard couldn't be loaded/)).toBeVisible({ timeout: 15_000 });
+  const outliner = page.getByRole("region", { name: "Outliner" });
+  await outliner.getByRole("button", { name: /^Old lamp/ }).click(); // no paid rigging for a file that can't be read
+  await expect(page.getByText(/^Its file couldn’t be read/)).toBeVisible({ timeout: 15_000 });
+  await outliner.getByRole("button", { name: /^Old yard/ }).click();
+  await page.getByLabel("Name", { exact: true }).pressSequentially(" by the sea"); // said once, not at every letter
+  await expect(page.getByText(/^Old yard.* couldn't be loaded/)).toHaveCount(1);
+
+  await page.goto("/worlds");
+  await page.getByRole("region", { name: "Worlds" }).getByRole("button", { name: new RegExp(name) }).click();
+  await expect(page.getByText(/^This world’s file couldn’t be loaded/)).toBeVisible({ timeout: 15_000 });
+});
+
 test("Worlds: an uploaded splat world opens and is filmed in 3D blocking", async ({ page, request }) => {
   const place = `e2e yard ${Date.now()}`;
   const up = await request.post(`${API}/uploads`, { headers: { origin: "http://localhost:3000" },

@@ -20,7 +20,7 @@ from studio.api.main import app as api
 from studio.budget import guard
 from studio.config import get_settings
 from studio.db.base import uuid7
-from studio.db.models import Asset, Generation, GenerationAttempt, JobEvent, SpendLedger
+from studio.db.models import Asset, Element, Generation, GenerationAttempt, JobEvent, SpendLedger
 from studio.db.session import session_scope
 from studio.domain.enums import AttemptStatus, GenStatus
 from studio.storage.local import get_storage
@@ -331,6 +331,29 @@ async def test_deleting_a_take_removes_its_files_and_keeps_what_others_use(clien
     r = await client.delete(f"/generations/{out['id']}")
     assert r.status_code == 200 and r.json() == {"files_removed": 1, "kept": []}
     assert not storage.path_for(used.storage_key).exists()
+
+
+async def test_a_characters_voice_sample_and_trained_files_are_kept_too(client):
+    out = await create(client, model_id="nano-banana-3", mode="t2i", prompt="files", params={"num_images": 4})
+    await drive(uuid.UUID(out["id"]))
+    async with session_scope() as s:
+        sample, low, high, _ = (await s.execute(select(Asset.id).where(Asset.generation_id == uuid.UUID(out["id"]))
+                                                .order_by(Asset.output_index))).scalars().all()
+    r = await client.post("/elements", json={"kind": "character", "name": "Iris Holm"})
+    assert r.status_code == 201, r.text
+    character = r.json()["id"]
+    async with session_scope() as s:
+        row = await s.get(Element, uuid.UUID(character))
+        row.voice = {"model_id": "eleven-v4", "params": {}, "sample_asset_id": str(sample)}
+        row.lora = {"flux-3-klein": {"base": "flux-3-klein", "trigger": "irisz", "low": str(low), "high": str(high)}}
+
+    for used in (sample, low, high):
+        r = await client.delete(f"/assets/{used}")
+        assert r.status_code == 409 and "character Iris Holm uses this" in r.text
+    r = await client.delete(f"/generations/{out['id']}")
+    assert r.json() == {"files_removed": 1, "kept": ["the character Iris Holm"]}
+    assert (await client.delete(f"/elements/{character}")).status_code == 204
+    assert (await client.delete(f"/generations/{out['id']}")).json() == {"files_removed": 3, "kept": []}
 
 
 async def test_a_take_whose_last_file_is_deleted_leaves_history(client):

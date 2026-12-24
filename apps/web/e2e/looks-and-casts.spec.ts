@@ -162,6 +162,7 @@ test("looks: listed with their handle, added from an outfit or a style, and sugg
     .toEqual([{ name: "Snow coat", description: "wearing a long red wool coat" }]);
   await expect(looks.getByRole("button", { name: "Rename the Winter coat look" })).toBeFocused();
   await looks.getByRole("button", { name: "Delete the Winter coat look" }).click();
+  await page.getByRole("dialog", { name: "Delete the Winter coat look?" }).getByRole("button", { name: "Delete it" }).click();
   await expect.poll(() => sent["DELETE /elements/maya/looks/winter-coat"]?.length).toBe(1);
   await expect(looks.getByRole("button", { name: "Add a look" })).toHaveAttribute("aria-expanded", "false");
 

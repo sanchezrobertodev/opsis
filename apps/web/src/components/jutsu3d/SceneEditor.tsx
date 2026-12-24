@@ -14,6 +14,7 @@ import {
 import { Button, Segmented } from "@/components/ui/controls";
 import { HistoryDialog } from "@/components/cinema/Editor";
 import { AddModel, AddWorld } from "./AddModel";
+import { RigJobs } from "./AnimationEditor";
 import { Properties } from "./Properties";
 import { Timeline } from "./Timeline";
 import { type GizmoMode, Viewport, type ViewportHandle } from "./Viewport";
@@ -31,6 +32,7 @@ export function SceneEditor({ id }: { id: string }) {
   const doc = useScene((s) => s.doc);
   const selected = useScene((s) => s.selected);
   const select = useScene((s) => s.select);
+  const loads = useScene((s) => s.loads);
   const canUndo = useStore(useScene.temporal, (s) => s.pastStates.length > 0);
   const canRedo = useStore(useScene.temporal, (s) => s.futureStates.length > 0);
   const [title, setTitle] = useState<string | null>(null);
@@ -232,6 +234,7 @@ export function SceneEditor({ id }: { id: string }) {
                       onPose={setPose} handleRef={handle} projectId={id} />
         </aside>
       </div>
+      <RigJobs key={loads} projectId={id} saved={project.document as SceneDoc} />
       <AddModel open={adding === "model"} onClose={() => setAdding(null)} />
       <AddWorld open={adding === "world"} onClose={() => setAdding(null)} />
       <HistoryDialog id={id} open={history} onClose={() => setHistory(false)}
