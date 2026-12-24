@@ -149,6 +149,19 @@ async def test_a_failed_shot_fails_the_run_and_retry_redoes_only_it(client, in_m
     assert again["steps"][0]["generation_id"] == first_gen  # shot 1 was kept, not paid for twice
 
 
+async def test_a_retry_isnt_priced_for_shots_an_edit_took_out(client, in_memory_queue):
+    bad = "the fox leaps [[mock:fail=invalid_request]]"
+    settings = {"model_id": "kling-4.0", "assemble": False}
+    run = await start(client, "sequence", **settings, shots=[{"prompt": "a fox"}, {"prompt": "snow"}, {"prompt": bad}])
+    await drain(in_memory_queue)
+    r = await client.post(f"/pipelines/{run['id']}/revise", json={"input": {
+        **settings, "shots": [{"prompt": "a fox"}, {"prompt": bad}]}})
+    assert r.status_code == 200, r.text
+    await drain(in_memory_queue)
+    assert (await get(client, run["id"]))["error"].startswith("Shot 2:")
+    assert (await client.get(f"/pipelines/{run['id']}/retry/estimate")).json()["generations"] == 1
+
+
 async def test_cancel_stops_the_run_and_its_takes(client, in_memory_queue):
     run = await start(client, "sequence", model_id="kling-4.0", shots=[{"prompt": "a"}, {"prompt": "b"}])
     await worker.tasks["pipeline.advance"].func(run_id=run["id"])  # shot 1 is created but not submitted

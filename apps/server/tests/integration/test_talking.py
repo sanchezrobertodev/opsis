@@ -4,16 +4,20 @@ script redoing only the voice and the lipsync, and a comparison across models th
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
 import pytest
+from sqlalchemy import select
 from test_pipelines import drain, get, start
 
 from studio.api.main import app as api
-from studio.db.models import Generation
+from studio.db.models import Generation, PipelineRun, PipelineStep, RunStatus
 from studio.db.session import session_scope
+from studio.pipelines.recipes.talking import sync_key
 from studio.registry.loader import get_registry
+from studio.worker.tasks.maintenance import reap
 
 ROOT = Path(__file__).resolve().parents[4]
 PICTURE = ROOT / "fixtures" / "images" / "keyframe.png"
@@ -121,3 +125,16 @@ async def test_a_talking_shot_that_names_a_replaced_model_finishes_on_its_succes
     done = await get(client, run["id"])
     assert done["status"] == "succeeded", done["error"]
     assert done["output"]["asset_id"]
+
+    # 0.6 filed the take under the successor's id, so such a run never ended: it does now, on the take it has
+    async with session_scope() as s:
+        step = (await s.execute(select(PipelineStep).where(
+            PipelineStep.run_id == uuid.UUID(run["id"]), PipelineStep.key == sync_key(1, "avatar-old")))).scalar_one()
+        step.key, take = sync_key(1, "kling-avatar-2"), step.generation_id
+        stuck = await s.get(PipelineRun, uuid.UUID(run["id"]))
+        stuck.status, stuck.output, stuck.finished_at = RunStatus.running, {}, None
+    await reap(datetime.now(UTC) + timedelta(minutes=5))
+    await drain(in_memory_queue)
+    again = await get(client, run["id"])
+    assert again["status"] == "succeeded" and again["output"]["asset_id"] == done["output"]["asset_id"]
+    assert [st["generation_id"] for st in again["steps"] if st["key"].startswith("sync")] == [str(take)]

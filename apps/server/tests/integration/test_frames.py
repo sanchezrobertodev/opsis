@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import uuid
 from pathlib import Path
 
 import httpx
@@ -11,6 +12,8 @@ import pytest
 
 from studio.api.main import app as api
 from studio.api.routers import assets
+from studio.db.models import Asset
+from studio.db.session import session_scope
 from studio.media.ffmpeg import FFMPEG, probe, run
 from studio.media.mock_media import make_video
 from studio.media.ops import concat_clips, extract_frame
@@ -247,6 +250,13 @@ async def test_a_recording_that_doesnt_say_its_length_is_measured(client, tmp_pa
     sent = {"file": ("live.mkv", live.read_bytes(), "video/x-matroska")}
     r = await client.post("/uploads", files=sent)
     assert r.status_code == 201 and r.json()["duration_ms"] == pytest.approx(3000, abs=150)
+
+    async with session_scope() as s:  # one added before uploads were measured is refused, not priced at $0
+        (await s.get(Asset, uuid.UUID(r.json()["id"]))).duration_ms = None
+    r = await client.post("/registry/estimate", json={
+        "model_id": "seedance-2.6", "mode": "video_edit", "prompt": "make it snow",
+        "media": [{"role": "input_video", "asset_id": r.json()["id"]}]})
+    assert r.status_code == 422 and "live.mkv doesn't say how long it plays" in r.json()["errors"][0]
 
     async def unreadable(path):
         return None

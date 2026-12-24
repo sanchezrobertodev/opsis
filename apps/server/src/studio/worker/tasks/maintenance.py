@@ -70,8 +70,8 @@ async def stop_restored_work() -> None:
         if not (mark or "").startswith(RESTORED):
             return
         at = datetime.fromisoformat(mark.removeprefix(RESTORED))
-        runs = (await s.execute(select(PipelineRun).where(PipelineRun.status == RunStatus.running,
-                                                          PipelineRun.created_at < at).with_for_update())).scalars().all()
+        runs = (await s.execute(select(PipelineRun).where(  # not one retried or answered since
+            PipelineRun.status == RunStatus.running, PipelineRun.updated_at < at).with_for_update())).scalars().all()
         for run in runs:
             run.status, run.error, run.finished_at = RunStatus.failed, STOPPED_BY_RESTORE, datetime.now(UTC)
             for step in (await s.execute(select(PipelineStep).where(  # its takes settle into theirs, as below

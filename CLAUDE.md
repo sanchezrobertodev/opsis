@@ -322,7 +322,8 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
   inputs are redone, finished work is kept. Editing a run (`POST /pipelines/{id}/revise`, `engine.revise_run`) reruns
   only what changed. A finished step is redone only when the run's input changed since it was planned (`_run` in its
   input) or a step it depends on was redone after it started, so a deploy that changes the registry or a catalog never
-  pays for finished work again (`_adopt_moved_plans`; `revise_run` keeps a take still rendering through a deploy too).
+  pays for finished work again (`_adopt_moved_plans`, which also keeps a step the plan now files under another key;
+  `revise_run` keeps a take still rendering through a deploy too).
   A step never starts while something upstream of it is being redone. `pipeline.advance` has a queueing lock only and
   serializes on the run row; failovers of a run's takes are re-checked against what's left of its cap at submit.
 - Generate steps are normal Generations (`group_id` = run id, `pipeline_step_id` set), capped by the run's
@@ -450,7 +451,8 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
   path). Uploads keep a media extension (anything else is stored as `.bin`), refuse SVG and playlists or file lists
   (`hls`, `dash`, `concat`: ffmpeg would read the files they name), and are refused by `Content-Length` before the
   body is read. A clip or recording that doesn't say how long it is gets measured (`ffmpeg.measured_ms`) or refused: prices
-  and length limits count on it.
+  and length limits count on it. One added before that has no length and is refused as an input
+  (`generations.resolve_media_kinds`) until it's uploaded again.
 
 ## Backups and schema checks
 - `scripts/schedule_tasks.ps1` registers two Windows scheduled tasks (`-Remove` takes them away): the database

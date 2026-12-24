@@ -51,6 +51,7 @@ from studio.llm import pricing
 from studio.pipelines.engine import (
     Effects,
     cancel_run,
+    dropped_steps,
     emit_run,
     resolve_checkpoint,
     retry_run,
@@ -65,9 +66,6 @@ from studio.registry.loader import Registry, get_registry
 from studio.worker.tasks.pipeline import apply, defer_advance
 
 router = APIRouter(prefix="/pipelines", tags=["pipelines"])
-
-# a Claude step starts only when its longest answer fits the run's cap, well over the typical one an estimate prices
-LONGEST_ANSWER = Decimal("0.40")
 
 
 @router.get("/recipes", response_model=list[RecipeOut])
@@ -294,18 +292,21 @@ async def cancel(run_id: uuid.UUID, session: AsyncSession = Depends(get_session)
 async def retry_estimate(run_id: uuid.UUID, session: AsyncSession = Depends(get_session),
                          user: User = Depends(current_user)) -> RunEstimateOut:
     """What a retry makes: the takes and Claude's writing of the failed and canceled steps, and of those that never
-    started. Steps the plan adds once those finish aren't known yet; they start only within the run's cap."""
+    started, less those an edit took out. Steps the plan adds once those finish aren't known yet; they start only within
+    the run's cap."""
     return await _retry_estimate(session, user, await _owned(session, user, run_id))
 
 
 async def _retry_estimate(session: AsyncSession, user: User, run: PipelineRun) -> RunEstimateOut:
-    steps = (await session.execute(select(PipelineStep).where(
-        PipelineStep.run_id == run.id, PipelineStep.kind.in_([StepKind.generate, StepKind.llm]),
-        PipelineStep.status.in_([StepStatus.failed, StepStatus.canceled, StepStatus.pending]))
-        .order_by(PipelineStep.sort))).scalars().all()
+    steps = (await session.execute(select(PipelineStep).where(PipelineStep.run_id == run.id)
+                                   .order_by(PipelineStep.sort))).scalars().all()
+    dropped = dropped_steps(run, list(steps))
     reg = get_registry()
     jobs, claude = [], []
     for st in steps:
+        if (st.kind not in (StepKind.generate, StepKind.llm) or st.key in dropped
+                or st.status not in (StepStatus.failed, StepStatus.canceled, StepStatus.pending)):
+            continue
         if st.kind == StepKind.llm:
             claude.append(".".join(st.input["op"].rsplit("_", 1)))  # faceless_script -> its ledger purpose
             continue
@@ -338,7 +339,9 @@ async def retry(run_id: uuid.UUID, body: RunRetry | None = None, session: AsyncS
         est = None
     if est and est.estimate_usd:
         spent = await run_spent(session, run)
-        needs = spent + Decimal(str(est.estimate_usd)) + (LONGEST_ANSWER if est.claude_usd else 0)
+        needs = spent + Decimal(str(est.estimate_usd))
+        if est.claude_usd:  # a Claude step starts only when its longest answer fits, well over the typical one priced
+            needs += pricing.longest_cost((await modes.current(session, user.id)).claude("smart"))
         if needs > Decimal(str(est.cap_usd)):  # it would only fail again at the same step
             raise GenerationRequestError([f"this run spent ${spent:.2f} and needs about ${needs:.2f} in all, over its "
                                           f"${est.cap_usd:.2f} cap; raise the cap to go on"], needs_cap_usd=needs)

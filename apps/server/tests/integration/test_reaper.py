@@ -120,13 +120,15 @@ async def test_a_restored_database_doesnt_pay_again_for_what_it_had_under_way(db
 
     owner = get_settings().owner_user_id
     async with session_scope() as s:
-        going, asking = (PipelineRun(user_id=owner, recipe="sequence", title=t, input={}, status=st)
-                         for t, st in (("going", RunStatus.running), ("asking", RunStatus.waiting)))
+        going, asking, retried = (PipelineRun(user_id=owner, recipe="sequence", title=t, input={}, status=st)
+                                  for t, st in (("going", RunStatus.running), ("asking", RunStatus.waiting),
+                                                ("retried", RunStatus.running)))
         queued, sent = (Generation(user_id=owner, model_id="kling-4.0", mode="t2v", output_type="video", status=st,
                                    request={"prompt": "x"}) for st in (GenStatus.queued, GenStatus.in_progress))
-        s.add_all([going, asking, queued, sent])
+        s.add_all([going, asking, retried, queued, sent])
         await s.flush()
         restored = datetime.now(UTC)
+        retried.updated_at = restored + timedelta(seconds=5)
         later = Generation(user_id=owner, model_id="kling-4.0", mode="t2v", output_type="video", request={"prompt": "x"},
                            status=GenStatus.queued, created_at=restored + timedelta(seconds=5))
         s.add(later)
@@ -138,7 +140,7 @@ async def test_a_restored_database_doesnt_pay_again_for_what_it_had_under_way(db
 
     async def now() -> list:
         async with session_scope() as s:
-            return [(await s.get(type(row), row.id)).status for row in (going, asking, queued, sent, writing, take, later)]
+            return [(await s.get(type(row), row.id)).status for row in (going, asking, retried, queued, sent, writing, take, later)]
 
     before = await now()
     await stop_restored_work()  # an ordinary start leaves everything be
@@ -146,7 +148,7 @@ async def test_a_restored_database_doesnt_pay_again_for_what_it_had_under_way(db
     async with session_scope() as s:
         await s.execute(text(f'COMMENT ON DATABASE "{name}" IS \'{RESTORED}{restored.isoformat()}\''))
     await stop_restored_work()
-    after = [RunStatus.failed, RunStatus.waiting, GenStatus.canceled, GenStatus.in_progress, StepStatus.canceled,
+    after = [RunStatus.failed, RunStatus.waiting, RunStatus.running, GenStatus.canceled, GenStatus.in_progress, StepStatus.canceled,
              StepStatus.running, GenStatus.queued]
     # a take already at its provider is still followed to its result; one asked for since the restore isn't touched
     assert await now() == after

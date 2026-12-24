@@ -260,13 +260,34 @@ def _only_the_catalog_moved(st: PipelineStep, steps: dict[str, PipelineStep], ru
     return not any(d and d.finished_at and d.finished_at > since for d in deps)
 
 
-def _adopt_moved_plans(steps: dict[str, PipelineStep], specs: list[StepSpec], run_digest: str) -> None:
+def _adopt_moved_plans(steps: dict[str, PipelineStep], specs: list[StepSpec], run_digest: str) -> bool:
     """Steps whose plan only the code moved keep their work under the new plan, so a later revision of the run
-    compares against what the code plans now (with their `_run` no longer matching, it would redo them)."""
+    compares against what the code plans now (with their `_run` no longer matching, it would redo them). A step the plan
+    now files under another key is still that step: made anew, its take would be paid for twice. True if one moved."""
+    planned = {spec.key for spec in specs}
+    unplanned = [st for st in steps.values() if st.key not in planned]
+    renamed = False
     for spec in specs:
         st = steps.get(spec.key)
-        if st and st.input_hash != spec.digest() and _only_the_catalog_moved(st, steps, run_digest):
+        if st is None and (st := next((old for old in unplanned if old.input_hash == spec.digest()), None)):
+            unplanned.remove(st)
+            del steps[st.key]
+            st.key, renamed = spec.key, True
+            steps[spec.key] = st
+        elif st and st.input_hash != spec.digest() and _only_the_catalog_moved(st, steps, run_digest):
             st.input_hash = spec.digest()
+    return renamed
+
+
+def dropped_steps(run: PipelineRun, steps: list[PipelineStep]) -> set[str]:
+    """Keys of the steps an edit took out of a run: planned from an older input, and not in the plan now."""
+    recipe, now = get_recipe(run.recipe), _input_digest(run.input)
+    try:
+        settled = settled_outputs({st.key: st for st in steps})
+        planned = {sp.key for sp in recipe.plan(recipe.Input.model_validate(run.input), settled, get_registry())}  # type: ignore[union-attr]
+    except Exception:  # an unknown recipe, or an input that can't be planned any more: its next advance says so
+        return set()
+    return {st.key for st in steps if st.key not in planned and st.input.get("_run") != now}
 
 
 def _input_digest(value: dict[str, Any]) -> str:
@@ -328,7 +349,8 @@ async def reconcile(session: AsyncSession, run: PipelineRun, fx: Effects) -> Non
         await emit_run(session, run)
         return
     run_digest = _input_digest(run.input)
-    _adopt_moved_plans(steps, specs, run_digest)
+    if _adopt_moved_plans(steps, specs, run_digest):
+        fx.advance = True  # planned without that step's output: plan again with it
     wanted: set[str] = set()
     for i, spec in enumerate(specs):
         wanted.add(spec.key)

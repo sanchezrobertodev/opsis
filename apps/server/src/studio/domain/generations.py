@@ -20,7 +20,7 @@ from studio.db.models import Asset, Generation, GenerationAttempt, Project
 from studio.director.compiler import Compiled, ShotDirection, compile_prompt, handle_of
 from studio.director.elements import resolve_mentions, style_slug, unknown_styles, with_style
 from studio.domain import fsm
-from studio.domain.enums import AssetStatus, AttemptStatus, GenStatus
+from studio.domain.enums import AssetKind, AssetStatus, AttemptStatus, GenStatus
 from studio.domain.health import load_health
 from studio.providers.factory import adapter_implemented
 from studio.providers.local_status import local_state
@@ -146,6 +146,11 @@ async def resolve_media_kinds(session: AsyncSession, user_id: uuid.UUID, media: 
             continue
         if asset.status != AssetStatus.ready:
             errors.append(f"asset {asset_id} is not ready ({asset.status})")
+            continue
+        # it would be priced at $0, past every cap
+        if asset.kind in (AssetKind.video, AssetKind.audio) and not asset.duration_ms:
+            errors.append(f"{asset.title or 'a clip'} doesn't say how long it plays, so it can't be priced; upload it "
+                          "again and it will be measured")
             continue
         refs.append(MediaRef(role=m.get("role", ""), asset_id=str(asset_id), kind=asset.kind.value,
                              duration_ms=asset.duration_ms, fps=asset.fps, width=asset.width, height=asset.height,
