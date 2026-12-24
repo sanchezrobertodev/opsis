@@ -1,6 +1,6 @@
 "use client";
 
-import { type InfiniteData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type InfiniteData, type QueryClient, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { useDraft } from "./draft";
 import { api, API_URL, ApiError, isActive, unwrap, type Asset, type Generation } from "./api";
@@ -16,6 +16,10 @@ export const keys = {
   health: ["health"] as const,
   claude: ["claude"] as const,
 };
+
+/** Asks for every price on screen again (their keys end in "estimate"): the models, the caps or the mode changed. */
+export const refreshPrices = (qc: QueryClient) =>
+  void qc.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).endsWith("estimate") });
 
 export type AssetFilter = {
   kind?: "video" | "image" | "audio" | "model3d" | "splat";
@@ -359,7 +363,7 @@ export function useUpdateBudget() {
       if (body.provider_mode || body.llm_mode || body.llm_smart_model || body.llm_fast_model) {
         void qc.invalidateQueries({ queryKey: keys.claude });
       }
-      if (body.live_enabled == null) void qc.invalidateQueries({ queryKey: ["run-estimate"] }); // prices, and the cap
+      if (body.live_enabled == null) refreshPrices(qc); // and the cap a run is measured against
     },
     // the switch springs back to what's saved; say so, or turning paid generations off would seem to have worked
     onError: (e) => toast.error(`Couldn't save the setting${e instanceof Error ? `: ${e.message}` : ""}`),

@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { api, ApiError, type ModelSummary, noRouteReason, unwrap } from "@/lib/api";
 import { usd } from "@/lib/cn";
 import { useDebounced } from "@/lib/hooks";
-import { useRegistry } from "@/lib/queries";
+import { refreshPrices, useRegistry } from "@/lib/queries";
 import { type Run, type RunCreate, type Step, useEstimateRun, useStartRun } from "@/lib/runs";
 import { Field, Select } from "@/components/ui/controls";
 
@@ -133,8 +133,7 @@ export function useStartQuoted(started: string) {
         const now = (err.body as { estimate_usd: number }).estimate_usd;
         toast.error(`The price changed to about ${usd(now)}. Check it and press again.`);
         // ask again, so the button shows (and the next press confirms) the new price instead of the old one
-        void qc.invalidateQueries({ queryKey: ["run-estimate"] });
-        void qc.invalidateQueries({ queryKey: ["estimate"] });
+        refreshPrices(qc);
         return;
       }
       toast.error(err instanceof Error ? err.message : "Couldn't start it");
