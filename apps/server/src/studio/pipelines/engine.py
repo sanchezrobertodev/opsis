@@ -295,12 +295,18 @@ def _to_do(st: PipelineStep) -> None:
     st.input = {k: v for k, v in st.input.items() if k != "_reword"}
 
 
+async def _deleted(session: AsyncSession, outputs: list[dict[str, Any]]) -> set[str]:
+    """Which files these outputs name have been deleted from the library since."""
+    ids = [uuid.UUID(i) for out in outputs for i in _ids(out)]
+    return {str(i) for i in (await session.execute(
+        select(Asset.id).where(Asset.id.in_(ids), Asset.deleted_at.is_not(None)))).scalars()} if ids else set()
+
+
 async def _bring_back(session: AsyncSession, st: PipelineStep) -> bool:
     """Give a step the finished work it had before (`_was`), unless that was deleted from the library since. Finished
     work it has now is set aside in its place."""
     was, had = st.input["_was"], {"_was": _work(st)} if st.status == StepStatus.succeeded else {}
-    ids = [uuid.UUID(i) for i in _ids(was["output"])]
-    if (await session.execute(select(Asset.id).where(Asset.id.in_(ids), Asset.deleted_at.is_not(None)).limit(1))).first():
+    if await _deleted(session, [was["output"]]):
         return False
     st.input, st.input_hash = {**was["input"], "_run": st.input.get("_run"), **had}, was["hash"]
     st.output = was["output"]
@@ -404,6 +410,7 @@ async def still_to_make(session: AsyncSession, run: PipelineRun) -> tuple[list[T
         return [], {}
     inp, reg, now = recipe.Input.model_validate(run.input), get_registry(), _input_digest(run.input)
     settled, lengths = settled_outputs(steps), {}
+    gone = await _deleted(session, [st.input["_was"]["output"] for st in steps.values() if "_was" in st.input])
     decided: dict[str, str] = {}  # what no longer stands as it is, by the plan it was decided on
     made: dict[str, ToMake] = {}
 
@@ -430,7 +437,7 @@ async def still_to_make(session: AsyncSession, run: PipelineRun) -> tuple[list[T
                 made[sp.key] = (sp.key, sp.kind, sp.input)
                 continue
             same, was = st.input_hash == plan, st.input.get("_was", {})
-            if not same and _was_made_for(st, plan):  # it gets its earlier work back
+            if not same and _was_made_for(st, plan) and not gone & _ids(was["output"]):  # it gets its earlier work back
                 settled[sp.key] = was["output"]
                 continue
             made[sp.key] = (sp.key, sp.kind, st.input if same else sp.input)  # its words can be the user's own

@@ -91,6 +91,11 @@ async def test_a_picture_made_again_remakes_only_what_shows_it_and_the_first_one
         assert back["status"] == "succeeded" and back["output_asset"]["id"] == take["output_asset"]["id"]
         assert _takes(back) == _takes(take)
 
+    async with session_scope() as s:  # its clip deleted since, the first picture needs another
+        clip = await s.get(Asset, uuid.UUID(steps_of(done)["clip[b02]"]["output"]["asset_id"]))
+        clip.deleted_at = func.now()
+    price = (await client.post(f"/pipelines/{done['id']}/steps/still[b02]/redo/estimate", json={"earlier": True})).json()
+    assert set(price["by_key"]) == {"clip[b02]"}
     async with session_scope() as s:
         first = await s.get(Asset, uuid.UUID(steps_of(done)["still[b02]"]["output"]["asset_id"]))
         first.deleted_at = func.now()
