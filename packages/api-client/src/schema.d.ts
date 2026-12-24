@@ -774,7 +774,7 @@ export interface paths {
         put?: never;
         /**
          * Topics
-         * @description Four topic ideas for a channel's theme. Billed to your budget in live LLM mode.
+         * @description Four topic ideas for a channel's theme, none of them made in it before. Billed to your budget in live LLM mode.
          */
         post: operations["topics_faceless_topics_post"];
         delete?: never;

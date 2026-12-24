@@ -648,6 +648,11 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
   are the catalog's styles with a caption look (see Styles). Channels (`channels` table) keep a series' theme,
   style, notes and episode defaults; episodes are `faceless` runs whose input names the channel
   (`GET /pipelines?channel_id=`).
+- A channel remembers its episodes (`faceless/series.py`): topic ideas, scripts and songs are told what happened in the
+  last 20 (the plan step's `summary`, else how their words start), and the plan gets the last world and the recurring
+  people and places of the last 5, so they look the same when they come back. Runs that failed or were canceled before
+  they had a video, and an earlier go at the same topic, don't count. The steps read it when they run (never in a step's
+  input), so a new episode redoes nothing in the others.
 - Assembly is `media/assemble.py` (Ken Burns stills, clips fitted to their narration, ducked music, -14 LUFS) and
   captions `media/captions.py` (cues from word timings, SRT + ASS burned in with libass; on tall videos they stay clear
   of what Reels, Shorts and TikTok draw over them: 35% from the bottom, 10% at the sides). ffmpeg 5's scheduler

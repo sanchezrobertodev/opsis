@@ -544,6 +544,7 @@ function ChannelBar({ channels, channel, onPick, current, onSaved, onDeleted, on
         <p className="text-2xs text-faint">
           {channel.episodes === 0 ? "No episodes yet." : `${channel.episodes} episode${channel.episodes === 1 ? "" : "s"}.`}{" "}
           Theme, style, voice, notes and settings below come from the channel.
+          {channel.episodes > 0 && " Claude is told what its latest episodes were about, so a new one doesn’t repeat them, and people and places that come back look the same."}
         </p>
       )}
       {episodes && episodes.length > 0 && (
@@ -573,7 +574,7 @@ function ChannelBar({ channels, channel, onPick, current, onSaved, onDeleted, on
         )}
       >
         {naming === "new" && (
-          <p className="mb-3">A channel remembers the theme, style, voice, notes and settings you have now, so every episode matches.</p>
+          <p className="mb-3">A channel remembers the theme, style, voice, notes and settings you have now, so every episode matches, and what its episodes were about, so none repeats.</p>
         )}
         <input
           value={name}

@@ -10,8 +10,9 @@ import pytest
 from test_pipelines import drain, get, start
 
 from studio.api.main import app as api
-from studio.db.models import Asset
+from studio.db.models import Asset, PipelineRun, RunStatus
 from studio.db.session import session_scope
+from studio.faceless import writer
 from studio.llm.pricing import typical_cost
 from studio.media.ffmpeg import probe
 from studio.pipelines.llm_ops import LLM_OPS
@@ -215,6 +216,61 @@ async def test_catalog_topics_and_channels(client, in_memory_queue):
     assert (await client.get(f"/faceless/channels/{ch['id']}")).status_code == 404
     await drain(in_memory_queue)
     assert (await get(client, run["id"]))["status"] == "succeeded"
+
+
+async def test_a_channel_tells_claude_about_its_episodes_so_far(client, in_memory_queue, monkeypatch):
+    asked: list[tuple[str, str]] = []
+    ask = writer.structured
+
+    async def listen(*args, **kw):
+        asked.append((kw["purpose"], kw["prompt"]))
+        return await ask(*args, **kw)
+
+    monkeypatch.setattr(writer, "structured", listen)
+    channel = (await client.post("/faceless/channels", json={
+        "name": "Lost lights", "theme": "storytelling", "style": "poster-vector"})).json()["id"]
+
+    async def episode(topic: str, channel_id: str | None = channel, **inp) -> tuple[dict, dict[str, str]]:
+        """An episode up to its voices (it stops there, too long), and what Claude was told for each part of it."""
+        asked.clear()
+        run = await start(client, "faceless", topic=topic, channel_id=channel_id, minutes=0.5, max_seconds=10,
+                          resolution="720p", captions=False, thumbnail=False, review_script=False, **inp)
+        await drain(in_memory_queue)
+        return await get(client, run["id"]), dict(asked)
+
+    lamp = "The keeper of the last lighthouse"
+    first, told = await episode(lamp)
+    assert not any("so far" in x or "latest episodes" in x for x in told.values())
+    summary = steps_of(first)["plan"]["output"]["summary"]
+    assert summary.startswith("What happens: This is the story of the keeper")
+
+    await episode("A storm nobody heard", channel_id=None)  # not in the channel
+    dropped, _ = await episode("The bell under the sea")
+    await client.post(f"/pipelines/{dropped['id']}/cancel")
+    foghorn, _ = await episode("The last foghorn")
+    async with session_scope() as s:  # finished, then a change to it failed: there's still a video
+        run = await s.get_one(PipelineRun, uuid.UUID(foghorn["id"]))
+        run.status, run.output = RunStatus.failed, {"asset_id": str(uuid.uuid4())}
+    await episode("", title="The gull", format="song",  # my own lyrics: Claude wrote and planned nothing
+                  script="A gull taps at the window\nThe keeper lets it in\nIt sings of distant islands\nAnd back it flies again")
+
+    _, told = await episode("The keeper's daughter")
+    line = f"- {lamp}: {summary}"
+    script = told["faceless.script"]
+    assert "don't tell any of them again" in script and script.index(line) < script.index("- The gull: A gull taps at the window The")
+    assert "- The last foghorn: " in script and "storm" not in script and "bell" not in script
+    assert "- the keeper (character): an older woman in a dark wool coat" in told["faceless.plan"]
+    assert "World: A quiet coastal town" in told["faceless.plan"]
+
+    _, told = await episode(lamp)  # another go at the first one isn't told about it
+    assert line not in told["faceless.script"] and "- The keeper's daughter: " in told["faceless.script"]
+
+    asked.clear()
+    await client.post("/faceless/topics", json={"theme": "storytelling", "channel_id": channel})
+    assert line in asked[0][1] and "Repeat none of them" in asked[0][1]
+    asked.clear()
+    await client.post("/faceless/topics", json={"theme": "storytelling"})
+    assert "so far" not in asked[0][1]
 
 
 async def test_channel_counts_only_its_owners_episodes(client, in_memory_queue):

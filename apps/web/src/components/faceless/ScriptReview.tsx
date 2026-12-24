@@ -113,6 +113,7 @@ function duration(seconds: number): string {
 type Shown = { visual: string; motion?: string };
 type Written = {
   title?: string;
+  summary?: string;
   world?: string;
   opening?: Shown;
   blocks?: ({ narration: string } & Shown)[];
@@ -130,7 +131,7 @@ export function WrittenParts({ step, open }: { step: Step; open: boolean }) {
     ?? out.song?.sections.map((s) => ({ words: [`[${s.name}]`, ...s.lines].join("\n"), seen: s.picture }))
     ?? [];
   if (!parts.length) return null;
-  const about = out.title ?? out.world;
+  const about = out.title || out.summary || out.world;
   return (
     <details open={open} className={cn("mt-2 pl-6", open ? "text-sm leading-relaxed" : "text-xs")}>
       <summary className="cursor-pointer text-xs text-muted hover:text-chalk">

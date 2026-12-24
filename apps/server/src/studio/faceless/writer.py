@@ -55,6 +55,8 @@ class Block(BaseModel):
 
 
 class BlockPlan(BaseModel):
+    summary: str = Field(description="What happens in this episode, its ending included, in one sentence of at most 40 "
+                                     "words: the writer of the next episode reads it")
     world: str = Field(description="One sentence fixing this episode's visual world: era, place, palette, light")
     roster: list[RosterItem] = Field(default_factory=list, description="Recurring characters, places and props")
     blocks: list[Block]
@@ -88,6 +90,10 @@ uncertain, say so in the narration."""
 SHORTEN_SYSTEM = """You shorten narration scripts for faceless videos to a word limit. Keep the opening hook, the
 ending, the facts and the voice; cut repetition and the weakest lines first. Return the title unchanged and only the
 words the narrator says, as plain paragraphs."""
+
+EARLIER = """This is a new episode of a channel. The channel's episodes so far, oldest first: don't tell any of them again, and
+where this one follows from one, keep to what happened in it.
+{}"""
 
 PLAN_SYSTEM = """You plan the visuals for a narrated faceless video.
 
@@ -134,11 +140,13 @@ def block_seconds(fmt: Format) -> float:
 
 
 async def suggest_topics(session: AsyncSession, user_id: uuid.UUID, *, theme: Theme, channel: str = "",
-                         notes: str = "") -> LLMResult[TopicIdeas]:
+                         notes: str = "", earlier: str = "") -> LLMResult[TopicIdeas]:
+    """`earlier`: what happened in the channel's episodes so far (`series.stories`)."""
     prompt = "\n".join(line for line in [
         f"Theme: {theme.label}. {theme.summary}",
         f"Channel: {channel}" if channel else "",
         f"Channel notes: {notes}" if notes else "",
+        f"Episodes made so far, oldest first. Repeat none of them; an idea may follow from one:\n{earlier}" if earlier else "",
     ] if line)
     result = await structured(
         session, user_id, purpose="faceless.topics",
@@ -150,8 +158,10 @@ async def suggest_topics(session: AsyncSession, user_id: uuid.UUID, *, theme: Th
 
 async def write_script(session: AsyncSession, user_id: uuid.UUID, *, topic: str, theme: Theme, minutes: float,
                        language: str = "English", notes: str = "", star: str = "", fmt: Format = "motion",
-                       wpm: float = WORDS_PER_MINUTE, star_profile: str = "", open_s: float = 0) -> LLMResult[Script]:
-    """`open_s`: seconds of picture and sound the video opens on before the first word."""
+                       wpm: float = WORDS_PER_MINUTE, star_profile: str = "", open_s: float = 0,
+                       earlier: str = "") -> LLMResult[Script]:
+    """`open_s`: seconds of picture and sound the video opens on before the first word. `earlier`: what happened in the
+    channel's episodes so far (`series.stories`)."""
     words = target_words(minutes - open_s / 60, fmt, wpm)
     prompt = "\n".join(line for line in [
         f"Topic: {topic}",
@@ -162,6 +172,7 @@ async def write_script(session: AsyncSession, user_id: uuid.UUID, *, topic: str,
         f"the video must not run past {_duration(minutes)}).",
         (f"The video opens on {open_s:g} seconds of picture and sound without narration, showing the moment your first "
          f"sentence is about; your words start after it.") if open_s else "",
+        EARLIER.format(earlier) if earlier else "",
         f"Language: {language}.",
         f"Extra notes from the creator: {notes}" if notes else "",
     ] if line)
@@ -211,8 +222,10 @@ def _duration(minutes: float) -> str:
 
 
 async def plan_blocks(session: AsyncSession, user_id: uuid.UUID, *, script: str, title: str, style: Style,
-                      fmt: Format, star: str = "", star_look: str = "", open_s: float = 0) -> LLMResult[BlockPlan]:
-    """`open_s`: also plan the shot shown for that long before the narration starts (`OpenedPlan.opening`)."""
+                      fmt: Format, star: str = "", star_look: str = "", open_s: float = 0,
+                      earlier: str = "") -> LLMResult[BlockPlan]:
+    """`open_s`: also plan the shot shown for that long before the narration starts (`OpenedPlan.opening`). `earlier`: how
+    the channel's latest episodes look (`series.looks`)."""
     seconds = block_seconds(fmt)
     prompt = "\n".join([
         f"Title: {title}",
@@ -228,6 +241,9 @@ async def plan_blocks(session: AsyncSession, user_id: uuid.UUID, *, script: str,
         (f"The video opens on {open_s:g} seconds of picture and sound before the narration starts. Give that shot as "
          f"`opening`: the story's most striking moment as it happens, clear without a word, and not the first block's "
          f"shot. Leave its `narration` empty.") if open_s else "",
+        (f"How the channel's latest episodes look. Whoever or whatever comes back in this one keeps its name and look word "
+         f"for word, and so does the world where this story happens in the same place and time; leave out what doesn't "
+         f"come back:\n{earlier}") if earlier else "",
         f"\nNarration:\n{script}",
     ])
     result = await structured(
@@ -383,7 +399,8 @@ def _mock_plan(script: str, fmt: Format, star: str = "") -> BlockPlan:
               star=bool(star) and i % 2 == 0)
         for i, text in enumerate(split_narration(script, block_seconds(fmt)))
     ]
-    return BlockPlan(world="A quiet coastal town in the late 1800s, muted blues and warm lamplight.",
+    return BlockPlan(summary=f"What happens: {' '.join(script.split()[:12]).rstrip('.,;')}.",
+                     world="A quiet coastal town in the late 1800s, muted blues and warm lamplight.",
                      roster=[RosterItem(name="the keeper", kind="character",
                                         look="an older woman in a dark wool coat with a grey braid")],
                      blocks=blocks)
@@ -451,13 +468,14 @@ def section_seconds(lines: list[str]) -> float:
 
 
 async def write_song(session: AsyncSession, user_id: uuid.UUID, *, topic: str, theme: Theme, minutes: float,
-                     language: str = "English", notes: str = "") -> LLMResult[Song]:
+                     language: str = "English", notes: str = "", earlier: str = "") -> LLMResult[Song]:
     lines = song_lines(minutes)
     prompt = "\n".join(line for line in [
         f"Topic: {topic}",
         f"Theme guidance: {theme.script_guidance}",
         f"Length: about {lines} sung lines in all, choruses included.",
         f"Music: the channel's sound is {theme.music}.",
+        EARLIER.format(earlier) if earlier else "",
         f"Language: {language}.",
         f"Extra notes from the creator: {notes}" if notes else "",
     ] if line)
