@@ -59,6 +59,10 @@ class BlockPlan(BaseModel):
     blocks: list[Block]
 
 
+class OpenedPlan(BlockPlan):
+    opening: Block = Field(description="The shot before the narration starts; its `narration` is empty")
+
+
 # ---------------------------------------------------------------- prompts
 
 TOPICS_SYSTEM = """You suggest topics for a faceless narrated video channel (visuals with a voiceover).
@@ -130,8 +134,9 @@ async def suggest_topics(session: AsyncSession, user_id: uuid.UUID, *, theme: Th
 
 async def write_script(session: AsyncSession, user_id: uuid.UUID, *, topic: str, theme: Theme, minutes: float,
                        language: str = "English", notes: str = "", star: str = "", fmt: Format = "motion",
-                       wpm: float = WORDS_PER_MINUTE, star_profile: str = "") -> LLMResult[Script]:
-    words = target_words(minutes, fmt, wpm)
+                       wpm: float = WORDS_PER_MINUTE, star_profile: str = "", open_s: float = 0) -> LLMResult[Script]:
+    """`open_s`: seconds of picture and sound the video opens on before the first word."""
+    words = target_words(minutes - open_s / 60, fmt, wpm)
     prompt = "\n".join(line for line in [
         f"Topic: {topic}",
         f"The video stars {star}; call it by that name." if star else "",
@@ -139,6 +144,8 @@ async def write_script(session: AsyncSession, user_id: uuid.UUID, *, topic: str,
         f"Theme guidance: {theme.script_guidance}",
         f"Length: {words} words at most, and not much fewer (it is read at about {round(wpm)} words a minute, and "
         f"the video must not run past {_duration(minutes)}).",
+        (f"The video opens on {open_s:g} seconds of picture and sound without narration, showing the moment your first "
+         f"sentence is about; your words start after it.") if open_s else "",
         f"Language: {language}.",
         f"Extra notes from the creator: {notes}" if notes else "",
     ] if line)
@@ -167,7 +174,8 @@ def _duration(minutes: float) -> str:
 
 
 async def plan_blocks(session: AsyncSession, user_id: uuid.UUID, *, script: str, title: str, style: Style,
-                      fmt: Format, star: str = "", star_look: str = "") -> LLMResult[BlockPlan]:
+                      fmt: Format, star: str = "", star_look: str = "", open_s: float = 0) -> LLMResult[BlockPlan]:
+    """`open_s`: also plan the shot shown for that long before the narration starts (`OpenedPlan.opening`)."""
     seconds = block_seconds(fmt)
     prompt = "\n".join([
         f"Title: {title}",
@@ -180,22 +188,27 @@ async def plan_blocks(session: AsyncSession, user_id: uuid.UUID, *, script: str,
         f"(roughly {round(seconds * CHARS_PER_SECOND / 6)} words).",
         f"Art style, for your understanding only (don't repeat it): {style.label}: {style.summary}",
         "" if fmt == "motion" else "Leave `motion` empty: these are still images.",
+        (f"The video opens on {open_s:g} seconds of picture and sound before the narration starts. Give that shot as "
+         f"`opening`: the story's most striking moment as it happens, clear without a word, and not the first block's "
+         f"shot. Leave its `narration` empty.") if open_s else "",
         f"\nNarration:\n{script}",
     ])
     result = await structured(
         session, user_id, purpose="faceless.plan",
         model=await model_for(session, user_id, "smart"), system=PLAN_SYSTEM,
-        prompt=prompt, output=BlockPlan, mock=lambda: _mock_plan(script, fmt, star), effort="medium",
-        max_tokens=16000)
+        prompt=prompt, output=OpenedPlan if open_s else BlockPlan,
+        mock=lambda: _mock_opened(_mock_plan(script, fmt, star)) if open_s else _mock_plan(script, fmt, star),
+        effort="medium", max_tokens=16000)
     plan = result.output
     plan.blocks = [b for b in plan.blocks if b.narration.strip()]
+    shots = [plan.opening, *plan.blocks] if isinstance(plan, OpenedPlan) else plan.blocks
     if star:
         # its pictures carry its look: a written one would fight them. And an episode with a star shows it.
         plan.roster = [r for r in plan.roster if r.name.strip().lower() not in ("the star", star.strip().lower())]
-        for b in plan.blocks:  # a shot that names it shows it, whatever the flag says
+        for b in shots:  # a shot that names it shows it, whatever the flag says
             b.star = b.star or bool(re.search(r"\bthe star\b", b.visual, re.IGNORECASE))
-        if not any(b.star for b in plan.blocks):
-            for b in plan.blocks:
+        if not any(b.star for b in shots):
+            for b in shots:
                 b.star = True
     texts = narration_from_script(script, [b.narration for b in plan.blocks])
     if texts is None:
@@ -329,6 +342,12 @@ def _mock_plan(script: str, fmt: Format, star: str = "") -> BlockPlan:
                      roster=[RosterItem(name="the keeper", kind="character",
                                         look="an older woman in a dark wool coat with a grey braid")],
                      blocks=blocks)
+
+
+def _mock_opened(plan: BlockPlan) -> OpenedPlan:
+    first = plan.blocks[0]
+    return OpenedPlan(**plan.model_dump(), opening=Block(narration="", visual=f"The instant before: {first.visual}",
+                                                         motion=first.motion, star=first.star))
 
 
 # ---------------------------------------------------------------- songs (the Kids song mode)

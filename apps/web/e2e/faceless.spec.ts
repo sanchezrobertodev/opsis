@@ -42,6 +42,34 @@ test("Faceless: suggested topic, edited script, approval, finished captioned epi
   await expect(page.getByText("Burn in captions")).toBeVisible();
 });
 
+test("Faceless: animated clips wait until you've looked at the pictures", async ({ page }) => {
+  test.setTimeout(180_000);
+  await page.goto("/faceless");
+  await page.getByRole("radio", { name: "I have a script" }).click();
+  await page.getByRole("textbox", { name: "Script" }).fill("The griffin wakes. It climbs to the ledge. Then it drops into the wind.");
+  await page.getByRole("radio", { name: "Animated clips" }).click();
+  await expect(page.getByRole("switch", { name: "Look at the pictures first" })).toBeChecked();
+  await page.getByRole("switch", { name: "Open without narration" }).click();
+  await page.getByRole("switch", { name: "Thumbnail" }).click();
+  await page.getByRole("switch", { name: "Music" }).click();
+  await page.getByRole("button", { name: "Make the episode" }).click();
+
+  await page.getByRole("button", { name: "Use this script" }).click({ timeout: 60_000 });
+
+  // the question comes first, above the steps it's about
+  const first = page.locator("main ol > li").first();
+  await expect(first).toContainText("Look at the pictures before the clips are made", { timeout: 60_000 });
+  await expect(first.getByRole("button", { name: "See Opening image full size" })).toBeVisible();
+  await expect(first.getByText("No narration.")).toHaveCount(1); // the opening's
+  await expect(first.getByText(/^The griffin wakes\./)).toBeVisible();
+  await expect(first.getByLabel("Narration 1")).toBeVisible();
+  await expect(page.getByText("Clip 1", { exact: true })).toHaveCount(0);
+  await expect(first.getByText(/Going on makes \d+ takes, about \$[\d.]+ when live\./)).toBeVisible();
+  await first.getByRole("button", { name: /^Make the clips · \$/ }).click();
+  await expect(page.getByText(/^Done, /)).toBeVisible({ timeout: 150_000 });
+  await expect(page.getByText("Opening clip")).toBeVisible();
+});
+
 test("Faceless: what's set up is kept when you leave, each tab its own, until it's set back", async ({ page, context }) => {
   await page.goto("/faceless");
   await page.getByRole("radio", { name: "Poster vector" }).click();

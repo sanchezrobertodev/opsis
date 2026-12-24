@@ -170,21 +170,24 @@ def _seconds(asset: Asset) -> float:
 
 
 async def narrated_cut(session: AsyncSession, run: PipelineRun, step: PipelineStep) -> dict[str, Any]:
-    """Assemble a narrated episode: one visual per narration block, plus optional music. No captions."""
+    """Assemble a narrated episode: one visual per narration block, plus optional music. No captions. A block without
+    a `voice` plays for its `seconds` with nobody speaking."""
     inp = step.input
-    blocks_in: list[dict[str, str]] = inp["blocks"]
+    blocks_in: list[dict[str, Any]] = inp["blocks"]
     music_id = inp.get("music")
-    ids = [b["visual"] for b in blocks_in] + [b["voice"] for b in blocks_in] + ([music_id] if music_id else [])
+    ids = [b["visual"] for b in blocks_in] + [b["voice"] for b in blocks_in if "voice" in b] + ([music_id] if music_id else [])
     assets = {str(a.id): a for a in await _assets(session, run, ids)}
     storage = get_storage()
     blocks = []
     for b in blocks_in:
-        visual, voice = assets[b["visual"]], assets[b["voice"]]
-        if _seconds(voice) <= 0:
+        visual, voice = assets[b["visual"]], assets[b["voice"]] if "voice" in b else None
+        if voice and _seconds(voice) <= 0:
             raise StepFailed(f"the narration {voice.id} has no length")
         kind = "video" if visual.kind == AssetKind.video else "image"
-        blocks.append(Block(storage.path_for(visual.storage_key), kind, storage.path_for(voice.storage_key),
-                            _seconds(voice), hold=bool(b.get("hold"))))  # a clip's own sound: see clip_sound_db
+        blocks.append(Block(storage.path_for(visual.storage_key), kind,
+                            storage.path_for(voice.storage_key) if voice else None,
+                            _seconds(voice) if voice else float(b["seconds"]),
+                            hold=bool(b.get("hold"))))  # a clip's own sound: see clip_sound_db
     work = storage.temp_dir() / f"episode-{uuid7().hex}"
     dest = work / "master.mp4"
     try:
@@ -193,7 +196,7 @@ async def narrated_cut(session: AsyncSession, run: PipelineRun, step: PipelineSt
             music=storage.path_for(assets[music_id].storage_key) if music_id else None,
             **{k: float(inp[k]) for k in ("gap_s", "tail_s", "clip_sound_db") if inp.get(k) is not None})
         parents = [(assets[b["visual"]].id, f"block_{i:02d}") for i, b in enumerate(blocks_in, 1)]
-        parents += [(assets[b["voice"]].id, f"narration_{i:02d}") for i, b in enumerate(blocks_in, 1)]
+        parents += [(assets[b["voice"]].id, f"narration_{i:02d}") for i, b in enumerate(blocks_in, 1) if "voice" in b]
         if music_id:
             parents.append((assets[music_id].id, "music"))
         master = await save_derived(

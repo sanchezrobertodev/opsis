@@ -113,6 +113,6 @@ export function useReviseRun() {
 
 export function useAnswerCheckpoint() {
   return useRunMutation(({ id, key, choice }: { id: string; key: string; choice: string }) =>
-    unwrap(api.POST("/pipelines/{run_id}/checkpoints/{key}", {
-      params: { path: { run_id: id, key } }, body: { choice } })), "Couldn't send your answer");
+    askingForRoom((room) => unwrap(api.POST("/pipelines/{run_id}/checkpoints/{key}", {
+      params: { path: { run_id: id, key } }, body: { choice, cap_usd: room?.cap ?? null } }))), "Couldn't send your answer");
 }

@@ -2,7 +2,9 @@
 
 Steps, keyed so edits only redo what they touch:
   script (Claude) -> review (approve the script) -> plan (Claude: blocks of narration + visuals)
-  -> per block: voice[b01] (TTS), still[b01] (image), clip[b01] (animate the still; motion format only)
+  -> per block: voice[b01] (TTS), still[b01] (image)
+  -> length (only when it runs over) -> pictures (look at them before the clips are paid for)
+  -> clip[b01] (animate the still; motion format only)
   -> music (optional) -> cut (assemble) -> captions (optional) ; thumbs -> thumb pick (optional)
 
 Three formats: `stills` holds one image per spoken beat with a slow Ken Burns move; `motion` animates each
@@ -16,6 +18,7 @@ Models are chosen by what they do (tts, t2i, start frame, music, song), so any r
 A saved `character` (an @handle) can star: Claude marks the shots it appears in, and those stills (and the thumbnail)
 are drawn from its reference pictures, so it looks the same throughout. With `clip_sound` (motion), each clip is made
 with its own sound and the cut keeps it under the narration, ducked with the music (wildlife, weather, footsteps).
+With `open_seconds`, the episode opens on a shot of its own (block 0: still[b00], clip[b00]) before the narration starts.
 """
 
 from __future__ import annotations
@@ -34,6 +37,7 @@ from studio.faceless.writer import (
     LINES_PER_SECTION,
     MAX_SECTIONS,
     MAX_SONG_S,
+    OVER_BY,
     SECTION_PAD_S,
     WORDS_PER_MINUTE,
     Song,
@@ -48,7 +52,9 @@ from studio.media.speech import CHARS_PER_SECOND
 from studio.pipelines.recipe import PlannedJob, Recipe, Settled, StepSpec, ok
 from studio.pipelines.recipes.common import (
     Footage,
+    LookFirst,
     clip_params,
+    look_first,
     mode_with_op,
     music_params,
     start_frame_mode,
@@ -85,10 +91,13 @@ class FacelessInput(BaseModel):
     captions: bool = True
     thumbnail: bool = True
     review_script: bool = Field(True, description="Stop for approval once the script is written")
+    review_pictures: LookFirst = False
+    open_seconds: float = Field(0, ge=0, le=10, description="Open on this many seconds of picture and sound before the "
+                                "narration starts (0: it starts at once; not for songs)")
     character: str | None = Field(None, pattern=SLUG, description="A saved character's @handle who stars: its "
                                   "pictures keep its look in every shot it appears in")
-    max_seconds: float | None = Field(None, ge=10, le=600, description="Stops before the clips and the cut when "
-                                      "the voiced narration makes the episode longer than this (not for songs)")
+    max_seconds: float | None = Field(None, ge=10, le=600, description="Stops before the clips and the cut when the "
+                                      "voiced narration makes the episode over a tenth longer than this (not for songs)")
     clip_sound: bool = Field(False, description="Motion: make each clip with its own sound and keep it under the "
                              "narration (ambience, animals, footsteps), ducked with the music")
 
@@ -236,17 +245,17 @@ class FacelessRecipe(Recipe):
         out = [PlannedJob(voice.id, mode_with_op(voice, "tts").id, inp.voice, prompt_chars=math.ceil(chars / n))
                for _ in range(n)]
         pic, roles = self._picture_mode(inp, reg)  # priced as if every shot shows the star
-        out += [PlannedJob(image.id, pic.id, self._image_params(inp, reg, pic), roles) for _ in range(n)]
+        lengths = [*([inp.open_seconds] if inp.open_seconds else []), *[chars / CHARS_PER_SECOND / n + GAP_S] * n]
+        out += [PlannedJob(image.id, pic.id, self._image_params(inp, reg, pic), roles) for _ in lengths]
         if inp.format == "motion":
             video = reg.models[inp.video_model]
             mode = start_frame_mode(video)
-            seconds = chars / CHARS_PER_SECOND / n + GAP_S
             out += [PlannedJob(video.id, mode.id, self._clip_params(inp, reg, seconds), ("start_image",))
-                    for _ in range(n)]
+                    for seconds in lengths]
         if inp.music:
             music = reg.models[inp.music_model]
             out.append(PlannedJob(music.id, mode_with_op(music, "music").id,
-                                  music_params(reg.models[inp.music_model], chars / CHARS_PER_SECOND + n * GAP_S)))
+                                  music_params(reg.models[inp.music_model], sum(lengths))))
         if inp.thumbnail:
             out.append(PlannedJob(image.id, pic.id, self._thumb_params(inp, reg, pic), roles))
         return out
@@ -314,11 +323,12 @@ class FacelessRecipe(Recipe):
         assert theme is not None and style is not None
         specs: list[StepSpec] = []
         song = inp.format == "song"
+        opens = {"open_seconds": inp.open_seconds} if inp.open_seconds and not song else {}
         if not (inp.script and inp.script.strip()):
             specs.append(StepSpec("script", StepKind.llm, "Write the song" if song else "Write the script", {
                 "op": "faceless_song" if song else "faceless_script", "topic": inp.topic, "theme": theme.id,
                 "minutes": inp.minutes, "language": inp.language, "notes": inp.notes,
-                **({"character": inp.character} if inp.character and not song else {}),
+                **({"character": inp.character} if inp.character and not song else {}), **opens,
                 # the voice's own pace and the cut's pauses size the script
                 **({} if song else {"format": inp.format, "voice_model": inp.voice_model,
                                     "voice_id": self._voice_params(inp, reg, theme).get("voice_id", "")})}))
@@ -340,75 +350,84 @@ class FacelessRecipe(Recipe):
             return specs + (self._song_steps(inp, settled, reg, lyrics, title, before_plan) if lyrics else [])
         specs.append(StepSpec("plan", StepKind.llm, "Plan the visuals", {
             "op": "faceless_plan", "script": script, "title": title, "style": style.id, "format": inp.format,
-            **({"character": inp.character} if inp.character else {})}, before_plan))
+            **({"character": inp.character} if inp.character else {}), **opens}, before_plan))
         plan = ok(settled, "plan")
         if plan is None:
             return specs
 
         blocks: list[dict[str, Any]] = plan["blocks"]
+        # an opening is block 0: a picture and a clip like the others, and nobody speaks over it
+        shots = [*([(0, plan["opening"])] if opens else []), *enumerate(blocks, 1)]
         voice_spec, image_spec = reg.models[inp.voice_model], reg.models[inp.image_model]
         tts, t2i = mode_with_op(voice_spec, "tts"), text_mode(image_spec)
         assert tts is not None and t2i is not None
         voice_params = self._voice_params(inp, reg, theme)
         voice_keys = tuple(voice_key(i) for i in range(1, len(blocks) + 1))
         voices = [ok(settled, k) for k in voice_keys]
-        length, held = self._length(inp, voices, voice_keys, settled)
-        for i, block in enumerate(blocks, 1):
-            specs.append(StepSpec(voice_key(i), StepKind.generate, f"Narration {i}", {
-                "model_id": voice_spec.id, "mode": tts.id, "prompt": block["narration"], "params": voice_params,
-                "media": []}, ("plan",)))
+        still_keys = tuple(still_key(i) for i, _ in shots)
+        stops, held = self._length(inp, voices, voice_keys, settled)
+        if inp.format == "motion" and inp.review_pictures and not held:
+            look, held = look_first(settled, still_keys, voice_keys)
+            stops += look
+        for i, block in shots:
+            if i:
+                specs.append(StepSpec(voice_key(i), StepKind.generate, f"Narration {i}", {
+                    "model_id": voice_spec.id, "mode": tts.id, "prompt": block["narration"], "params": voice_params,
+                    "media": []}, ("plan",)))
             stars = bool(inp.character and block.get("star"))
             pic = self._picture_mode(inp, reg)[0] if stars else t2i
             visual = starring(block["visual"], inp.character) if stars and inp.character else block["visual"]
-            specs.append(StepSpec(still_key(i), StepKind.generate, f"Image {i}", {
+            specs.append(StepSpec(still_key(i), StepKind.generate, f"Image {i}" if i else "Opening image", {
                 "model_id": image_spec.id, "mode": pic.id, "params": self._image_params(inp, reg, pic), "media": [],
                 "prompt": visual_prompt(visual, plan.get("roster", []), plan.get("world", ""), style.prompt),
             }, ("plan",)))
             if inp.format == "motion" and not held:
-                still, voice = ok(settled, still_key(i)), ok(settled, voice_key(i))
-                if still and voice:
+                still, voice = ok(settled, still_key(i)), voices[i - 1] if i else {}
+                if still and voice is not None:
                     video = reg.models[inp.video_model]
-                    seconds = (voice.get("duration_ms") or 0) / 1000 + GAP_S
+                    seconds = (voice.get("duration_ms") or 0) / 1000 + GAP_S if i else inp.open_seconds
                     motion = block.get("motion") or "subtle natural motion, slow camera drift"
                     sound = f". {CLIP_SOUND_PROMPT}" if inp.clip_sound else ""
                     shot = named(block["visual"], plan.get("star"), plan.get("star_look", "")).strip().rstrip(".")
-                    specs.append(StepSpec(clip_key(i), StepKind.generate, f"Clip {i}", {
+                    specs.append(StepSpec(clip_key(i), StepKind.generate, f"Clip {i}" if i else "Opening clip", {
                         "model_id": video.id, "mode": start_frame_mode(video).id,
                         "prompt": f"{shot}. {motion}{sound}",
                         "params": self._clip_params(inp, reg, seconds),
                         "media": [{"role": "start_image", "asset_id": still["asset_id"]}],
-                    }, (still_key(i), voice_key(i)), optional=True))  # a failed clip falls back to its still
+                    }, (still_key(i), *((voice_key(i),) if i else ()), *(s.key for s in stops if s.key == "pictures")),
+                        optional=True))  # a failed clip falls back to its still
 
         specs += self._thumb_steps(inp, settled, reg, title, plan.get("world", ""), style.prompt, ("plan",),
                                    star=inp.character)
 
-        specs += length
+        specs += stops
         if not all(voices) or held:
             return specs
         if inp.music:
-            total = sum((v.get("duration_ms") or 0) / 1000 + GAP_S for v in voices if v)
+            total = sum((v.get("duration_ms") or 0) / 1000 + GAP_S for v in voices if v) + opens.get("open_seconds", 0)
             music_spec = reg.models[inp.music_model]
             specs.append(StepSpec("music", StepKind.generate, "Music", {
                 "model_id": music_spec.id, "mode": mode_with_op(music_spec, "music").id, "prompt": theme.music,
                 "params": music_params(reg.models[inp.music_model], total), "media": []}, voice_keys, optional=True))
 
-        visuals = [self._visual(inp, settled, i) for i in range(1, len(blocks) + 1)]
+        visuals = [self._visual(inp, settled, i) for i, _ in shots]
         if not all(visuals) or (inp.music and "music" not in settled):
             return specs
         music = ok(settled, "music") if inp.music else None
-        deps = (*voice_keys, *(still_key(i) for i in range(1, len(blocks) + 1)),
-                *((clip_key(i) for i in range(1, len(blocks) + 1)) if inp.format == "motion" else ()),
+        deps = (*voice_keys, *still_keys, *((clip_key(i) for i, _ in shots) if inp.format == "motion" else ()),
                 *(("music",) if inp.music else ()))
         specs.append(StepSpec("cut", StepKind.local, "Assemble the episode", {
             "op": "narrated_cut", "title": title, "aspect_ratio": inp.aspect_ratio, "resolution": inp.resolution,
-            "blocks": [{"visual": vis, "voice": v["asset_id"]} for vis, v in zip(visuals, voices, strict=True) if v],
+            "blocks": [*([{"visual": visuals[0], "seconds": inp.open_seconds - GAP_S}] if opens else []),
+                       *({"visual": vis, "voice": v["asset_id"]}
+                         for vis, v in zip(visuals[-len(blocks):], voices, strict=True) if v)],
             "music": music["asset_id"] if music else None,
             **({"clip_sound_db": CLIP_SOUND_DB} if inp.clip_sound and inp.format == "motion" else {})}, deps))
         cut = ok(settled, "cut")
         if inp.captions and cut:
             specs.append(StepSpec("captions", StepKind.local, "Burn in captions", {
                 "op": "captions", "video": cut["asset_id"], "voices": [v["asset_id"] for v in voices if v],
-                "narrations": [b["narration"] for b in blocks], "starts": cut["starts"], "style": style.id,
+                "narrations": [b["narration"] for b in blocks], "starts": cut["starts"][-len(blocks):], "style": style.id,
                 "title": title}, ("cut",)))
         return specs
 
@@ -423,13 +442,14 @@ class FacelessRecipe(Recipe):
     def _length(self, inp: FacelessInput, voices: list[dict[str, Any] | None], voice_keys: tuple[str, ...],
                 settled: Settled) -> tuple[list[StepSpec], bool]:
         """With a longest length set, the clips and the cut wait for every narration: then the episode's length is
-        exact (`assemble.timeline`), and a longer one stops for a call (shorten the script, or make it anyway)."""
+        exact (`assemble.timeline`), and one over a tenth longer stops for a call (shorten the script, or make it
+        anyway)."""
         if not inp.max_seconds:
             return [], False
         if not all(voices):
             return [], True
-        seconds = timeline([(v.get("duration_ms") or 0) / 1000 for v in voices if v]).total
-        if seconds <= inp.max_seconds:
+        seconds = round(inp.open_seconds + timeline([(v.get("duration_ms") or 0) / 1000 for v in voices if v]).total, 3)
+        if seconds <= inp.max_seconds * OVER_BY:
             return [], False
         return [StepSpec("length", StepKind.checkpoint, f"It runs {seconds:.1f} s, over your {inp.max_seconds:g} s", {
             "type": "approve", "options": [{"value": "approve", "label": "Make it anyway"}],

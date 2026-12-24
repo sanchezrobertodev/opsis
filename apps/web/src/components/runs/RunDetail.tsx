@@ -19,7 +19,8 @@ import {
 import { ScriptReview, WrittenParts } from "@/components/faceless/ScriptReview";
 import { CheckAgain } from "@/components/takes/CheckAgain";
 import { Button, LoadFailed } from "@/components/ui/controls";
-import { type Quote, quotePrice, quoteText } from "./RunQuote";
+import { PicturesReview } from "./PicturesReview";
+import { asQuote, type Quote, quotePrice, quoteText } from "./RunQuote";
 import { statusTone, WHEN } from "./Runs";
 import { OpensFullSize } from "@/components/ui/PictureViewer";
 
@@ -46,13 +47,17 @@ export function RunDetail({ id }: { id: string }) {
     return <div className="p-6"><LoadFailed what="this run" error={error} retry={refetch} /></div>;
   }
   if (!run) return <div className="p-6 text-sm text-muted">This run doesn&rsquo;t exist or was removed.</div>;
+  // what waits for an answer comes first, above the steps it asks about: the question about most of them on top (the
+  // pictures, then the thumbnail pick, which holds nothing up)
+  const asking = run.steps.filter((s) => s.kind === "checkpoint" && s.status === "waiting")
+    .sort((a, b) => b.depends_on.length - a.depends_on.length);
   return (
     <div className="grid h-full grid-cols-1 lg:grid-cols-[1fr_380px]">
       <div className="min-h-0 overflow-y-auto p-6 scrollbar-quiet">
         <RunHeader run={run} />
         <Output run={run} />
         <ol className="mt-8 flex max-w-3xl flex-col gap-2">
-          {run.steps.map((s) => (
+          {[...asking, ...run.steps.filter((s) => !asking.includes(s))].map((s) => (
             <StepRow key={s.key} run={run} step={s} />
           ))}
         </ol>
@@ -98,9 +103,7 @@ function useRetryQuote(run: Run): { quote: Quote; models: string[]; cap: number 
   });
   const d = retryable ? est.data : undefined;
   return {
-    quote: { usd: d ? ((mock ? d.live_estimate_usd : d.estimate_usd) ?? null) : null, claude: null,
-             charged: d?.estimate_usd ?? null,
-             count: d?.generations ?? null, mock, error: retryable && est.error instanceof Error ? est.error.message : null },
+    quote: { ...asQuote(d, mock, retryable && est.error), claude: null },
     models: d?.models ?? [],
     cap: d?.cap_usd ?? null,
   };
@@ -310,6 +313,8 @@ function StepRow({ run, step }: { run: Run; step: Step }) {
       {step.kind === "checkpoint" && step.status === "waiting" && !(step.options ?? []).some((o) => o.asset) && (
         run.recipe === "faceless" && (step.key === "review" || step.key === "length") ? (
           <ScriptReview run={run} step={step} />
+        ) : step.key === "pictures" ? (
+          <PicturesReview run={run} step={step} />
         ) : (
           <div className="mt-3 flex gap-2 pl-6">
             {(step.options ?? []).map((o) => (
@@ -324,7 +329,9 @@ function StepRow({ run, step }: { run: Run; step: Step }) {
       {step.kind === "checkpoint" && step.status === "waiting" && (step.options ?? []).some((o) => o.asset) && (
         <div className="mt-3 pl-6">
           <p className="mb-2 text-xs text-muted">Which one do you want to keep? It gets a star in your library.</p>
-          <ul className="grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-3">
+          {/* a clip needs room for its controls; pictures open full size */}
+          <ul className={cn("grid gap-3", (step.options ?? []).some((o) => o.asset && plays(o.asset as Asset))
+            ? "grid-cols-[repeat(auto-fill,minmax(200px,1fr))]" : "grid-cols-[repeat(auto-fill,minmax(132px,1fr))]")}>
             {(step.options ?? []).map((o) => {
               const asset = o.asset as Asset | null | undefined;
               return (

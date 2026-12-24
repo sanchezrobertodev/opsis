@@ -212,8 +212,17 @@ async def start_run(ctx: Context, template_id: str | None = None, fields: dict[s
 @server.tool()
 async def get_run(ctx: Context, run_id: str) -> dict[str, Any]:
     """A run's status: steps done, what it's working on, what failed, its result, and any review waiting for the
-    user (waiting_for_you: answer with answer_review)."""
-    return _run(await _api("GET", f"/pipelines/{quote(run_id, safe='')}"), _base(ctx))
+    user (waiting_for_you: answer with answer_review). A review's next_usd is what the steps right after it cost (later
+    ones come on top; null when it can't be priced): tell the user before answering."""
+    path = f"/pipelines/{quote(run_id, safe='')}"
+    run = _run(await _api("GET", path), _base(ctx))
+    for review in run["waiting_for_you"]:
+        try:
+            est = await _api("GET", f"{path}/checkpoints/{quote(review['key'], safe='')}/estimate")
+        except ToolError:
+            est = {}
+        review["next_usd"] = est.get("estimate_usd")
+    return run
 
 
 @server.tool()
@@ -231,11 +240,12 @@ async def list_runs(ctx: Context, limit: int = 10,
 
 
 @server.tool()
-async def answer_review(ctx: Context, run_id: str, key: str, choice: str) -> dict[str, Any]:
+async def answer_review(ctx: Context, run_id: str, key: str, choice: str, cap_usd: float | None = None) -> dict[str, Any]:
     """Answer a run's waiting review: `key` from waiting_for_you, `choice` one of its options' values (approve, or
-    the picked take's id). Ask the user first; then the run goes on."""
+    the picked take's id). Ask the user first; then the run goes on. Refused when what comes next doesn't fit in the
+    run's cap: cap_usd raises this run's own cap, only when the user agreed to that."""
     path = f"/pipelines/{quote(run_id, safe='')}/checkpoints/{quote(key, safe='')}"
-    return _run(await _api("POST", path, json={"choice": choice}), _base(ctx))
+    return _run(await _api("POST", path, json={"choice": choice, "cap_usd": cap_usd}), _base(ctx))
 
 
 @server.tool()

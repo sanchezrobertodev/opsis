@@ -53,7 +53,7 @@ class CatalogOut(BaseModel):
 @router.get("/catalog", response_model=CatalogOut)
 async def catalog() -> CatalogOut:
     cat = get_catalog()
-    defaults = FacelessInput(topic="x").model_dump(mode="json", include=set(DEFAULT_FIELDS))
+    defaults = FacelessInput(topic="x", review_pictures=True).model_dump(mode="json", include=set(DEFAULT_FIELDS))
     return CatalogOut(
         themes=[ThemeOut(id=t.id, label=t.label, summary=t.summary, voice_id=t.voice_id) for t in cat.themes],
         styles=[StyleOut(id=s.id, label=s.label, summary=s.summary, prompt=s.prompt,

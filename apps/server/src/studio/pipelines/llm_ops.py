@@ -19,6 +19,7 @@ from studio.domain.enums import AssetStatus
 from studio.faceless.catalog import get_catalog
 from studio.faceless.writer import (
     WORDS_PER_MINUTE,
+    OpenedPlan,
     block_seconds,
     plan_blocks,
     song_text,
@@ -57,18 +58,19 @@ async def faceless_script(session: AsyncSession, run: PipelineRun, step: Pipelin
     # a starring character is checked before the paid script, so a bad handle fails early
     element = await _star(session, run, inp["character"]) if inp.get("character") else None
     wpm = await voice_pace(session, run.user_id, inp.get("voice_model", ""), inp.get("voice_id", ""))
-    fmt = inp.get("format", "motion")
+    fmt, open_s = inp.get("format", "motion"), inp.get("open_seconds", 0)
     res = await write_script(session, run.user_id, topic=inp["topic"], theme=theme, minutes=inp["minutes"],
                              language=inp.get("language", "English"), notes=inp.get("notes", ""),
-                             star=element.name if element else "", fmt=fmt, wpm=wpm,
+                             star=element.name if element else "", fmt=fmt, wpm=wpm, open_s=open_s,
                              star_profile=profile_block(element.profile) if element else "")
     return {"title": res.output.title, "script": res.output.narration, "model": res.model,
-            "cost_usd": float(res.cost_usd), "pace": pace(wpm, fmt)}
+            "cost_usd": float(res.cost_usd), "pace": pace(wpm, fmt, open_s)}
 
 
-def pace(wpm: float, fmt: str) -> dict[str, float]:
-    """What the script review needs to tell how long a script runs: the voice's pace and the cut's pauses."""
-    return {"wpm": round(wpm, 1), "block_s": block_seconds(fmt), "gap_s": GAP_S, "tail_s": TAIL_S}  # type: ignore[arg-type]
+def pace(wpm: float, fmt: str, open_s: float) -> dict[str, float]:
+    """What the script review needs to tell how long a script runs: the voice's pace, the cut's pauses and the opening
+    before the first word."""
+    return {"wpm": round(wpm, 1), "block_s": block_seconds(fmt), "gap_s": GAP_S, "tail_s": TAIL_S, "open_s": open_s}  # type: ignore[arg-type]
 
 
 async def voice_pace(session: AsyncSession, user_id: uuid.UUID, model_id: str, voice_id: str) -> float:
@@ -95,10 +97,11 @@ async def faceless_plan(session: AsyncSession, run: PipelineRun, step: PipelineS
     element = await _star(session, run, inp["character"]) if inp.get("character") else None
     star, look = (element.name, (element.description or "").strip()) if element else ("", "")
     res = await plan_blocks(session, run.user_id, script=inp["script"], title=inp["title"], style=style,
-                            fmt=inp["format"], star=star, star_look=look)
+                            fmt=inp["format"], star=star, star_look=look, open_s=inp.get("open_seconds", 0))
     plan = res.output
     return {"world": plan.world, "roster": [r.model_dump() for r in plan.roster],
             **({"star": star, "star_look": look} if star else {}),
+            **({"opening": plan.opening.model_dump()} if isinstance(plan, OpenedPlan) else {}),
             "blocks": [b.model_dump() for b in plan.blocks], "model": res.model, "cost_usd": float(res.cost_usd)}
 
 

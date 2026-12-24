@@ -1,6 +1,6 @@
 id: creature-documentary
 name: Creature documentary
-summary: A nature film about a creature of legend, shot like real wildlife footage and narrated by a deep British voice. It opens on the most dramatic moment and keeps the clips' own sound.
+summary: A nature film about a creature of legend, shot like real wildlife footage and narrated by a deep British voice. It opens on the most dramatic moment, keeps the clips' own sound, and shows you the pictures before any clip is paid for.
 recipe: faceless
 inputs:
   - {key: character, kind: character, label: Your creature (a saved character keeps its look in every shot), optional: true}
@@ -12,16 +12,25 @@ fields:
   - key: footage
     label: Footage
     default: kling-4.0
-    options: [kling-4.0, seedance-2.6-flash, veo-3.1]
-    option_labels:
-      kling-4.0: "Kling 4.0: about $0.16/s at 720p, with sound"
-      seedance-2.6-flash: "Seedance 2.6 Flash: cheapest, about $0.10/s at 720p, with sound"
-      veo-3.1: "Veo 3.1: best, about $0.40/s with sound"
+    options: [ltx-2.5, minimax-h3, gemini-omni-flash-1.2, kling-4-flash, seedance-2.6-flash, kling-4.0, veo-3.1]
+    option_labels:  # a second at 720p; every one makes its own sound
+      ltx-2.5: "LTX-2.5: about $0.09/s, less on your own Runpod"
+      minimax-h3: "MiniMax H3: about $0.06/s"
+      gemini-omni-flash-1.2: "Gemini Omni Flash 1.2: about $0.08/s"
+      kling-4-flash: "Kling 4 Flash: about $0.09/s, 720p only"
+      seedance-2.6-flash: "Seedance 2.6 Flash: about $0.10/s"
+      kling-4.0: "Kling 4.0: about $0.16/s"
+      veo-3.1: "Veo 3.1: about $0.40/s"
   - key: size
     label: Clip size
     default: "720p"
     options: ["720p", "1080p"]
     option_labels: {"720p": "720p, scaled up to 1080p", "1080p": "1080p: sharper, up to twice the price"}
+  - key: opening
+    label: Opening
+    default: "3"
+    options: ["3", "0"]
+    option_labels: {"3": "3 seconds of picture and sound, then the narrator", "0": "The narrator speaks at once"}
   - key: length
     label: Length
     default: "60"
@@ -42,6 +51,8 @@ input:
   style: wildlife-documentary
   format: motion
   clip_sound: true
+  review_pictures: true
+  open_seconds: "{opening}"
   max_seconds: "{length}"  # held to it; the script is written for it too
   voice: {voice_id: "{narrator}"}
   video_model: "{footage}"

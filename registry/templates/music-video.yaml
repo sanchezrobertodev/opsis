@@ -17,6 +17,7 @@ fields:
     option_labels: {"720p": "720p, scaled up to 1080p", "1080p": "1080p: sharper, up to half as much again"}
 input:
   idea: "{idea}"
+  review_pictures: true
   footage: "{size}"
   aspect_ratio: "9:16"
 tags: [music, lyrics, vertical]

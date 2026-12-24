@@ -642,6 +642,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/pipelines/{run_id}/checkpoints/{key}/estimate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Answer Estimate
+         * @description What the run makes once this waiting question is answered (with its first option). Steps that only a later one
+         *     decides aren't known yet.
+         */
+        get: operations["answer_estimate_pipelines__run_id__checkpoints__key__estimate_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/pipelines/{run_id}/checkpoints/{key}": {
         parameters: {
             query?: never;
@@ -651,7 +672,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Answer Checkpoint */
+        /**
+         * Answer Checkpoint
+         * @description Answer a run's waiting question. Refused (`needs_cap_usd`) when what comes next doesn't fit in the run's cap.
+         */
         post: operations["answer_checkpoint_pipelines__run_id__checkpoints__key__post"];
         delete?: never;
         options?: never;
@@ -2038,7 +2062,7 @@ export interface components {
             notes: string;
             /**
              * Defaults
-             * @description Episode settings: aspect_ratio, captions, character, clip_sound, footage, format, image_model, image_params, language, max_seconds, minutes, music, music_model, notes, resolution, review_script, thumbnail, video_model, video_params, voice, voice_model
+             * @description Episode settings: aspect_ratio, captions, character, clip_sound, footage, format, image_model, image_params, language, max_seconds, minutes, music, music_model, notes, open_seconds, resolution, review_pictures, review_script, thumbnail, video_model, video_params, voice, voice_model
              */
             defaults?: {
                 [key: string]: unknown;
@@ -2193,6 +2217,11 @@ export interface components {
         CheckpointAnswer: {
             /** Choice */
             choice: string;
+            /**
+             * Cap Usd
+             * @description Most the run may spend in all from now on; its cap stays if unset
+             */
+            cap_usd?: number | null;
         };
         /** ChoicesOut */
         ChoicesOut: {
@@ -4967,6 +4996,11 @@ export interface components {
             options?: {
                 [key: string]: unknown;
             }[];
+            /**
+             * Prompt
+             * @description What its take was asked for: a picture's description, a line to say
+             */
+            prompt?: string | null;
             /** Generation Id */
             generation_id: string | null;
             /** Generation Status */
@@ -6658,6 +6692,38 @@ export interface operations {
             };
         };
     };
+    answer_estimate_pipelines__run_id__checkpoints__key__estimate_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunEstimateOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationProblem"];
+                };
+            };
+        };
+    };
     answer_checkpoint_pipelines__run_id__checkpoints__key__post: {
         parameters: {
             query?: never;
@@ -6683,13 +6749,13 @@ export interface operations {
                     "application/json": components["schemas"]["RunOut"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Unprocessable Entity */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ValidationProblem"];
                 };
             };
         };

@@ -37,7 +37,9 @@ from studio.llm.client import LLMError, LLMResult, model_for, structured
 from studio.pipelines.recipe import PlannedJob, Recipe, Settled, StepSpec, ok
 from studio.pipelines.recipes.common import (
     Footage,
+    LookFirst,
     clip_params,
+    look_first,
     mode_with_op,
     start_frame_mode,
     text_mode,
@@ -61,6 +63,7 @@ class MusicVideoInput(BaseModel):
     language: str = Field("English", max_length=40)
     music_model: str = "eleven-music"
     review_lyrics: bool = Field(True, description="Stop for approval before the new song is sung")
+    review_pictures: LookFirst = False
     idea: str = Field("", max_length=500, description="What the video is about or how it looks")
     character_image: uuid.UUID | None = Field(None, description="Someone to star in every shot")
     character: str | None = Field(None, pattern=SLUG, description="Or a saved character's @handle to star")
@@ -361,29 +364,33 @@ class MusicVideoRecipe(Recipe):
                  if inp.character_image else [])
         star = (f" The star is @{inp.character}." if inp.character else  # their pictures attach through the mention
                 " The star is the person from the reference photo, same face, hair and build." if media else "")
+        frame_keys = tuple(frame_key(i) for i in range(1, len(sections) + 1))
+        look, held = look_first(settled, frame_keys) if inp.review_pictures else ([], False)
         for i, (shot, section) in enumerate(zip(plan["shots"], sections, strict=True), 1):
             specs.append(StepSpec(frame_key(i), StepKind.generate, f"Shot {i}: picture", {
                 "model_id": image.id, "mode": pic.id, "params": self._frame_params(inp, reg), "media": media,
                 "prompt": f"{shot['visual'].strip().rstrip('.')}. {plan['world'].strip().rstrip('.')}.{star} "
                           f"{SINGLE_FRAME} Cinematic music video still, no text or logos."}, ("plan",)))
             frame = ok(settled, frame_key(i))
-            if frame:  # a failed clip falls back to its picture
+            if frame and not held:  # a failed clip falls back to its picture
                 specs.append(StepSpec(clip_key(i), StepKind.generate, f"Shot {i}: motion", {
                     "model_id": video.id, "mode": i2v.id,
                     "prompt": f"{shot['visual'].strip().rstrip('.')}. {shot['motion']}",
                     "params": clip_params(video, inp.aspect_ratio, section["end"] - section["start"],
                                           size=inp.footage),
-                    "media": [{"role": "start_image", "asset_id": frame["asset_id"]}]}, (frame_key(i),), optional=True))
+                    "media": [{"role": "start_image", "asset_id": frame["asset_id"]}]},
+                    (frame_key(i), *(s.key for s in look)), optional=True))
 
+        specs += look
         parts = (ok(settled, "parts") or {}).get("asset_ids")
         visuals = [self._visual(settled, i) for i in range(1, len(sections) + 1)]
-        if not parts or not all(visuals):
+        if held or not parts or not all(visuals):
             return specs
         specs.append(StepSpec("cut", StepKind.local, "Assemble the video", {
             "op": "narrated_cut", "title": "Music video", "aspect_ratio": inp.aspect_ratio,
             "resolution": inp.resolution, "music": None, "gap_s": 0, "tail_s": 0,
             "blocks": [{"visual": v, "voice": p} for v, p in zip(visuals, parts, strict=True)]},
-            ("parts", *(frame_key(i) for i in range(1, len(sections) + 1)),
+            ("parts", *frame_keys,
              *(clip_key(i) for i in range(1, len(sections) + 1)))))
         done = ok(settled, "cut")
         if inp.captions and cut["lyrics"] and done:

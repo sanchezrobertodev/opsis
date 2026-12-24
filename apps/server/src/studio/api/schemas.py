@@ -611,6 +611,7 @@ class StepOut(ApiModel):
     error: str | None
     output: dict[str, Any]
     options: list[dict[str, Any]] = Field(default_factory=list, description="Checkpoint choices")
+    prompt: str | None = Field(None, description="What its take was asked for: a picture's description, a line to say")
     generation_id: uuid.UUID | None
     generation_status: str | None = None
     progress: float | None = None
@@ -653,3 +654,4 @@ class RunRevise(ApiModel):
 
 class CheckpointAnswer(ApiModel):
     choice: str
+    cap_usd: float | None = Field(None, ge=0, description="Most the run may spend in all from now on; its cap stays if unset")

@@ -395,6 +395,14 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
   Claude is live (its charges count against the run cap), always in `live_estimate_usd`, and shown as `claude_usd` /
   `claude_live_usd`. A new Claude step needs its purpose in `TYPICAL_CALLS` and in its recipe's `claude_calls`.
 - Revising a run while a checkpoint waits updates that checkpoint's question in place; it keeps waiting.
+- Recipes that film pictures they drew (Faceless motion, vlog, music video) take `review_pictures`: a `pictures` checkpoint
+  (`recipes/common.py:look_first`) once every picture and line is done, which the clips, and any score, wait for. Off in
+  the input's own default, so a run made before it isn't stopped; the Faceless page and the templates turn it on. Its
+  input holds the pictures' ids, so one drawn again is asked about again.
+- An answer's price: `GET /pipelines/{id}/checkpoints/{key}/estimate` plans the run as if it were answered and prices
+  the steps still to make (`engine.still_to_make`; what a later step decides isn't in it). Answering checks that against
+  the run's cap like a retry does (`needs_cap_usd`, and `cap_usd` raises it), since a clip that doesn't fit would
+  quietly show its picture. The assistant's `get_run` gives it as each review's `next_usd`.
 
 ## Spending
 - A run's cap is `budget_policies.default_run_cap_usd` (Settings > "Limit per run") unless it's started with its own
@@ -644,7 +652,10 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
   from its latest narrations' word timings; 150 a minute until there are some) after the cut's pauses
   (`writer.target_words`), and is shortened once when it comes out over. The script's `pace` lets the review show the
   length. `max_seconds` holds the clips and the cut until every narration is voiced; past it, a `length` checkpoint
-  shows the exact length (`assemble.timeline`) before any clip is paid for.
+  shows the exact length (`assemble.timeline`) before any clip is paid for. Up to a tenth over (`writer.OVER_BY`) goes on.
+- An episode can open without narration (`open_seconds`; not songs): the plan gives an `opening` shot (`OpenedPlan`),
+  block 0 (`still[b00]`, `clip[b00]`), shown for exactly that long. A `narrated_cut` block without a `voice` plays for
+  its `seconds` in silence, its own sound kept; the script's words, the length and the captions count it.
 - Object swap selects with SAM 3 on fal (`sam-3-image` clicks -> mask, `sam-3-video` tracks it); `media/swap.py`
   composites the edit over the original through the thresholded, grown and feathered matte.
 - Face swap (`face_swap` recipe; "Face swap a picture" and "Face swap a video" templates; consent required): a picture
