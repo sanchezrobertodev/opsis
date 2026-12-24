@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Box, Check, Circle, LoaderCircle, Minus, X } from "lucide-react";
 import Link from "next/link";
 import { toast } from "sonner";
-import { api, ApiError, type Asset, ASSET_KIND, mediaUrl, pictureOf, unwrap } from "@/lib/api";
+import { api, ApiError, type Asset, mediaUrl, unwrap } from "@/lib/api";
 import { cn, usd } from "@/lib/cn";
 import { useRegistry, useResolveUnknown } from "@/lib/queries";
 import {
@@ -19,10 +19,12 @@ import {
 import { ScriptReview, WrittenParts } from "@/components/faceless/ScriptReview";
 import { CheckAgain } from "@/components/takes/CheckAgain";
 import { Button, LoadFailed } from "@/components/ui/controls";
+import { ChangeVideo } from "./ChangeVideo";
 import { PicturesReview } from "./PicturesReview";
+import { canRedo, Redo } from "./Redo";
 import { asQuote, type Quote, quotePrice, quoteText } from "./RunQuote";
 import { statusTone, WHEN } from "./Runs";
-import { OpensFullSize } from "@/components/ui/PictureViewer";
+import { Media, plays, StepAsset } from "./StepAsset";
 
 const OUTPUT_TEXT: Record<string, string> = {
   sequence: "The joined cut.",
@@ -56,6 +58,7 @@ export function RunDetail({ id }: { id: string }) {
       <div className="min-h-0 overflow-y-auto p-6 scrollbar-quiet">
         <RunHeader run={run} />
         <Output run={run} />
+        <ChangeVideo run={run} />
         <ol className="mt-8 flex max-w-3xl flex-col gap-2">
           {[...asking, ...run.steps.filter((s) => !asking.includes(s))].map((s) => (
             <StepRow key={s.key} run={run} step={s} />
@@ -154,55 +157,6 @@ function RunHeader({ run }: { run: Run }) {
   );
 }
 
-const plays = (asset: Asset) => asset.kind === "video" || asset.kind === "mask_video";
-
-function Media({ asset, className }: { asset: Asset; className?: string }) {
-  return plays(asset) ? (
-    <video
-      src={mediaUrl(asset.proxy_url ?? asset.url)}
-      poster={mediaUrl(asset.poster_url)}
-      aria-label={asset.title ?? undefined}
-      controls
-      playsInline
-      preload={asset.poster_url ? "none" : undefined} // a run can list dozens of clips
-      className={cn("bg-black", className)}
-    />
-  ) : asset.kind === "audio" ? (
-    <audio src={mediaUrl(asset.url)} controls className={cn("w-full", className)} />
-  ) : (
-    <OpensFullSize src={mediaUrl(asset.url)!} title={asset.title ?? "Picture"} className="w-full">
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={mediaUrl(asset.url)} alt="" className={className} />
-    </OpensFullSize>
-  );
-}
-
-/** A step's result, small: a player for a clip or sound, a picture where there is one, else its name. */
-function StepAsset({ asset }: { asset: Asset }) {
-  if (plays(asset)) return <Media asset={asset} className="h-36 min-w-44 max-w-full rounded-[var(--radius-frame)]" />;
-  const picture = pictureOf(asset);
-  if (picture) {
-    const still = asset.kind === "image" || asset.kind === "mask";
-    const img = (
-      // eslint-disable-next-line @next/next/no-img-element
-      <img src={picture} alt={still ? "" : asset.title ?? ""} className="size-full object-cover" />
-    );
-    return (
-      <span className="h-16 w-28 overflow-hidden rounded-[var(--radius-frame)] bg-bay">
-        {still ? <OpensFullSize src={mediaUrl(asset.url)!} title={asset.title ?? "Picture"} className="size-full">{img}</OpensFullSize> : img}
-      </span>
-    );
-  }
-  if (asset.kind === "audio") {
-    return <audio src={mediaUrl(asset.url)} controls aria-label={asset.title ?? "Sound"} className="h-10 w-64" />;
-  }
-  return (
-    <span className="flex h-16 w-28 items-center justify-center rounded-[var(--radius-frame)] bg-bay px-2 text-center text-2xs text-muted">
-      {asset.title ?? ASSET_KIND[asset.kind] ?? asset.kind}
-    </span>
-  );
-}
-
 function Output({ run }: { run: Run }) {
   const out = run.output_asset;
   if (!out) return null;
@@ -233,6 +187,12 @@ function Output({ run }: { run: Run }) {
         </Link>{" "}
         to download or reuse it.
       </p>
+      {run.status !== "succeeded" && (
+        <p className="mt-1 text-xs text-tungsten">
+          This is how it was before the change. {run.status === "failed" ? "The new version didn’t work out."
+            : run.status === "canceled" ? "The new version was stopped." : "The new version takes its place once it’s done."}
+        </p>
+      )}
     </section>
   );
 }
@@ -276,7 +236,11 @@ function StepRow({ run, step }: { run: Run; step: Step }) {
           {held && ", held"}
         </span>
       </div>
-      {step.error && <p className="mt-2 pl-6 text-xs leading-relaxed text-fault">{step.error}</p>}
+      {step.error && ( // a finished step's says that a new take failed, so the one before it stayed
+        <p className={cn("mt-2 pl-6 text-xs leading-relaxed", step.status === "succeeded" ? "text-tungsten" : "text-fault")}>
+          {step.error}
+        </p>
+      )}
       {held && step.generation_id && (
         <div className="mt-2 flex flex-wrap items-center gap-3 pl-6">
           <p className="flex-1 text-xs leading-relaxed text-muted">
@@ -302,11 +266,12 @@ function StepRow({ run, step }: { run: Run; step: Step }) {
           </Button>
         </div>
       )}
-      {step.assets.length > 0 && (
+      {(step.assets.length > 0 || canRedo(run, step)) && (
         <div className="mt-3 flex flex-wrap items-center gap-2 pl-6">
           {step.assets.slice(0, 4).map((a) => (
             <StepAsset key={a.id} asset={a} />
           ))}
+          {canRedo(run, step) && <Redo run={run} step={step} />}
         </div>
       )}
       {step.kind === "llm" && step.status === "succeeded" && <WrittenParts step={step} open={asked} />}

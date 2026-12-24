@@ -108,7 +108,17 @@ export function useRetryRun() {
 
 export function useReviseRun() {
   return useRunMutation(({ id, input }: { id: string; input: Record<string, unknown> }) =>
-    unwrap(api.POST("/pipelines/{run_id}/revise", { params: { path: { run_id: id } }, body: { input } })));
+    askingForRoom((room) => unwrap(api.POST("/pipelines/{run_id}/revise", {
+      params: { path: { run_id: id } }, body: { input, cap_usd: room?.cap ?? null } }))));
+}
+
+/** A take made again with these words, or `earlier`: the one before it brought back. */
+export type RedoBody = { prompt: string | null; earlier: boolean };
+
+export function useRedoStep() {
+  return useRunMutation(({ id, key, ...body }: { id: string; key: string } & RedoBody) =>
+    askingForRoom((room) => unwrap(api.POST("/pipelines/{run_id}/steps/{key}/redo", {
+      params: { path: { run_id: id, key } }, body: { ...body, cap_usd: room?.cap ?? null } }))), "Couldn't make it again");
 }
 
 export function useAnswerCheckpoint() {

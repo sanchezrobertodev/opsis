@@ -162,6 +162,7 @@ def test_a_take_whose_frame_was_remade_while_it_rendered_isnt_kept_as_a_deploys(
         finished_at=t + timedelta(minutes=1)
     )  # remade after the take started from the old one
     assert not engine._only_the_catalog_moved(shot, {"frame[01]": frame}, "d")
+    assert engine._only_the_catalog_moved(shot, {"frame[01]": frame}, "d", ("frame[01]",))  # it's only timed by it
     frame.finished_at = t - timedelta(minutes=1)  # made before it: only a deploy moved its plan
     assert engine._only_the_catalog_moved(shot, {"frame[01]": frame}, "d")
 

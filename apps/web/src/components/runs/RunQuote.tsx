@@ -8,7 +8,7 @@ import { api, ApiError, type ModelSummary, noRouteReason, unwrap } from "@/lib/a
 import { usd } from "@/lib/cn";
 import { useDebounced } from "@/lib/hooks";
 import { refreshPrices, useRegistry } from "@/lib/queries";
-import { type Run, type RunCreate, type Step, useEstimateRun, useStartRun } from "@/lib/runs";
+import { type RedoBody, type Run, type RunCreate, type Step, useEstimateRun, useStartRun } from "@/lib/runs";
 import { Field, Select } from "@/components/ui/controls";
 
 export type Quote = {
@@ -35,14 +35,40 @@ export function asQuote(d: Schemas["RunEstimateOut"] | undefined, mock: boolean,
 /** What a run goes on to make, and pay, once this waiting question is answered. */
 export function useAnswerQuote(run: Run, step: Step, enabled = true): Quote {
   const mock = useRegistry().data?.provider_mode === "mock";
+  const about = run.steps.filter((s) => step.depends_on.includes(s.key)).map((s) => s.finished_at);
   const est = useQuery({
-    queryKey: ["run-answer-estimate", run.id, step.key, step.started_at], // asked again, it's about something new
+    queryKey: ["run-answer-estimate", run.id, step.key, step.started_at, about], // asked again, it's about something new
     queryFn: () => unwrap(api.GET("/pipelines/{run_id}/checkpoints/{key}/estimate", {
       params: { path: { run_id: run.id, key: step.key } } })),
     enabled,
     retry: false,
   });
   return asQuote(est.data, mock, est.error);
+}
+
+/** What a change to a run makes again and costs, and the keys of those steps; null asks nothing. */
+function useChangeQuote<B>(run: Run, what: string, body: B | null, ask: (body: B) => Promise<Schemas["RunEstimateOut"]>) {
+  const mock = useRegistry().data?.provider_mode === "mock";
+  const asked = useDebounced(body, 250);
+  const est = useQuery({
+    queryKey: ["run-change-estimate", run.id, what, run.status, run.steps_done, asked],
+    queryFn: () => ask(asked!),
+    enabled: asked !== null,
+    retry: false,
+  });
+  const current = body !== null && sameRequest(asked, body);
+  const d = current ? est.data : undefined;
+  return { quote: asQuote(d, mock, current && est.error), makes: Object.keys(d?.by_key ?? {}) };
+}
+
+export function useRedoQuote(run: Run, step: Step, body: RedoBody | null) {
+  return useChangeQuote(run, step.key, body, (b) => unwrap(api.POST("/pipelines/{run_id}/steps/{key}/redo/estimate", {
+    params: { path: { run_id: run.id, key: step.key } }, body: b })));
+}
+
+export function useReviseQuote(run: Run, input: Record<string, unknown> | null) {
+  return useChangeQuote(run, "", input, (b) => unwrap(api.POST("/pipelines/{run_id}/revise/estimate", {
+    params: { path: { run_id: run.id } }, body: { input: b } })));
 }
 
 /** What a run will make and cost before it starts: the price where it would run now (a free route is free), or in

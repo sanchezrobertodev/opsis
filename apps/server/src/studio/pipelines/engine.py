@@ -19,6 +19,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import re
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -55,7 +56,7 @@ from studio.pipelines.llm_ops import LLM_OPS, reword
 from studio.pipelines.ops import LOCAL_OPS, StepFailed
 from studio.pipelines.recipe import Settled, StepSpec, asked_model
 from studio.pipelines.recipes import get_recipe
-from studio.registry.loader import get_registry
+from studio.registry.loader import Registry, get_registry
 from studio.storage.local import get_storage
 
 log = logging.getLogger(__name__)
@@ -186,6 +187,8 @@ async def _sync_generation(session: AsyncSession, step: PipelineStep, *, may_rew
             # duration lets a recipe size what comes next (a clip as long as its narration)
             step.output = {"generation_id": str(gen.id), "asset_id": str(rows[0].id),
                            "asset_ids": [str(r.id) for r in rows], "duration_ms": rows[0].duration_ms}
+            if "_edited" in step.input or "_reworded" in step.input:  # what follows goes by the words it was made with
+                step.output["prompt"] = step.input.get("prompt", "")
     elif may_reword and _rewordable(step, gen):
         step.input = {**step.input, "_reword": {"reason": gen.error_message or "the provider refused the prompt"}}
         return True
@@ -241,23 +244,111 @@ async def _start_generate(session: AsyncSession, run: PipelineRun, step: Pipelin
 
 
 def _apply_spec(step: PipelineStep, spec: StepSpec, sort: int, run_digest: str) -> None:
+    had = step.input or {}
     step.kind, step.label, step.sort = spec.kind, spec.label, sort
     step.depends_on = list(spec.depends_on)
     # `_run`: the run's input it was planned from, so a finished step is redone only when that changes
-    step.input = {**spec.input, **({"_optional": True} if spec.optional else {}), "_run": run_digest}
+    step.input = {**spec.input, **({"_optional": True} if spec.optional else {}), "_run": run_digest,
+                  **({"_was": had["_was"]} if "_was" in had else {})}
+    edited = had.get("_edited")
+    if edited and edited["from"] == spec.input.get("prompt"):  # the plan still says what the user put otherwise
+        step.input |= {"prompt": had["prompt"], "_edited": edited}
     step.input_hash = spec.digest()
 
 
-def _only_the_catalog_moved(st: PipelineStep, steps: dict[str, PipelineStep], run_digest: str) -> bool:
-    """A finished step whose plan changed although the run's input didn't and nothing it depends on was redone since it
-    started: only the registry or a catalog moved under it (a deploy). It keeps its work; redoing it would pay again.
+IDS = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+
+
+def _ids(value: dict[str, Any]) -> set[str]:
+    """The ids a step's input or output names (its assets)."""
+    return set(IDS.findall(json.dumps({k: v for k, v in value.items() if k != "_was"}, default=str)))
+
+
+def _set_aside(st: PipelineStep) -> None:
+    """Keep a finished step's work on it (`_was`) while it's made again: it stands again, for free, if the new take
+    fails, the plan comes back to it, or the user prefers it."""
+    if st.status == StepStatus.succeeded:
+        st.input = {**st.input, "_was": _work(st)}
+
+
+def _work(st: PipelineStep) -> dict[str, Any]:
+    return {"input": {k: v for k, v in st.input.items() if k != "_was"}, "hash": st.input_hash, "output": st.output,
+            "generation_id": str(st.generation_id) if st.generation_id else None,
+            "started_at": st.started_at.isoformat() if st.started_at else None,
+            "finished_at": st.finished_at.isoformat() if st.finished_at else None}
+
+
+def _was_made_for(st: PipelineStep, digest: str) -> bool:
+    """Whether the work a step had before is what this plan asks for."""
+    return st.input.get("_was", {}).get("hash") == digest
+
+
+def earlier_take(st: PipelineStep) -> dict[str, Any]:
+    """What the take before this one made: the one it replaces while it's being made, then the one to go back to."""
+    return st.input["_was"]["output"] if st.kind == StepKind.generate and _was_made_for(st, st.input_hash) else {}
+
+
+def _to_do(st: PipelineStep) -> None:
+    st.status, st.output, st.error, st.generation_id = StepStatus.pending, {}, None, None
+    st.started_at = st.finished_at = None
+    # a rewording that never ran (the run was canceled or failed first) would reword and resubmit the fresh take
+    st.input = {k: v for k, v in st.input.items() if k != "_reword"}
+
+
+async def _deleted(session: AsyncSession, outputs: list[dict[str, Any]]) -> set[str]:
+    """Which files these outputs name have been deleted from the library since."""
+    ids = [uuid.UUID(i) for out in outputs for i in _ids(out)]
+    return {str(i) for i in (await session.execute(
+        select(Asset.id).where(Asset.id.in_(ids), Asset.deleted_at.is_not(None)))).scalars()} if ids else set()
+
+
+async def _bring_back(session: AsyncSession, st: PipelineStep) -> bool:
+    """Give a step the finished work it had before (`_was`), unless that was deleted from the library since. Finished
+    work it has now is set aside in its place."""
+    was, had = st.input["_was"], {"_was": _work(st)} if st.status == StepStatus.succeeded else {}
+    if await _deleted(session, [was["output"]]):
+        return False
+    st.input, st.input_hash = {**was["input"], "_run": st.input.get("_run"), **had}, was["hash"]
+    st.output = was["output"]
+    st.status, st.error = StepStatus.succeeded, None
+    st.generation_id = uuid.UUID(was["generation_id"]) if was["generation_id"] else None
+    st.started_at, st.finished_at = (datetime.fromisoformat(was[k]) if was[k] else None
+                                     for k in ("started_at", "finished_at"))
+    return True
+
+
+async def _fall_back(session: AsyncSession, st: PipelineStep) -> bool:
+    """A take made again that came to nothing (refused, over the cap, stopped) leaves the one it was to replace, so
+    trying never makes a finished video worse. Only for the same plan: an old narrator's line isn't put back into a
+    new narrator's episode."""
+    if st.status not in (StepStatus.failed, StepStatus.canceled) or not _was_made_for(st, st.input_hash):
+        return False
+    why = st.error or "it was stopped"
+    if not await _bring_back(session, st):
+        return False
+    st.error = f"The new take didn't work out, so the one before it stays: {why}"[:2000]
+    return True
+
+
+def _only_the_catalog_moved(st: PipelineStep, steps: dict[str, PipelineStep], run_digest: str,
+                            soft: tuple[str, ...] = ()) -> bool:
+    """A finished step whose plan changed although the run's input didn't and nothing it's made from was redone since it
+    started: only the registry or a catalog moved under it (a deploy), or something it's just timed by was made again
+    (`soft`, a clip's line). It keeps its work; redoing it would pay again.
     A failed optional step counts as finished: the run went on without it (a refused clip shows its picture)."""
     done = st.status == StepStatus.succeeded or (st.status == StepStatus.failed and _optional(st))
     if not done or st.input.get("_run") != run_digest or st.finished_at is None:
         return False
     since = st.started_at or st.finished_at  # a dependency redone while it rendered left it made from the old output
-    deps = (steps.get(k) for k in st.depends_on or ())
+    deps = (steps.get(k) for k in st.depends_on or () if k not in soft)
     return not any(d and d.finished_at and d.finished_at > since for d in deps)
+
+
+def _adopt(st: PipelineStep, digest: str) -> None:
+    """Its work stands under the plan as it reads now, and so does the take before it when that was made for the same."""
+    if _was_made_for(st, st.input_hash):
+        st.input = {**st.input, "_was": {**st.input["_was"], "hash": digest}}
+    st.input_hash = digest
 
 
 def _adopt_moved_plans(steps: dict[str, PipelineStep], specs: list[StepSpec], run_digest: str) -> bool:
@@ -274,9 +365,22 @@ def _adopt_moved_plans(steps: dict[str, PipelineStep], specs: list[StepSpec], ru
             del steps[st.key]
             st.key, renamed = spec.key, True
             steps[spec.key] = st
-        elif st and st.input_hash != spec.digest() and _only_the_catalog_moved(st, steps, run_digest):
-            st.input_hash = spec.digest()
+        elif st and st.input_hash != spec.digest() and _only_the_catalog_moved(st, steps, run_digest, spec.soft):
+            _adopt(st, spec.digest())
     return renamed
+
+
+async def _return_to_earlier(session: AsyncSession, steps: dict[str, PipelineStep], specs: list[StepSpec]) -> bool:
+    """Steps whose plan is back to what they were made from before the last change (the user went back to a picture's
+    first take) get that work back instead of being made, and paid for, again. True if one did: plan again with it."""
+    back = False
+    for spec in specs:
+        st, digest = steps.get(spec.key), spec.digest()
+        if (st is not None and st.status != StepStatus.running and st.input_hash != digest and _was_made_for(st, digest)
+                and await _bring_back(session, st)):
+            st.started_at = st.finished_at = _now()  # so what was made from the other one is out of date
+            back = True
+    return back
 
 
 def dropped_steps(run: PipelineRun, steps: list[PipelineStep]) -> set[str]:
@@ -290,15 +394,73 @@ def dropped_steps(run: PipelineRun, steps: list[PipelineStep]) -> set[str]:
     return {st.key for st in steps if st.key not in planned and st.input.get("_run") != now}
 
 
-async def still_to_make(session: AsyncSession, run: PipelineRun, answered: dict[str, str]) -> list[StepSpec]:
-    """What the run makes once those checkpoints are answered (key -> choice): the steps its plan then holds that
-    aren't made, being made or waiting. What a later step decides isn't known yet."""
+ToMake = tuple[str, StepKind, dict[str, Any]]  # a step's key, kind and input
+
+
+async def still_to_make(session: AsyncSession, run: PipelineRun) -> tuple[list[ToMake], dict[str, float]]:
+    """What a run makes from here, as far as its plan can tell: the steps not made yet, those to be made again, and
+    whatever is made from them. What a take replaces stands in for it under a new id, so its clip shows as made again
+    too; the second part gives those ids, with how long each runs (0 for a picture). What a question or Claude decides
+    isn't known yet, so it stops there. Reads the steps as this session has them, so a change can be priced before it's
+    committed."""
     steps = {st.key: st for st in (await session.execute(
         select(PipelineStep).where(PipelineStep.run_id == run.id))).scalars()}
-    settled = {**settled_outputs(steps), **{key: {"choice": choice} for key, choice in answered.items()}}
     recipe = get_recipe(run.recipe)
-    specs = recipe.plan(recipe.Input.model_validate(run.input), settled, get_registry()) if recipe else []
-    return [sp for sp in specs if (st := steps.get(sp.key)) is None or st.status in (StepStatus.pending, StepStatus.skipped)]
+    if recipe is None:
+        return [], {}
+    inp, reg, now = recipe.Input.model_validate(run.input), get_registry(), _input_digest(run.input)
+    settled, lengths = settled_outputs(steps), {}
+    gone = await _deleted(session, [st.input["_was"]["output"] for st in steps.values() if "_was" in st.input])
+    decided: dict[str, str] = {}  # what no longer stands as it is, by the plan it was decided on
+    made: dict[str, ToMake] = {}
+
+    def stands(st: PipelineStep, spec: StepSpec) -> bool:
+        if st.status in (StepStatus.running, StepStatus.waiting):
+            return True
+        if st.key not in settled or st.status == StepStatus.pending:
+            return False
+        return st.input_hash == spec.digest() or (
+            not decided.keys() & (set(spec.depends_on) - set(spec.soft))
+            and _only_the_catalog_moved(st, steps, now, spec.soft))
+
+    specs: list[StepSpec] = []
+    for _ in range(100):  # each pass plans with what the one before it settled
+        specs, more = recipe.plan(inp, settled, reg), False
+        for sp in specs:
+            st, plan = steps.get(sp.key), sp.digest()
+            if decided.get(sp.key) == plan or (sp.key not in decided and st is not None and stands(st, sp)):
+                continue
+            decided[sp.key], more = plan, True
+            made.pop(sp.key, None)
+            settled.pop(sp.key, None)
+            if st is None:
+                made[sp.key] = (sp.key, sp.kind, sp.input)
+                continue
+            same, was = st.input_hash == plan, st.input.get("_was", {})
+            if not same and _was_made_for(st, plan) and not gone & _ids(was["output"]):  # it gets its earlier work back
+                settled[sp.key] = was["output"]
+                continue
+            made[sp.key] = (sp.key, sp.kind, st.input if same else sp.input)  # its words can be the user's own
+            before = st.output if st.status == StepStatus.succeeded else was.get("output")
+            if before and sp.kind in (StepKind.generate, StepKind.local):
+                new = {old: str(uuid.uuid4()) for old in _ids(before)}
+                out = json.loads(IDS.sub(lambda m, new=new: new[m[0]], json.dumps(before)))
+                if same and sp.kind == StepKind.generate:
+                    out["duration_ms"] = _reads_for(reg, st.input, was["input"], before)
+                settled[sp.key] = out
+                lengths |= dict.fromkeys(new.values(), (out.get("duration_ms") or 0) / 1000)
+        if not more:
+            break
+    return [made[sp.key] for sp in specs if sp.key in made], lengths
+
+
+def _reads_for(reg: Registry, now: dict[str, Any], before: dict[str, Any], made: dict[str, Any]) -> int | None:
+    """How long a take made again runs (ms): as long as the one before it, and a line as much longer as its words are."""
+    ms, spec = made.get("duration_ms"), reg.model(now["model_id"])
+    mode = spec.mode(now["mode"]) if spec else None
+    if not ms or mode is None or "tts" not in mode.ops or not before.get("prompt"):
+        return ms
+    return round(ms * len(now["prompt"]) / len(before["prompt"]))
 
 
 def _input_digest(value: dict[str, Any]) -> str:
@@ -315,6 +477,7 @@ async def _settle_after_end(session: AsyncSession, run: PipelineRun) -> None:
     changed = False
     for st in rows:
         await _sync_generation(session, st)
+        await _fall_back(session, st)
         changed |= st.status != StepStatus.running
     if changed:
         await emit_run(session, run)
@@ -350,10 +513,14 @@ async def reconcile(session: AsyncSession, run: PipelineRun, fx: Effects) -> Non
             # its job was lost (a restart mid-op): queue it again. One still being run holds this row's lock, so
             # it can't be seen here as running; a copy already queued is dropped by the step's queueing lock.
             fx.steps.append(st.id)
+    for st in steps.values():
+        await _fall_back(session, st)
 
     try:
         inp = recipe.Input.model_validate(run.input)
         specs = recipe.plan(inp, settled_outputs(steps), reg)
+        while await _return_to_earlier(session, steps, specs):
+            specs = recipe.plan(inp, settled_outputs(steps), reg)
     except Exception as exc:  # a model renamed in the registry, an input the recipe no longer takes: say so
         log.exception("planning run %s failed", run.id)
         run.status, run.error, run.finished_at = RunStatus.failed, f"couldn't plan the run: {exc}"[:2000], _now()
@@ -376,16 +543,19 @@ async def reconcile(session: AsyncSession, run: PipelineRun, fx: Effects) -> Non
             _apply_spec(st, spec, i, run_digest)
         elif (st.input_hash != spec.digest() or st.status == StepStatus.skipped) and st.status != StepStatus.running:
             # its inputs changed (an edited shot, an upstream redo), or it was skipped and is wanted again: do it
+            _set_aside(st)
             _apply_spec(st, spec, i, run_digest)
-            st.status, st.output, st.error, st.generation_id = StepStatus.pending, {}, None, None
-            st.started_at = st.finished_at = None
+            _to_do(st)
         else:
             st.sort, st.label = i, spec.label
             if st.input_hash == spec.digest() and st.input.get("_run") != run_digest:
                 # unchanged by a revision of the run: it was planned from the new input too
                 st.input = {**st.input, "_run": run_digest}
+    remade = {key for key, st in steps.items() if st.status in (StepStatus.pending, StepStatus.running)}
     for key, st in steps.items():
-        if key not in wanted and st.status in (StepStatus.pending, StepStatus.waiting):
+        # a question about something being made again stays on screen, and is asked about the new one once it's in
+        asked = st.status == StepStatus.waiting and not remade.intersection(st.depends_on or ())
+        if key not in wanted and (asked or st.status == StepStatus.pending):
             st.status, st.finished_at = StepStatus.skipped, _now()
     await session.flush()
 
@@ -403,6 +573,7 @@ async def reconcile(session: AsyncSession, run: PipelineRun, fx: Effects) -> Non
     while grown := {st.key for st in live if st.key not in stale and stale.intersection(st.depends_on or ())}:
         stale |= grown
     room: dict[str, Decimal] = {}
+    kept = False
     for st in sorted(live, key=lambda s: s.sort):
         if st.status != StepStatus.pending:
             continue
@@ -416,6 +587,8 @@ async def reconcile(session: AsyncSession, run: PipelineRun, fx: Effects) -> Non
         else:
             st.status, st.started_at = StepStatus.running, _now()
             fx.steps.append(st.id)
+        if await _fall_back(session, st):
+            kept = fx.advance = True  # planned as if it were being made: plan again with the one it keeps
     await session.flush()
 
     # a failure while starting (cap, validation) ends the run now rather than on the next advance
@@ -425,7 +598,7 @@ async def reconcile(session: AsyncSession, run: PipelineRun, fx: Effects) -> Non
     settled = settled_outputs(steps)
     result = recipe.result(inp, settled)
     previous = run.status
-    finished = all(st.status in STEP_DONE for st in live)
+    finished = not kept and all(st.status in STEP_DONE for st in live)
     if finished and (why := recipe.failure(inp, settled)):
         run.status, run.error, run.finished_at = RunStatus.failed, why[:2000], _now()
     elif result is not None and finished:
@@ -529,8 +702,14 @@ async def cancel_run(session: AsyncSession, run: PipelineRun, fx: Effects) -> No
                 if remote:
                     fx.cancel_remote.append(remote.id)
         st.status, st.finished_at = StepStatus.canceled, _now()
+        await _fall_back(session, st)
     if run.status not in RUN_DONE:  # a failed run stays failed, with its reason; only its takes stop
-        run.status, run.finished_at = RunStatus.canceled, _now()
+        undone = (await session.execute(select(PipelineStep.id).where(
+            PipelineStep.run_id == run.id, PipelineStep.status.in_([StepStatus.canceled, StepStatus.running]))
+            .limit(1))).first()
+        # a finished video whose new take was stopped has its earlier one back: it's as finished as it was
+        run.status = RunStatus.canceled if undone or not run.output else RunStatus.succeeded
+        run.finished_at = _now()
     await emit_run(session, run)
 
 
@@ -554,9 +733,71 @@ async def revise_run(session: AsyncSession, run: PipelineRun, new_input: dict[st
         if not busy and st.input.get("_run") == old and key in before and before[key] == after.get(key):
             st.input = {**st.input, "_run": new}
     run.input = new_input
+    if run.status in RUN_DONE:  # its output stays until there's a new one: the video there is until then
+        _go_on(run)
+
+
+def _go_on(run: PipelineRun) -> None:
+    run.status, run.error, run.finished_at = RunStatus.running, None, None
+
+
+async def redo_step(session: AsyncSession, run: PipelineRun, key: str, *, prompt: str | None = None,
+                    earlier: bool = False) -> None:
+    """Make one finished take of a run again, with other words if `prompt` is given, or go back to the take before it
+    (`earlier`). The run goes on from there: its next advance makes again what was made from it and keeps the rest. In a
+    run that failed, its other failed steps get another go too. Writes nothing itself, so a change can be priced."""
+    recipe, reg = get_recipe(run.recipe), get_registry()
+    steps = {st.key: st for st in (await session.execute(
+        select(PipelineStep).where(PipelineStep.run_id == run.id))).scalars()}
+    st = steps.get(key)
+    if recipe is None or st is None or st.kind != StepKind.generate:
+        raise LookupError(f"no take {key!r} in this run")
+    if run.status == RunStatus.canceled:
+        raise ValueError("this run was canceled; retry it first")
+    if st.status not in (StepStatus.succeeded, StepStatus.failed):
+        raise ValueError(f"{st.label} isn't made yet")
+    if busy := _being_made_from(st, steps):  # it would be paid for twice: from this take, then from the new one
+        raise ValueError(f"{busy.label} is being made from it: wait for that to finish, or cancel the run")
+    specs, now = recipe.plan(recipe.Input.model_validate(run.input), settled_outputs(steps), reg), _input_digest(run.input)
+    i, spec = next(((i, sp) for i, sp in enumerate(specs) if sp.key == key), (0, None))
+    if spec is None:
+        raise ValueError(f"{st.label} isn't used right now: the run has a question to answer first, or was changed")
+    if _only_the_catalog_moved(st, steps, now, spec.soft):
+        _adopt(st, spec.digest())
+    if earlier:
+        if not _was_made_for(st, spec.digest()) or not await _bring_back(session, st):
+            raise ValueError(f"there's no earlier take of {st.label} to go back to")
+        st.started_at = st.finished_at = _now()  # so what was made from the other one is out of date
+    else:
+        plain = spec.input.get("prompt")
+        if prompt is None and ("_edited" in st.input or "_reworded" in st.input):  # it keeps the words it was made with
+            prompt = st.input.get("prompt")
+        if prompt and not plain:
+            raise ValueError(f"{st.label} isn't made from words")
+        _set_aside(st)
+        st.input = {k: v for k, v in st.input.items() if k != "_edited"}
+        _apply_spec(st, spec, i, now)
+        if prompt and prompt.strip() != plain:
+            st.input = {**st.input, "prompt": prompt.strip(), "_edited": {"from": plain}}
+        _to_do(st)
+    if run.status == RunStatus.failed:
+        for other in steps.values():
+            if other.status in (StepStatus.failed, StepStatus.canceled):
+                _to_do(other)
     if run.status in RUN_DONE:
-        run.status, run.error, run.finished_at, run.output = RunStatus.running, None, None, {}
-    await emit_run(session, run)
+        _go_on(run)
+
+
+def _being_made_from(st: PipelineStep, steps: dict[str, PipelineStep]) -> PipelineStep | None:
+    """A take rendering now from this step's output, or from something made from it (a shot from its last frame)."""
+    ids, seen = _ids(st.output), {st.key}
+    while more := [s for s in steps.values() if s.key not in seen and ids & _ids(s.input)]:
+        for s in more:
+            if s.kind == StepKind.generate and s.status == StepStatus.running:
+                return s
+            seen.add(s.key)
+            ids |= _ids(s.output)
+    return None
 
 
 async def retry_run(session: AsyncSession, run: PipelineRun) -> None:
@@ -565,11 +806,8 @@ async def retry_run(session: AsyncSession, run: PipelineRun) -> None:
         PipelineStep.run_id == run.id, PipelineStep.status.in_([StepStatus.failed, StepStatus.canceled]))
         .with_for_update())).scalars().all()
     for st in steps:
-        st.status, st.error, st.output, st.generation_id = StepStatus.pending, None, {}, None
-        st.started_at = st.finished_at = None
-        # a rewording that never ran (the run was canceled or failed first) would reword and resubmit the fresh take
-        st.input = {k: v for k, v in st.input.items() if k != "_reword"}
-    run.status, run.error, run.finished_at = RunStatus.running, None, None
+        _to_do(st)
+    _go_on(run)
     await emit_run(session, run)
 
 
@@ -580,6 +818,11 @@ async def resolve_checkpoint(session: AsyncSession, run: PipelineRun, key: str, 
         raise LookupError(f"no checkpoint {key!r} in this run")
     if step.status != StepStatus.waiting:
         raise ValueError("this checkpoint isn't waiting for an answer")
+    remade = (await session.execute(select(PipelineStep.label).where(
+        PipelineStep.run_id == run.id, PipelineStep.key.in_(step.depends_on or []),
+        PipelineStep.status.in_([StepStatus.pending, StepStatus.running])).limit(1))).scalar()
+    if remade:
+        raise ValueError(f"{remade} is being made again: answer once you've seen the new one")
     values = [str(o.get("value")) for o in step.input.get("options", [])]
     if values and choice not in values:
         raise ValueError("pick one of the offered options")

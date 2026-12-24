@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
-from typing import Annotated
+from typing import Annotated, Any
 
 from pydantic import Field
 
@@ -15,6 +15,8 @@ from studio.registry.pricing import dims_for
 from studio.registry.schema import EnumParam, Mode, ModelSpec, Param, PathsParam
 from studio.registry.validate import applies
 from studio.registry.virtual import fit_duration
+
+LOOPED = 1.1  # a score this much shorter than its cut still serves: it starts over under the closing fade
 
 # a run's input: whether it stops at the pictures (`look_first`). Off unless asked, so a run made before it isn't stopped
 LookFirst = Annotated[bool, Field(description="Stop once the pictures are drawn, to look at them before any clip made "
@@ -135,6 +137,18 @@ def look_first(settled: Settled, pictures: tuple[str, ...], after: tuple[str, ..
         "pictures": [d["asset_id"] for d in drawn if d]}, (*pictures, *after))], ok(settled, "pictures") is None
 
 
+def shown(picture: dict[str, Any], planned: str, visual: str) -> str:
+    """What a drawn picture shows, for the prompt of the clip made from it: the plan's shot (`visual`), or the words the
+    picture was made again with, less what its `planned` prompt adds after the shot (who's in it, the world, the style)."""
+    return picture.get("prompt", "").removesuffix(planned.partition(visual.strip().rstrip("."))[2]) or visual
+
+
+def timed_by(made: dict[str, Any] | None, seconds: float, stretch: float, *deps: str) -> tuple[str, ...]:
+    """The steps a take is only timed by (`StepSpec.soft`), while the one there is, stretched this much at most, covers
+    the `seconds` it's needed for now; one that can't is made again when a line of it is."""
+    return deps if ((made or {}).get("duration_ms") or 0) / 1000 * stretch >= seconds else ()
+
+
 def mode_with_op(spec: ModelSpec, op: str) -> Mode | None:
     """The first mode that does `op` (e.g. tts, music, t2i)."""
     return next((m for m in spec.modes if op in m.ops), None)
@@ -169,4 +183,4 @@ def edit_mode(spec: ModelSpec) -> Mode | None:
 
 
 __all__ = ["bridge_mode", "edit_mode", "fit_duration", "look_first", "mention_refs", "mode_for", "mode_with_op", "multi_shot_mode",
-           "start_frame_mode", "text_mode", "with_param"]
+           "shown", "start_frame_mode", "text_mode", "timed_by", "with_param"]

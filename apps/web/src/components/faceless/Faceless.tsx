@@ -24,7 +24,7 @@ import { useModel, useRegistry } from "@/lib/queries";
 import { RUN_STATUS_TEXT, type RunCreate, useEstimateRun, useStartRun } from "@/lib/runs";
 import { useKept } from "@/lib/kept";
 import { footageSizes, linesOf, modelFor } from "@/lib/studioKinds";
-import { AspectPicker, Button, Dialog, Field, LoadFailed, Segmented, Select, Slider, Switch } from "@/components/ui/controls";
+import { AspectPicker, Button, Dialog, Field, LoadFailed, Segmented, Select, Slider, Toggle } from "@/components/ui/controls";
 import { statusTone } from "@/components/runs/Runs";
 import { useClaudeCost } from "@/components/llm/ClaudeCost";
 import { VoicePicker } from "@/components/voice/VoicePicker";
@@ -399,19 +399,6 @@ export function Faceless() {
         </div>
       </aside>
     </div>
-  );
-}
-
-function Toggle({ label, hint, checked, onChange }: { label: string; hint: string; checked: boolean;
-                                                     onChange: (v: boolean) => void }) {
-  return (
-    <label className="flex items-center justify-between gap-4 text-sm">
-      <span>
-        {label}
-        <span className="block text-2xs text-faint">{hint}</span>
-      </span>
-      <Switch label={label} checked={checked} onChange={onChange} />
-    </label>
   );
 }
 

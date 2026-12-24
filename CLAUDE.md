@@ -394,7 +394,19 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
   its typical size (`llm/pricing.py:TYPICAL_CALLS`) on the model Settings picks. That's in `estimate_usd` only while
   Claude is live (its charges count against the run cap), always in `live_estimate_usd`, and shown as `claude_usd` /
   `claude_live_usd`. A new Claude step needs its purpose in `TYPICAL_CALLS` and in its recipe's `claude_calls`.
-- Revising a run while a checkpoint waits updates that checkpoint's question in place; it keeps waiting.
+- Revising a run while a checkpoint waits updates that checkpoint's question in place; it keeps waiting. A question about
+  something being made again stays on screen but can't be answered until the new one is in.
+- One take again (`POST /pipelines/{id}/steps/{key}/redo`, `engine.redo_step`): with the same words, with others (`prompt`;
+  `_edited` in the step's input records the plan's, and the edit holds while the plan's stay the same), or `earlier`, the
+  take before it. What a new take replaces is set aside in the step's `_was` (one back): it comes back for free when
+  asked, when the plan returns to its inputs, or when the new take fails or is stopped (the note is the step's `error`).
+  `run.output` stays the last finished version until the new one is done.
+- `StepSpec.soft` names the dependencies a step only waits for or is timed by: made again, they don't redo it. A clip
+  is soft on its narration while it still covers it (`recipes/common.py:timed_by`), a score on the voices, and a clip on
+  the `pictures` question. A clip's prompt follows a picture made with other words (`common.shown`).
+- What a change makes again and costs: `POST .../steps/{key}/redo/estimate` and `POST .../revise/estimate` try it in a
+  session they never commit (`no_autoflush`: a flush would lock rows and stall `pipeline.advance`) and price what
+  `engine.still_to_make` lists. Both changes check that against the run's cap (`needs_cap_usd`).
 - Recipes that film pictures they drew (Faceless motion, vlog, music video) take `review_pictures`: a `pictures` checkpoint
   (`recipes/common.py:look_first`) once every picture and line is done, which the clips, and any score, wait for. Off in
   the input's own default, so a run made before it isn't stopped; the Faceless page and the templates turn it on. Its

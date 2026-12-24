@@ -62,12 +62,33 @@ test("Faceless: animated clips wait until you've looked at the pictures", async 
   await expect(first.getByRole("button", { name: "See Opening image full size" })).toBeVisible();
   await expect(first.getByText("No narration.")).toHaveCount(1); // the opening's
   await expect(first.getByText(/^The griffin wakes\./)).toBeVisible();
-  await expect(first.getByLabel("Narration 1")).toBeVisible();
+  await expect(first.getByLabel("Narration 1", { exact: true })).toBeVisible();
   await expect(page.getByText("Clip 1", { exact: true })).toHaveCount(0);
+
+  // one picture made again with other words: the question stays, and the first one can be brought back
+  await first.getByRole("button", { name: "Make Image 1 again" }).click();
+  const again = page.getByRole("dialog", { name: "Make Image 1 again" });
+  await again.getByLabel("What it’s made from").fill("The griffin alone on the ledge at dawn");
+  await again.getByRole("button", { name: /^Make again · \$/ }).click();
+  await expect(again).toBeHidden();
+  await expect(first).toContainText("Look at the pictures before the clips are made");
+  await first.getByRole("button", { name: "Make Image 1 again" }).click({ timeout: 60_000 });
+  await expect(again.getByLabel("What it’s made from")).toHaveValue("The griffin alone on the ledge at dawn");
+  await expect(again.getByRole("button", { name: "Go back to it · free" })).toBeVisible();
+  await page.keyboard.press("Escape");
+
   await expect(first.getByText(/Going on makes \d+ takes, about \$[\d.]+ when live\./)).toBeVisible();
   await first.getByRole("button", { name: /^Make the clips · \$/ }).click();
   await expect(page.getByText(/^Done, /)).toBeVisible({ timeout: 150_000 });
   await expect(page.getByText("Opening clip")).toBeVisible();
+
+  // the finished video changed in place
+  await page.getByText("Change this video").click();
+  await page.getByRole("switch", { name: "Captions" }).click();
+  await page.getByRole("button", { name: "Update the video · free" }).click();
+  await expect(page.getByText(/^This is how it was before the change/)).toBeVisible();
+  await expect(page.getByText(/^This is how it was before the change/)).toBeHidden({ timeout: 60_000 });
+  await expect(page.getByText(/^Done, /)).toBeVisible();
 });
 
 test("Faceless: what's set up is kept when you leave, each tab its own, until it's set back", async ({ page, context }) => {

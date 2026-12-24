@@ -21,7 +21,15 @@ from studio.llm.client import input_ceiling
 from studio.media.assemble import TAIL_S, frame_size, ken_burns, timeline
 from studio.media.captions import ass_color, cues, fit_words, place_words, to_ass, to_srt
 from studio.media.speech import estimate_words
-from studio.pipelines.recipes.common import clip_params, film_at, fit_duration, mode_with_op, start_frame_mode
+from studio.pipelines.recipes.common import (
+    clip_params,
+    film_at,
+    fit_duration,
+    mode_with_op,
+    shown,
+    start_frame_mode,
+    timed_by,
+)
 from studio.pipelines.recipes.faceless import (
     FacelessInput,
     FacelessRecipe,
@@ -147,6 +155,19 @@ def test_every_recipe_that_films_its_pictures_stops_at_them_when_asked():
         going = plan({**settled, "pictures": {"choice": "approve"}}, review_pictures=True)
         assert paid <= set(going) and all("pictures" in going[k].depends_on for k in filmed)
         assert [going[k].input for k in filmed] == [before[k].input for k in filmed]
+        assert all("pictures" in going[k].soft for k in filmed)  # asked again about one, the other clips stay
+        said = plan({**settled, last: {**still, "prompt": "Two bees dance"}})[f"clip{last[last.index('['):]}"]
+        assert said.input["prompt"].startswith("Two bees dance.")  # a picture made again with other words
+
+
+def test_what_a_picture_shows_and_when_a_longer_line_needs_another_clip():
+    planned = visual_prompt("A bee dances.", [], "A sunny hive", "Bright 3D")
+    assert shown({}, planned, "A bee dances.") == "A bee dances."
+    assert shown({"prompt": planned.replace("A bee dances", "Two bees dance")}, planned, "A bee dances.") == "Two bees dance"
+    assert shown({"prompt": "Something else"}, planned, "A bee dances.") == "Something else"
+    clip = {"duration_ms": 4000}
+    assert timed_by(clip, 6, 1.5, "voice[b01]") == ("voice[b01]",)  # slowed to the line, it still covers it
+    assert timed_by(clip, 6.1, 1.5, "voice[b01]") == timed_by(None, 6, 1.5, "voice[b01]") == ()
 
 
 def test_failed_clip_falls_back_to_its_still():

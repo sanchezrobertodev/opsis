@@ -41,6 +41,7 @@ from studio.pipelines.recipes.common import (
     clip_params,
     look_first,
     mode_with_op,
+    shown,
     start_frame_mode,
     text_mode,
     with_param,
@@ -366,20 +367,22 @@ class MusicVideoRecipe(Recipe):
                 " The star is the person from the reference photo, same face, hair and build." if media else "")
         frame_keys = tuple(frame_key(i) for i in range(1, len(sections) + 1))
         look, held = look_first(settled, frame_keys) if inp.review_pictures else ([], False)
+        looked = tuple(s.key for s in look)
         for i, (shot, section) in enumerate(zip(plan["shots"], sections, strict=True), 1):
+            drawn = (f"{shot['visual'].strip().rstrip('.')}. {plan['world'].strip().rstrip('.')}.{star} "
+                     f"{SINGLE_FRAME} Cinematic music video still, no text or logos.")
             specs.append(StepSpec(frame_key(i), StepKind.generate, f"Shot {i}: picture", {
                 "model_id": image.id, "mode": pic.id, "params": self._frame_params(inp, reg), "media": media,
-                "prompt": f"{shot['visual'].strip().rstrip('.')}. {plan['world'].strip().rstrip('.')}.{star} "
-                          f"{SINGLE_FRAME} Cinematic music video still, no text or logos."}, ("plan",)))
+                "prompt": drawn}, ("plan",)))
             frame = ok(settled, frame_key(i))
             if frame and not held:  # a failed clip falls back to its picture
                 specs.append(StepSpec(clip_key(i), StepKind.generate, f"Shot {i}: motion", {
                     "model_id": video.id, "mode": i2v.id,
-                    "prompt": f"{shot['visual'].strip().rstrip('.')}. {shot['motion']}",
+                    "prompt": f"{shown(frame, drawn, shot['visual']).strip().rstrip('.')}. {shot['motion']}",
                     "params": clip_params(video, inp.aspect_ratio, section["end"] - section["start"],
                                           size=inp.footage),
                     "media": [{"role": "start_image", "asset_id": frame["asset_id"]}]},
-                    (frame_key(i), *(s.key for s in look)), optional=True))
+                    (frame_key(i), *looked), optional=True, soft=looked))
 
         specs += look
         parts = (ok(settled, "parts") or {}).get("asset_ids")

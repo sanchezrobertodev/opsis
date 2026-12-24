@@ -29,9 +29,11 @@ from studio.faceless.writer import (
 from studio.llm.client import LLMError, model_for, structured
 from studio.media.assemble import GAP_S, TAIL_S
 from studio.pipelines.ops import StepFailed
+from studio.pipelines.recipes.faceless import FacelessInput, FacelessRecipe
 from studio.pipelines.recipes.music_video import plan_shots, write_lyrics
 from studio.pipelines.recipes.vlog import write_vlog
 from studio.providers.mock import strip_tags
+from studio.registry.loader import get_registry
 
 LLMOp = Callable[[AsyncSession, PipelineRun, PipelineStep], Awaitable[dict[str, Any]]]
 PACE_SAMPLES = 30  # a voice's latest narrations that measure its pace
@@ -57,7 +59,9 @@ async def faceless_script(session: AsyncSession, run: PipelineRun, step: Pipelin
         raise StepFailed(f"unknown theme {inp['theme']!r}")
     # a starring character is checked before the paid script, so a bad handle fails early
     element = await _star(session, run, inp["character"]) if inp.get("character") else None
-    wpm = await voice_pace(session, run.user_id, inp.get("voice_model", ""), inp.get("voice_id", ""))
+    asked = FacelessInput.model_validate(run.input)
+    voice = FacelessRecipe().voice_params(asked, get_registry(), theme)
+    wpm = await voice_pace(session, run.user_id, asked.voice_model, voice.get("voice_id", ""))
     fmt, open_s = inp.get("format", "motion"), inp.get("open_seconds", 0)
     res = await write_script(session, run.user_id, topic=inp["topic"], theme=theme, minutes=inp["minutes"],
                              language=inp.get("language", "English"), notes=inp.get("notes", ""),
