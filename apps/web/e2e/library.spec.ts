@@ -25,6 +25,7 @@ test("a file is uploaded, named and tagged in the library, found again, and open
   const link = page.url();
   expect(link).toMatch(/\/library\?asset=[0-9a-f-]{36}$/);
   await file.getByRole("button", { name: "Close" }).click();
+  await expect(file).toBeHidden(); // on a slow machine it still covers the search box for a moment
   await expect(page).toHaveURL(/\/library$/);
 
   await page.getByLabel("Search your library").fill(`nest ${name.slice(-8)}`);
