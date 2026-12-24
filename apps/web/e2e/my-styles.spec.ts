@@ -206,9 +206,9 @@ test("several styles: picked in the gallery, priced, started as one comparison w
     confirm_cost_usd: 0,
   }]);
 
-  // each take at its own shape, named for its style (the pick's pictures come after the steps' thumbnails)
+  // each take at its own shape, named for its style (the pick's pictures come before the steps' thumbnails)
   await expect(page.getByRole("button", { name: "Keep Watercolor" })).toBeVisible();
-  const shape = (title: string) => page.getByRole("button", { name: `See ${title} full size` }).last().locator("img")
+  const shape = (title: string) => page.getByRole("button", { name: `See ${title} full size` }).first().locator("img")
     .evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth ? img.width / img.height : 0);
   await expect.poll(() => shape("Watercolor take")).toBeCloseTo(1, 1);
   await expect.poll(() => shape("Neon noir take")).toBeCloseTo(640 / 360, 1);

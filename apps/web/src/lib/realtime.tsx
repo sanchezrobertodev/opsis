@@ -4,7 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { API_URL, type Generation } from "./api";
-import { keys, patchGeneration } from "./queries";
+import { keys, patchGeneration, refreshPrices } from "./queries";
 
 type Connection = "connecting" | "live" | "offline";
 const RealtimeContext = createContext<Connection>("connecting");
@@ -49,7 +49,10 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
     source.onopen = () => {
       setState("live");
       // whatever happened while it was away (a deploy, a dropped connection) sent no events: read it all again
-      if (opened.current) invalidate("generations", "assets", "asset", "runs", "run", "takes", "budget", "elements", "to-check");
+      if (opened.current) {
+        invalidate("generations", "assets", "asset", "runs", "run", "takes", "budget", "elements", "to-check", "registry");
+        refreshPrices(qc);
+      }
       opened.current = true;
     };
     source.onerror = () => {
@@ -94,6 +97,7 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
       } else if (msg.type === "system.registry_reloaded") {
         qc.invalidateQueries({ queryKey: keys.registry });
         qc.invalidateQueries({ queryKey: ["model"] });
+        refreshPrices(qc);
         // the director's looks, the picture styles (Faceless offers some) and the character designer's vocabulary
         // are registry files too
         qc.invalidateQueries({ queryKey: ["director-library"] });

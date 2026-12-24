@@ -29,6 +29,10 @@ export type EpisodeSettings = {
   captions: boolean;
   thumbnail: boolean;
   review_script: boolean;
+  /** Motion: stops once the pictures are drawn, before any clip is paid for. */
+  review_pictures: boolean;
+  /** Seconds of picture and sound before the narration starts; 0 starts at once. */
+  open_seconds: number;
   /** A saved character's @handle who stars: its pictures keep its look in the shots it's in. */
   character: string | null;
   /** Motion: each clip made with its own sound, kept under the narration. */

@@ -7,8 +7,8 @@ import { toast } from "sonner";
 import { api, ApiError, type ModelSummary, noRouteReason, unwrap } from "@/lib/api";
 import { usd } from "@/lib/cn";
 import { useDebounced } from "@/lib/hooks";
-import { useRegistry } from "@/lib/queries";
-import { type RunCreate, useEstimateRun, useStartRun } from "@/lib/runs";
+import { refreshPrices, useRegistry } from "@/lib/queries";
+import { type Run, type RunCreate, type Step, useEstimateRun, useStartRun } from "@/lib/runs";
 import { Field, Select } from "@/components/ui/controls";
 
 export type Quote = {
@@ -20,6 +20,31 @@ export type Quote = {
   error: string | null;
 };
 
+/** An estimate as a quote: `d` is its answer while it's the one for what's on screen. */
+export function asQuote(d: Schemas["RunEstimateOut"] | undefined, mock: boolean, error: unknown): Quote {
+  return {
+    usd: d ? ((mock ? d.live_estimate_usd : d.estimate_usd) ?? null) : null,
+    claude: d ? (mock ? d.claude_live_usd : d.claude_usd) : null,
+    charged: d?.estimate_usd ?? null,
+    count: d?.generations ?? null,
+    mock,
+    error: error instanceof Error ? error.message : null,
+  };
+}
+
+/** What a run goes on to make, and pay, once this waiting question is answered. */
+export function useAnswerQuote(run: Run, step: Step, enabled = true): Quote {
+  const mock = useRegistry().data?.provider_mode === "mock";
+  const est = useQuery({
+    queryKey: ["run-answer-estimate", run.id, step.key, step.started_at], // asked again, it's about something new
+    queryFn: () => unwrap(api.GET("/pipelines/{run_id}/checkpoints/{key}/estimate", {
+      params: { path: { run_id: run.id, key: step.key } } })),
+    enabled,
+    retry: false,
+  });
+  return asQuote(est.data, mock, est.error);
+}
+
 /** What a run will make and cost before it starts: the price where it would run now (a free route is free), or in
  * mock mode what it would cost live, and how many generations it makes; `claude` is the part of `usd` that is
  * Claude's writing. Start it with `confirm_cost_usd: charged`: the button showed the price, so pressing it confirms
@@ -30,15 +55,7 @@ export function useRunQuote(body: RunCreate | null): Quote {
   const estimate = useEstimateRun(asked);
   // only the answer for what's on screen now: not while a change waits to be asked or the old answer stands in
   const current = body !== null && sameRequest(asked, body) && !estimate.isPlaceholderData;
-  const d = current ? estimate.data : undefined;
-  return {
-    usd: d ? ((mock ? d.live_estimate_usd : d.estimate_usd) ?? null) : null,
-    claude: d ? (mock ? d.claude_live_usd : d.claude_usd) : null,
-    charged: d?.estimate_usd ?? null,
-    count: d?.generations ?? null,
-    mock,
-    error: current && estimate.error instanceof Error ? estimate.error.message : null,
-  };
+  return asQuote(current ? estimate.data : undefined, mock, current && estimate.error);
 }
 
 /** What one take of a generation request costs where it would run now (mock mode: what it would cost live), as a
@@ -116,8 +133,7 @@ export function useStartQuoted(started: string) {
         const now = (err.body as { estimate_usd: number }).estimate_usd;
         toast.error(`The price changed to about ${usd(now)}. Check it and press again.`);
         // ask again, so the button shows (and the next press confirms) the new price instead of the old one
-        void qc.invalidateQueries({ queryKey: ["run-estimate"] });
-        void qc.invalidateQueries({ queryKey: ["estimate"] });
+        refreshPrices(qc);
         return;
       }
       toast.error(err instanceof Error ? err.message : "Couldn't start it");

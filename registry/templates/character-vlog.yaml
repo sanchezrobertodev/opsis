@@ -28,6 +28,7 @@ input:
   name: "{name}"
   voice: {voice_id: "{voice}"}
   shots: 5
+  review_pictures: true
   footage: "{size}"
   aspect_ratio: "9:16"
 tags: [character, lipsync, vertical]

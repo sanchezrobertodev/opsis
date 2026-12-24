@@ -65,6 +65,7 @@ async def _template_run(mcp, in_memory_queue):
     review = run["waiting_for_you"][0]
     assert review["key"] == "review" and review["options"][0]["value"] == "approve"
     assert review["context"]["script"]["script"]  # the script to read before approving
+    assert review["next_usd"] == 0  # free on the mock
 
     await call(mcp, "answer_review", run_id=run["id"], key="review", choice="approve")
     await drain(in_memory_queue)

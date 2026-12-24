@@ -28,8 +28,10 @@ from studio.media.speech import CHARS_PER_SECOND
 from studio.pipelines.recipe import PlannedJob, Recipe, Settled, StepSpec, ok
 from studio.pipelines.recipes.common import (
     Footage,
+    LookFirst,
     clip_params,
     film_at,
+    look_first,
     mode_with_op,
     music_params,
     start_frame_mode,
@@ -67,6 +69,7 @@ class VlogInput(BaseModel):
     captions: bool = True
     caption_style: str = "editorial-motion-graphics"
     review_script: bool = Field(True, description="Stop for approval once the script is written")
+    review_pictures: LookFirst = False
 
     @model_validator(mode="after")
     def _one_star(self) -> VlogInput:
@@ -282,6 +285,9 @@ class VlogRecipe(Recipe):
         refs, tts = ref_mode(image), mode_with_op(voice, "tts")
         i2v, sync = start_frame_mode(video), lipsync_mode(lips, "image")
         assert refs and tts and i2v and sync
+        voice_keys = tuple(voice_key(i) for i in range(1, len(shots) + 1))
+        frame_keys = tuple(frame_key(i) for i in range(1, len(shots) + 1))
+        look, held = look_first(settled, frame_keys, voice_keys) if inp.review_pictures else ([], False)
         for i, shot in enumerate(shots, 1):
             specs.append(StepSpec(frame_key(i), StepKind.generate, f"Shot {i}: picture", {
                 "model_id": image.id, "mode": refs.id, "prompt": frame_prompt(shot, inp.character),
@@ -292,9 +298,9 @@ class VlogRecipe(Recipe):
                 "model_id": voice.id, "mode": tts.id, "prompt": shot["line"], "params": voice_params,
                 "media": []}, after))
             frame, spoken = ok(settled, frame_key(i)), ok(settled, voice_key(i))
-            if not (frame and spoken):
+            if not (frame and spoken) or held:
                 continue
-            deps = (frame_key(i), voice_key(i))
+            deps = (frame_key(i), voice_key(i), *(s.key for s in look))
             if shot["on_camera"]:  # a failed lip sync falls back to the picture with the voice over it
                 specs.append(StepSpec(lip_key(i), StepKind.generate, f"Shot {i}: talking", {
                     "model_id": lips.id, "mode": sync.id,
@@ -311,10 +317,10 @@ class VlogRecipe(Recipe):
                     "params": clip_params(video, inp.aspect_ratio, seconds, size=inp.footage),
                     "media": [{"role": "start_image", "asset_id": frame["asset_id"]}]}, deps, optional=True))
 
-        voices = [ok(settled, voice_key(i)) for i in range(1, len(shots) + 1)]
-        if not all(voices):
+        specs += look
+        voices = [ok(settled, k) for k in voice_keys]
+        if not all(voices) or held:
             return specs
-        voice_keys = tuple(voice_key(i) for i in range(1, len(shots) + 1))
         if inp.music:
             total = sum((v.get("duration_ms") or 0) / 1000 + GAP_S for v in voices if v)
             music = reg.models[inp.music_model]
@@ -327,7 +333,7 @@ class VlogRecipe(Recipe):
         if not all(blocks) or (inp.music and "music" not in settled):
             return specs
         music_out = ok(settled, "music") if inp.music else None
-        deps = (*voice_keys, *(frame_key(i) for i in range(1, len(shots) + 1)),
+        deps = (*voice_keys, *frame_keys,
                 *((lip_key(i) if s["on_camera"] else clip_key(i)) for i, s in enumerate(shots, 1)),
                 *(("music",) if inp.music else ()))
         specs.append(StepSpec("cut", StepKind.local, "Assemble the vlog", {

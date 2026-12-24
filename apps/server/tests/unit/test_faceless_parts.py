@@ -115,6 +115,40 @@ def test_a_run_is_priced_and_filmed_at_the_size_it_asks_for():
             assert all(p.get("resolution", "720p") == size.lower() or p.get("tier") == tier for p in (*priced, *filmed)), (recipe.id, size)
 
 
+def test_every_recipe_that_films_its_pictures_stops_at_them_when_asked():
+    """Each picture (and line) done: it asks about those very pictures, and films, voices over or scores nothing until
+    it's answered. A run made before the setting isn't stopped."""
+    voice, still = {"asset_id": "v", "duration_ms": 5000}, {"asset_id": "s"}
+    shots = [{"line": "Hi.", "visual": "v", "on_camera": True}, {"line": "Bye.", "visual": "v", "on_camera": False}]
+    runs = [
+        (FacelessRecipe(), {"script": "Bees dance.", "format": "motion", "review_script": False, "open_seconds": 3},
+         {"plan": {"blocks": [{"narration": "Bees dance.", "visual": "v"}], "opening": {"narration": "", "visual": "o"}},
+          "still[b00]": still, "still[b01]": still, "voice[b01]": voice}, {"clip[b00]", "clip[b01]"}),
+        (VlogRecipe(), {"character_image": uuid.uuid4(), "idea": "x", "review_script": False},
+         {"script": {"title": "t", "shots": shots}, **{f"frame[s0{i}]": still for i in (1, 2)},
+          **{f"voice[s0{i}]": voice for i in (1, 2)}}, {"lip[s01]", "clip[s02]"}),
+        (MusicVideoRecipe(), {"song": uuid.uuid4()},
+         {"transcribe": {"asset_id": "t"}, "shots": {"shots": [{"start": 0, "end": 6, "text": ""}], "seconds": [6.0]},
+          "plan": {"world": "w", "shots": [{"visual": "v", "motion": "m"}]}, "frame[s01]": still}, {"clip[s01]"}),
+    ]
+    for recipe, asked, settled, filmed in runs:
+        def plan(settled, recipe=recipe, asked=asked, **more):
+            return {s.key: s for s in recipe.plan(recipe.Input(**asked, **more), settled, REG)}
+
+        paid = filmed | ({"music"} if recipe.id != "music_video" else set())
+        before = plan(settled)
+        assert paid <= set(before) and "pictures" not in before
+        stopped = plan(settled, review_pictures=True)
+        assert not paid & set(stopped) and stopped["pictures"].input["pictures"] == ["s"] * len(filmed)
+        last = next(k for k in reversed(settled) if settled[k] is still)
+        assert "pictures" not in plan({k: v for k, v in settled.items() if k != last}, review_pictures=True)
+        redrawn = plan({**settled, last: {"asset_id": "again"}}, review_pictures=True)["pictures"]
+        assert redrawn.digest() != stopped["pictures"].digest()  # a picture drawn again is asked about again
+        going = plan({**settled, "pictures": {"choice": "approve"}}, review_pictures=True)
+        assert paid <= set(going) and all("pictures" in going[k].depends_on for k in filmed)
+        assert [going[k].input for k in filmed] == [before[k].input for k in filmed]
+
+
 def test_failed_clip_falls_back_to_its_still():
     r = FacelessRecipe()
     inp = FacelessInput(topic="x", format="motion")

@@ -40,6 +40,7 @@ const FORMAT_HINT = {
   song: "A sing-along song: each verse and chorus gets its picture, and the lyrics run as captions.",
 } as const;
 const SONG_THEMES = ["kids"]; // the themes with a song mode
+const OPEN_SECONDS = 3;
 const THEME = "storytelling"; // what a new page starts on
 const STYLE = "watercolor-chronicle";
 const UNCHANGED: Partial<EpisodeSettings> = {};
@@ -274,7 +275,7 @@ export function Faceless() {
                     format={(v) => `${v} min`} />
             {!song && (
               <Toggle label="Hold to the length"
-                      hint={`Once the narration is voiced, the exact length is known: past ${Math.round(s.minutes * 60)} s, it stops before ${s.format === "motion" ? "the clips" : "the cut"} so you can shorten it.`}
+                      hint={`Once the narration is voiced, the exact length is known: more than a tenth over ${Math.round(s.minutes * 60)} s, it stops before ${s.format === "motion" ? "the clips" : "the cut"} so you can shorten it.`}
                       checked={s.max_seconds != null}
                       onChange={(v) => patch({ max_seconds: v ? Math.round(s.minutes * 60) : null })} />
             )}
@@ -308,6 +309,10 @@ export function Faceless() {
           </Field>
         )}
         <div className="flex flex-col gap-3">
+          {!song && (
+            <Toggle label="Open without narration" hint={`${OPEN_SECONDS} seconds of picture and sound first, then the narrator.`}
+                    checked={s.open_seconds > 0} onChange={(v) => patch({ open_seconds: v ? OPEN_SECONDS : 0 })} />
+          )}
           {!song && <Toggle label="Music" hint="A score ducked under the voice." checked={s.music} onChange={(v) => patch({ music: v })} />}
           {s.format === "motion" && (
             <Toggle label="Clip sound" hint="Each clip made with its own sound (animals, weather, footsteps), kept under the voice. It can cost more."
@@ -321,6 +326,10 @@ export function Faceless() {
           {!writeOwn && (
             <Toggle label={song ? "Review the lyrics first" : "Review the script first"} hint="Read and edit it before any images are made."
                     checked={s.review_script} onChange={(v) => patch({ review_script: v })} />
+          )}
+          {s.format === "motion" && (
+            <Toggle label="Look at the pictures first" hint="It stops once they're drawn, before any clip is paid for."
+                    checked={s.review_pictures} onChange={(v) => patch({ review_pictures: v })} />
           )}
         </div>
         <details className="group text-sm">

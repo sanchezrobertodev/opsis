@@ -290,6 +290,17 @@ def dropped_steps(run: PipelineRun, steps: list[PipelineStep]) -> set[str]:
     return {st.key for st in steps if st.key not in planned and st.input.get("_run") != now}
 
 
+async def still_to_make(session: AsyncSession, run: PipelineRun, answered: dict[str, str]) -> list[StepSpec]:
+    """What the run makes once those checkpoints are answered (key -> choice): the steps its plan then holds that
+    aren't made, being made or waiting. What a later step decides isn't known yet."""
+    steps = {st.key: st for st in (await session.execute(
+        select(PipelineStep).where(PipelineStep.run_id == run.id))).scalars()}
+    settled = {**settled_outputs(steps), **{key: {"choice": choice} for key, choice in answered.items()}}
+    recipe = get_recipe(run.recipe)
+    specs = recipe.plan(recipe.Input.model_validate(run.input), settled, get_registry()) if recipe else []
+    return [sp for sp in specs if (st := steps.get(sp.key)) is None or st.status in (StepStatus.pending, StepStatus.skipped)]
+
+
 def _input_digest(value: dict[str, Any]) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True, default=str).encode()).hexdigest()[:16]
 

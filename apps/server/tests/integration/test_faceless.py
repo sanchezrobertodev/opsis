@@ -266,14 +266,28 @@ async def test_a_creature_documentary_stars_a_saved_creature_and_keeps_the_clips
     assert inp["clip_sound"] and inp["format"] == "motion" and inp["character"] == griffin["slug"]
     run = await start(client, "faceless", **inp)
     await drain(in_memory_queue)
+    seen = await get(client, run["id"])
+    steps = steps_of(seen)
+    blocks = steps["plan"]["output"]["blocks"]
+    # it stops at the pictures: every one drawn (the opening's too) and every line voiced, nothing filmed yet
+    assert seen["status"] == "waiting" and steps["pictures"]["status"] == steps["thumb"]["status"] == "waiting"
+    assert not any(k.startswith("clip[") for k in steps)
+    assert steps["pictures"]["depends_on"] == [*(f"still[b{i:02d}]" for i in range(len(blocks) + 1)),
+                                               *(f"voice[b{i:02d}]" for i in range(1, len(blocks) + 1))]
+    assert steps["voice[b01]"]["prompt"] == blocks[0]["narration"]  # what each was asked for, to look at beside it
+    price = await client.get(f"/pipelines/{run['id']}/checkpoints/pictures/estimate")
+    assert price.status_code == 200 and price.json()["generations"] == len(blocks) + 1, price.text  # the clips
+    assert price.json()["estimate_usd"] == 0 and price.json()["live_estimate_usd"] > 0
+    thumb = await client.get(f"/pipelines/{run['id']}/checkpoints/thumb/estimate")
+    assert thumb.json()["generations"] == 0  # picking a thumbnail makes nothing
+    assert (await client.get(f"/pipelines/{run['id']}/checkpoints/review/estimate")).status_code == 404  # not asked
+
+    await answer(client, run["id"], "thumb", steps["thumb"]["options"][0]["value"])
+    await answer(client, run["id"], "pictures", "approve")
+    await drain(in_memory_queue)
     done = await get(client, run["id"])
-    if done["status"] == "waiting":  # the thumbnail pick
-        await answer(client, run["id"], "thumb", steps_of(done)["thumb"]["options"][0]["value"])
-        await drain(in_memory_queue)
-        done = await get(client, run["id"])
     assert done["status"] == "succeeded", done["error"]
     steps = steps_of(done)
-    blocks = steps["plan"]["output"]["blocks"]
     assert any(b["star"] for b in blocks) and not all(b["star"] for b in blocks)  # mock: every other shot
 
     async def gen_of(step: dict) -> Generation:
@@ -305,6 +319,63 @@ async def test_a_creature_documentary_stars_a_saved_creature_and_keeps_the_clips
         cut = (await s.execute(select(PipelineStep).where(
             PipelineStep.run_id == uuid.UUID(run["id"]), PipelineStep.key == "cut"))).scalar_one()
     assert cut.input["clip_sound_db"] == CLIP_SOUND_DB
+    # the opening: a shot of its own, silent for its three seconds, before the first line
+    assert "voice" not in cut.input["blocks"][0] and len(cut.input["blocks"]) == len(blocks) + 1
+    assert steps["clip[b00]"]["label"] == "Opening clip" and "voice[b00]" not in steps
+    assert steps["cut"]["output"]["starts"][:2] == [0.0, 3.0]
+
+
+async def test_clips_that_dont_fit_in_the_cap_are_refused_at_the_pictures(client, in_memory_queue, monkeypatch):
+    """A clip that doesn't fit in what's left is optional, so it would quietly show its picture instead: the answer
+    that films them says what they need before anything is made."""
+    from decimal import Decimal
+
+    from studio.api.routers import pipelines
+
+    run = await start(client, "faceless", script="Bees scout for a new home. They dance to vote.", format="motion",
+                      review_script=False, review_pictures=True, music=False, thumbnail=False)
+    await drain(in_memory_queue)
+
+    async def priced(session, model_id, *args, **kw):
+        return Decimal("0.75"), Decimal("0.75")
+
+    monkeypatch.setattr(pipelines, "quick_estimate", priced)
+    url = f"/pipelines/{run['id']}/checkpoints/pictures"
+    price = (await client.get(f"{url}/estimate")).json()
+    assert (price["generations"], price["estimate_usd"]) == (1, 0.75)
+    r = await client.post(url, json={"choice": "approve", "cap_usd": 0.5})
+    assert r.status_code == 422 and r.json()["needs_cap_usd"] == 0.75, r.text
+    held = await get(client, run["id"])
+    assert held["status"] == "waiting" and held["cap_usd"] == run["cap_usd"]  # still asking, its cap as it was
+    r = await client.post(url, json={"choice": "approve", "cap_usd": 1})
+    assert r.status_code == 200 and r.json()["cap_usd"] == 1
+    assert steps_of(r.json())["pictures"]["status"] == "succeeded"
+
+
+async def test_an_episode_opens_on_a_picture_before_the_narration(client, in_memory_queue):
+    """The words, captions and length all count the opening; an episode of stills can have one too."""
+    from studio.faceless.writer import target_words
+    from studio.media.assemble import timeline
+
+    run = await start(client, "faceless", topic="The keeper of the last lighthouse", style="poster-vector",
+                      theme="storytelling", minutes=0.5, resolution="720p", music=False, thumbnail=False, open_seconds=4)
+    await drain(in_memory_queue)
+    steps = steps_of(await get(client, run["id"]))
+    written = steps["script"]["output"]
+    assert written["pace"]["open_s"] == 4  # so the review can tell the length
+    assert len(written["script"].split()) <= target_words(0.5 - 4 / 60, "stills") < target_words(0.5, "stills")
+    await answer(client, run["id"], "review", "approve")
+    await drain(in_memory_queue)
+    done = await get(client, run["id"])
+    assert done["status"] == "succeeded", done["error"]
+    steps = steps_of(done)
+    assert steps["still[b00]"]["label"] == "Opening image" and "pictures" not in steps  # no clips to look before
+    spoken = [s["output"]["duration_ms"] / 1000 for k, s in sorted(steps.items()) if k.startswith("voice[")]
+    async with session_scope() as s:
+        master, srt = [await s.get(Asset, uuid.UUID(done["output"][k])) for k in ("master_asset_id", "captions_asset_id")]
+    assert master.duration_ms / 1000 == pytest.approx(4 + timeline(spoken).total, abs=0.1)
+    first = get_storage().path_for(srt.storage_key).read_text(encoding="utf-8").splitlines()[1]
+    assert first.startswith("00:00:04,"), first  # the first caption waits for the first word
 
 
 async def test_a_star_needs_an_image_model_that_draws_from_pictures(client):
@@ -346,6 +417,22 @@ async def test_the_creature_template_asks_for_its_length_and_narrator(client):
     assert FacelessInput(topic="x", minutes=2, max_seconds=30).minutes == 2  # a length given is kept
     est = await client.post("/pipelines/estimate", json=short)
     assert est.status_code == 200, est.text
+
+
+async def test_every_footage_of_the_creature_template_films_it_with_sound(client):
+    template = next(t for t in (await client.get("/templates")).json() if t["id"] == "creature-documentary")
+    fields = {f["key"]: f for f in template["fields"]}
+    assert fields["footage"]["default"] in fields["footage"]["options"] and len(fields["footage"]["options"]) == 7
+    prices = {}
+    for model in fields["footage"]["options"]:
+        for size in fields["size"]["options"]:
+            body = (await client.post("/templates/creature-documentary/render", json={
+                "fields": {"topic": "Kraken", "footage": model, "size": size}})).json()
+            est = await client.post("/pipelines/estimate", json={**body, "cap_usd": 100})
+            assert est.status_code == 200, (model, size, est.text)
+            prices[model, size] = est.json()["live_estimate_usd"]
+    listed = [prices[m, "720p"] for m in fields["footage"]["options"]]
+    assert max(listed) == prices["veo-3.1", "720p"] and min(listed) < prices["kling-4.0", "720p"] / 2
 
 
 async def test_a_plan_with_a_star_always_shows_it_and_never_describes_it(client, monkeypatch):
@@ -412,6 +499,18 @@ async def test_a_longest_length_stops_before_the_clips_and_the_voices_pace_is_me
     from studio.faceless.writer import WORDS_PER_MINUTE
     from studio.media.assemble import timeline
     from studio.pipelines.llm_ops import voice_pace
+    from studio.pipelines.recipes.faceless import FacelessInput, FacelessRecipe
+
+    # a tenth over is let through: 31.8 s of a 30 s episode isn't worth stopping for
+    near = await start(client, "faceless", script=STORY, format="motion", max_seconds=600, music=False, captions=False,
+                       thumbnail=False, review_script=False)
+    await drain(in_memory_queue)
+    voiced = [s["output"]["duration_ms"] / 1000 for k, s in sorted(steps_of(await get(client, near["id"])).items())
+              if k.startswith("voice[")]
+    recipe = FacelessRecipe()
+    held_at = {over: recipe._length(FacelessInput(topic="x", max_seconds=timeline(voiced).total / over),
+                                    [{"duration_ms": v * 1000} for v in voiced], (), {})[1] for over in (1.0, 1.08, 1.12)}
+    assert held_at == {1.0: False, 1.08: False, 1.12: True}
 
     run = await start(client, "faceless", script=STORY, format="motion", max_seconds=10, music=False, captions=False,
                       thumbnail=False, review_script=False, voice={"voice_id": "BNgbHR0DNeZixGQVzloa"})
@@ -438,11 +537,8 @@ async def test_a_longest_length_stops_before_the_clips_and_the_voices_pace_is_me
         other = await voice_pace(s, get_settings().owner_user_id, "eleven-v4", "a-voice-never-heard")
     assert wpm != WORDS_PER_MINUTE and 60 < wpm < 400 and other == WORDS_PER_MINUTE
 
-    under = await start(client, "faceless", script=STORY, format="motion", max_seconds=600, music=False,
-                        captions=False, thumbnail=False, review_script=False)
-    await drain(in_memory_queue)
-    done = await get(client, under["id"])
-    assert done["status"] == "succeeded" and "length" not in steps_of(done)
+    under = await get(client, near["id"])
+    assert under["status"] == "succeeded" and "length" not in steps_of(under)
 
 
 async def test_a_script_fits_its_length_after_the_pauses_and_is_shortened_when_long(monkeypatch):
