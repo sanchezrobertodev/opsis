@@ -20,6 +20,7 @@ from studio.registry.schema import (
     Param,
     PathsParam,
     PointsParam,
+    Rule,
     SectionsParam,
     SeedParam,
     ShotsParam,
@@ -208,6 +209,11 @@ def _check(param: Param, value: Any) -> str | None:
     return None
 
 
+def applies(rule: Rule, values: dict[str, Any]) -> bool:
+    """Whether one of the model's rules covers a take with these params and mode."""
+    return all(values.get(k) in (v if isinstance(v, list) else [v]) for k, v in rule.when.items())
+
+
 def normalize(
     spec: ModelSpec,
     mode_id: str,
@@ -288,12 +294,9 @@ def normalize(
     if "aspect_ratio" in out and spec.aspect_ratios and out["aspect_ratio"] not in spec.aspect_ratios:
         errors.append(f"aspect_ratio must be one of {spec.aspect_ratios}")
 
+    context = {**out, "mode": mode_id}  # rules may depend on the mode as well as params
     for rule in spec.rules:
-        context = {**out, "mode": mode_id}  # rules may depend on the mode as well as params
-        applies = all(
-            context.get(k) in (v if isinstance(v, list) else [v]) for k, v in rule.when.items()
-        )
-        if applies:
+        if applies(rule, context):
             for key, options in rule.require.items():
                 if out.get(key) not in options:
                     errors.append(rule.message)
@@ -349,9 +352,7 @@ def normalize(
                               f"{ref.fps:g} fps (raise its frame rate first)")
 
     for rule in spec.rules:  # inputs some settings can't take (Kling 4.0: 30 s of reference clips; Marble: 4 pictures)
-        context = {**out, "mode": mode_id}
-        if (rule.max_input_seconds or rule.max_inputs) and all(
-                context.get(k) in (v if isinstance(v, list) else [v]) for k, v in rule.when.items()):
+        if (rule.max_input_seconds or rule.max_inputs) and applies(rule, context):
             for role, limit in rule.max_input_seconds.items():
                 seconds = sum((r.duration_ms or 0) for r in by_role.get(role, [])) / 1000
                 if seconds > limit + 0.05:

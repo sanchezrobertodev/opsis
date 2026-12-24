@@ -64,3 +64,17 @@ test("Faceless: a channel keeps its notes, and is renamed and deleted", async ({
   await expect(page.getByLabel("Channel", { exact: true })).toHaveValue("");
   await expect(page.getByRole("option", { name: `${name} II` })).toHaveCount(0);
 });
+
+test("Faceless: animated clips have a size to film at, which stills don't", async ({ page }) => {
+  await page.goto("/faceless");
+  await page.getByText("Models and quality").click();
+  const size = page.getByRole("radiogroup", { name: "Clip size" });
+  await page.getByRole("radio", { name: "Animated clips" }).click();
+  await page.locator("select", { hasText: "Veo 3.1" }).selectOption({ label: "Kling 4.0" });
+  await expect(size.getByRole("radio", { name: "720p" })).toBeChecked(); // the model's own
+  await expect(page.getByText(/^Filmed at 720p and scaled up to 1080p\./)).toBeVisible();
+  await size.getByRole("radio", { name: "1080p" }).click();
+  await expect(page.getByText(/scaled up to/)).toHaveCount(0);
+  await page.getByRole("radio", { name: "Narrated stills" }).click();
+  await expect(page.getByText("Clip size")).toHaveCount(0);
+});

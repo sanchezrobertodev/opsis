@@ -15,8 +15,7 @@ from simpleeval import EvalWithCompoundTypes, InvalidExpression, NameNotDefined
 
 from studio.registry.schema import Multiplier, Pricing, Rate, Scalar
 
-_SHORT_SIDE = {"360p": 360, "480p": 480, "512p": 512, "540p": 540, "720p": 720, "768p": 768, "1080p": 1080,
-               "1440p": 1440, "4k": 2160}
+_SHORT_SIDE = {"4k": 2160, "8k": 4320}  # 720p and the like say theirs
 _LONG_SIDE_IMAGE = {"512": 512, "1k": 1024, "1.5k": 1536, "2k": 2048, "4k": 4096}
 
 
@@ -45,7 +44,7 @@ def dims_for(resolution: str | None, aspect: str | None) -> tuple[int, int]:
         if aw >= ah:
             return long_side, round(long_side * ah / aw)
         return round(long_side * aw / ah), long_side
-    short = _SHORT_SIDE.get(res, 720)
+    short = int(res[:-1]) if res.endswith("p") and res[:-1].isdecimal() else _SHORT_SIDE.get(res, 720)
     if aw >= ah:
         return round(short * aw / ah), short
     return short, round(short * ah / aw)

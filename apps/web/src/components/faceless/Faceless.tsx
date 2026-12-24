@@ -20,10 +20,10 @@ import {
 } from "@/lib/faceless";
 import { useDebounced } from "@/lib/hooks";
 import { useElements } from "@/lib/elements";
-import { useRegistry } from "@/lib/queries";
+import { useModel, useRegistry } from "@/lib/queries";
 import { RUN_STATUS_TEXT, type RunCreate, useEstimateRun, useStartRun } from "@/lib/runs";
 import { useKept } from "@/lib/kept";
-import { modelFor } from "@/lib/studioKinds";
+import { footageSizes, linesOf, modelFor } from "@/lib/studioKinds";
 import { AspectPicker, Button, Dialog, Field, LoadFailed, Segmented, Select, Slider, Switch } from "@/components/ui/controls";
 import { statusTone } from "@/components/runs/Runs";
 import { useClaudeCost } from "@/components/llm/ClaudeCost";
@@ -87,6 +87,10 @@ export function Faceless() {
 
   const imageModels = (registry?.models ?? []).filter((m) => m.output_type === "image" && m.modes.some((x) => x.ops.includes("t2i")));
   const videoModels = (registry?.models ?? []).filter((m) => m.output_type === "video" && m.modes.some((x) => x.animates));
+
+  const { data: film } = useModel(s?.format === "motion" ? modelFor(videoModels, s.video_model)?.id : undefined);
+  const footage = film ? footageSizes(film) : { sizes: [], own: null };
+  const filmed = footage.sizes.find((size) => size === s?.footage) ?? footage.own;
 
   const ready = s && themeInfo && (writeOwn ? script.trim().length > 20 : topic.trim().length > 2);
   const body: RunCreate | null = useMemo(() => {
@@ -313,7 +317,15 @@ export function Faceless() {
             {s.format === "motion" && (
               <Field label="Animation">
                 <Select value={s.video_model} options={videoModels.map((m) => ({ value: m.id, label: m.name }))}
-                        onChange={(v) => patch({ video_model: v, video_params: {} })} />
+                        onChange={(v) => patch({ video_model: v, video_params: {}, footage: null })} />
+              </Field>
+            )}
+            {filmed && (
+              <Field label="Clip size"
+                     hint={linesOf(filmed) < linesOf(s.resolution)
+                       ? `Filmed at ${filmed} and scaled up to ${s.resolution}.${footage.sizes.length > 1 ? " Bigger clips are sharper and cost more." : ` ${film?.name} films no bigger.`}`
+                       : "A bigger clip is sharper and costs more."}>
+                <Segmented label="Clip size" value={filmed} options={footage.sizes} onChange={(v) => patch({ footage: v })} />
               </Field>
             )}
             <Field label="Resolution">

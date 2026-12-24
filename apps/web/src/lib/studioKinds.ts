@@ -1,4 +1,4 @@
-import type { ModelSummary } from "./api";
+import type { ModelDetail, ModelSummary } from "./api";
 
 /** The creative studios that share the Create form. Each picks the model modes it shows by their ops. */
 export type StudioKind = "video" | "image" | "edit" | "motion";
@@ -57,4 +57,22 @@ export function modelsFor(models: ModelSummary[], kind: StudioKind, ops: string[
   return models.filter(
     (m) => m.output_type === KINDS[kind].output && m.modes.some((mode) => modeMatches(mode, ops)),
   );
+}
+
+const LINES: Record<string, number> = { "2k": 1440, "4k": 2160 };
+/** A size's lines: "720p" is 720. */
+export const linesOf = (size: string) => LINES[size.toLowerCase()] ?? parseInt(size, 10);
+
+/** The sizes a model can film a video of up to 1080 lines at, small to large, and the one it uses unasked. Nothing
+ * bigger than it takes to fill 1080, nor smaller than 720 unless that's the model's own; empty when it has no choice
+ * of size. */
+export function footageSizes(model: ModelDetail): { sizes: string[]; own: string | null } {
+  for (const p of model.parameters) {
+    if (p.type !== "enum" || !p.options.length || !p.options.every((o) => /^\d+[pk]$/i.test(String(o)))) continue;
+    const own = p.default == null ? null : String(p.default);
+    const sizes = p.options.map(String).sort((a, b) => linesOf(a) - linesOf(b));
+    const enough = sizes.find((s) => linesOf(s) >= 1080);
+    return { own, sizes: sizes.filter((s) => s === own || (linesOf(s) >= 720 && (!enough || linesOf(s) <= linesOf(enough)))) };
+  }
+  return { sizes: [], own: null };
 }

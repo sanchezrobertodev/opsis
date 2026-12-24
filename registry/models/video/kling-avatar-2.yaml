@@ -13,7 +13,8 @@ prompt: {max_chars: 2500, dialect: kling}
 
 parameters:
   - {name: tier, label: Quality, type: enum, options: [standard, pro], default: standard, ui: segmented,
-     labels: {standard: Standard, pro: Pro}, help: "Pro is higher fidelity at about twice the price."}
+     labels: {standard: Standard, pro: Pro}, help: "Pro is higher fidelity at about twice the price.",
+     sizes: {standard: "720p", pro: "1080p"}}  # fal's developer guide, 2026-12-24
 
 modes:
   - id: avatar

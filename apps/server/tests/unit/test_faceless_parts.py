@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import uuid
+
 import pytest
 
 from studio.config import get_settings
@@ -10,7 +12,7 @@ from studio.faceless.writer import _mock_plan, _mock_script, sentences, split_na
 from studio.media.assemble import TAIL_S, frame_size, ken_burns, timeline
 from studio.media.captions import ass_color, cues, fit_words, place_words, to_ass, to_srt
 from studio.media.speech import estimate_words
-from studio.pipelines.recipes.common import fit_duration, mode_with_op
+from studio.pipelines.recipes.common import clip_params, film_at, fit_duration, mode_with_op, start_frame_mode
 from studio.pipelines.recipes.faceless import (
     FacelessInput,
     FacelessRecipe,
@@ -18,7 +20,11 @@ from studio.pipelines.recipes.faceless import (
     still_key,
     visual_prompt,
 )
+from studio.pipelines.recipes.music_video import MusicVideoRecipe
+from studio.pipelines.recipes.vlog import VlogRecipe
 from studio.registry.loader import load_registry
+from studio.registry.validate import MediaRef, normalize
+from studio.registry.virtual import resolve
 
 REG = load_registry(get_settings().resolve_registry_dir())
 
@@ -53,6 +59,51 @@ def test_fit_duration_picks_the_shortest_covering_value():
     assert fit_duration(music, "music", 42.3) == 45 and fit_duration(music, "music", 3) == 10
     assert fit_duration(REG.model("nano-banana-3"), "t2i", 5) is None
     assert mode_with_op(REG.model("eleven-v4"), "tts").id == "tts"
+
+
+def test_clips_are_filmed_at_the_size_asked_for():
+    def shot(model: str, size: str | None, seconds: float = 6, **base) -> tuple:
+        spec = REG.models[model]
+        p = clip_params(spec, "9:16", seconds, base, size)
+        run = resolve(REG, spec, start_frame_mode(spec).id, p, None)
+        normalize(run.spec, run.mode, "A cat", run.params, [MediaRef("start_image", "a", "image")])
+        return p.get("resolution") or p.get("quality"), p["duration"]
+
+    assert shot("kling-4.0", None) == (None, 6) and shot("kling-4.0", "1080p") == ("1080p", 6)
+    # the smallest that's as big, or the model's biggest; when that's its own size, the take it makes unasked
+    assert shot("minimax-h3", "1080p") == ("2k", 6) and shot("seedance-2.6-flash", "4k") == ("1080p", 6)
+    assert shot("kling-4.0", "2160p") == shot("kling-4.0", "8K") == ("4k", 6)
+    assert shot("kling-4.0", "720p") == shot("kling-4-flash", "1080p") == shot("wan-2.2-14b-fast", "1080p") == (None, 6)
+    # Veo films 1080p at 8 s only, also in Cinema Studio; LTX for up to 10 s, so a longer take keeps its own size
+    assert shot("veo-3.1", "1080p", 5) == ("1080p", 8) and shot("veo-3.1", "720p", 5) == (None, 6)
+    assert shot("cinema-studio", "1080p", 5, engine="veo") == ("1080p", 8)
+    assert shot("cinema-studio", "1080p", 9.2, engine="veo") == (None, 10)
+    assert shot("ltx-2.5", "1080p", 9.2) == ("1080p", 10) and shot("ltx-2.5", "1080p", 12) == (None, 12)
+    assert shot("happy-wan", "4k") == ("1080p", 6)  # its 4K takes another tier: the next size down
+    # a talking model whose quality sets the size
+    assert film_at(REG.models["kling-avatar-2"], "avatar", {}, "1080p") == {"tier": "pro"}
+
+
+def test_a_run_is_priced_and_filmed_at_the_size_it_asks_for():
+    voice, still = {"asset_id": "v", "duration_ms": 5000}, {"asset_id": "s"}
+    shots = [{"line": "Hi.", "visual": "v", "on_camera": True}, {"line": "Bye.", "visual": "v", "on_camera": False}]
+    runs = [
+        (FacelessRecipe(), {"script": "Bees dance.", "format": "motion", "video_model": "kling-4.0", "review_script": False},
+         {"plan": {"blocks": [{"narration": "Bees dance.", "visual": "v"}]}, "still[b01]": still, "voice[b01]": voice}),
+        (VlogRecipe(), {"character_image": uuid.uuid4(), "idea": "x", "review_script": False},
+         {"script": {"title": "t", "shots": shots}, **{f"frame[s0{i}]": still for i in (1, 2)},
+          **{f"voice[s0{i}]": voice for i in (1, 2)}}),
+        (MusicVideoRecipe(), {"song": uuid.uuid4()},
+         {"transcribe": {"asset_id": "t"}, "shots": {"shots": [{"start": 0, "end": 6, "text": ""}], "seconds": [6.0]},
+          "plan": {"world": "w", "shots": [{"visual": "v", "motion": "m"}]}, "frame[s01]": still}),
+    ]
+    for recipe, asked, settled in runs:
+        for size, tier in (("720p", "standard"), ("1080P", "pro")):  # a model of yours may write it in capitals
+            inp = recipe.Input(**asked, footage=size)
+            priced = [j.params for j in recipe.jobs(inp, REG) if REG.models[j.model_id].output_type == "video"]
+            filmed = [s.input["params"] for s in recipe.plan(inp, settled, REG) if s.key.startswith(("clip[", "lip["))]
+            assert priced and len(filmed) == (2 if recipe.id == "vlog" else 1)
+            assert all(p.get("resolution", "720p") == size.lower() or p.get("tier") == tier for p in (*priced, *filmed)), (recipe.id, size)
 
 
 def test_failed_clip_falls_back_to_its_still():
@@ -99,6 +150,13 @@ def test_captions_srt_and_ass():
     assert "PlayResX: 1280" in ass and ass_color("#FF0000") == "&H000000FF"
     assert ass.count("Dialogue:") == len(words)  # one event per spoken word, that word highlighted
     assert r"{\1c&H000000FF}HELLO{\r} THERE," in ass
+    # the sides and foot of a tall video lie under the phone apps' own title and buttons
+    def margins(look, *size) -> list[str]:
+        return next(x for x in to_ass(items, look, *size).splitlines() if x.startswith("Style: ")).split(",")[-4:-1]
+
+    assert margins(look, 1920, 1080) == ["80", "80", "140"] and margins(look, 1080, 1920) == ["108", "108", "672"]
+    assert margins(look.model_copy(update={"position": "top"}), 1080, 1920) == ["108", "108", "269"]
+    assert "WrapStyle: 0" in to_ass(items, look, 1080, 1920) and "WrapStyle: 2" in ass  # only a tall one breaks lines
 
 
 def test_sam_points_become_pixels_and_need_a_size():

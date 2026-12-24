@@ -47,6 +47,7 @@ from studio.media.assemble import CLIP_SOUND_DB, GAP_S, timeline
 from studio.media.speech import CHARS_PER_SECOND
 from studio.pipelines.recipe import PlannedJob, Recipe, Settled, StepSpec, ok
 from studio.pipelines.recipes.common import (
+    Footage,
     clip_params,
     mode_with_op,
     music_params,
@@ -70,6 +71,7 @@ class FacelessInput(BaseModel):
     minutes: float = Field(1.0, ge=0.5, le=5, description="Target length when Claude writes the script")
     aspect_ratio: Literal["16:9", "9:16"] = "16:9"
     resolution: Literal["720p", "1080p"] = "1080p"
+    footage: Footage = None
     language: str = Field("English", max_length=40)
     notes: str = Field("", max_length=1000, description="Guidance for the writer")
     voice_model: str = "eleven-v4"
@@ -293,7 +295,7 @@ class FacelessRecipe(Recipe):
 
     def _clip_params(self, inp: FacelessInput, reg: Registry, seconds: float) -> dict[str, Any]:
         spec = reg.models[inp.video_model]
-        params = clip_params(spec, inp.aspect_ratio, seconds, inp.video_params)
+        params = clip_params(spec, inp.aspect_ratio, seconds, inp.video_params, inp.footage)
         if inp.clip_sound and inp.format == "motion":  # priced too: native audio costs more on some models (Veo)
             params = with_param(spec, start_frame_mode(spec).id, params, "generate_audio", True)  # type: ignore[union-attr]
         return params

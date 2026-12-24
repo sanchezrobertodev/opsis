@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { toast } from "sonner";
+import { cn } from "@/lib/cn";
 import { type Run, type Step, useAnswerCheckpoint, useReviseRun } from "@/lib/runs";
 import { quoteText, useRunQuote } from "@/components/runs/RunQuote";
 import { Button } from "@/components/ui/controls";
@@ -108,24 +109,37 @@ function duration(seconds: number): string {
   return seconds < 120 ? `${Math.round(seconds)} s` : `${(seconds / 60).toFixed(1)} min`;
 }
 
-type PlanBlock = { narration: string; visual: string; motion?: string };
+type Written = {
+  title?: string;
+  world?: string;
+  blocks?: { narration: string; visual: string }[];
+  shots?: { line?: string; visual: string }[];
+  song?: { sections: { name: string; lines: string[]; picture: string }[] };
+};
 
-/** What Claude planned: each block's narration and what the viewer sees during it. */
-export function PlanBlocks({ step }: { step: Step }) {
-  const blocks = (step.output.blocks ?? []) as PlanBlock[];
-  if (!blocks.length) return null;
+/** What Claude wrote, part by part: an episode's blocks, a vlog's or music video's shots, a song's sections. Each
+ * with the words heard and what's seen meanwhile. Open while a question asks about it. */
+export function WrittenParts({ step, open }: { step: Step; open: boolean }) {
+  const out = step.output as Written;
+  const parts = out.blocks?.map((b) => ({ words: b.narration, seen: b.visual }))
+    ?? out.shots?.map((s) => ({ words: s.line, seen: s.visual }))
+    ?? out.song?.sections.map((s) => ({ words: [`[${s.name}]`, ...s.lines].join("\n"), seen: s.picture }))
+    ?? [];
+  if (!parts.length) return null;
+  const about = out.title ?? out.world;
   return (
-    <details className="mt-2 pl-6 text-xs">
-      <summary className="cursor-pointer text-muted hover:text-chalk">
-        {blocks.length} blocks{step.output.world ? `: ${String(step.output.world)}` : ""}
+    <details open={open} className={cn("mt-2 pl-6", open ? "text-sm leading-relaxed" : "text-xs")}>
+      <summary className="cursor-pointer text-xs text-muted hover:text-chalk">
+        {parts.length} {out.blocks ? "blocks" : out.shots ? "shots" : "sections"}{about ? `: ${about}` : ""}
       </summary>
       <ol className="mt-2 flex flex-col gap-2">
-        {blocks.map((b, i) => (
+        {parts.map((p, i) => (
           <li key={i} className="grid grid-cols-[2rem_1fr] gap-x-2">
             <span className="tabular text-faint">{String(i + 1).padStart(2, "0")}</span>
-            <span className="text-chalk">{b.narration}</span>
-            <span />
-            <span className="text-faint">{b.visual}</span>
+            <span>
+              {p.words && <span className="block whitespace-pre-line text-chalk">{p.words}</span>}
+              <span className="block text-faint">{p.seen}</span>
+            </span>
           </li>
         ))}
       </ol>
