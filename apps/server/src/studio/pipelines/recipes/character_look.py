@@ -10,7 +10,7 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from studio.db.models import StepKind
-from studio.director.elements import LOOK_SLUG, SLUG, clip, style_slug, unknown_styles
+from studio.director.elements import LOOK_SLUG, Handle, clip, style_slug, unknown_styles
 from studio.director.library import get_library
 from studio.pipelines.recipe import PlannedJob, Recipe, Settled, StepSpec, ok
 from studio.pipelines.recipes.character_photos import ANGLES
@@ -26,7 +26,7 @@ PICTURE = (
 
 
 class CharacterLookInput(BaseModel):
-    character: str = Field(pattern=SLUG, description="The saved character's @handle")
+    character: Handle = Field(description="The saved character's @handle")
     element_id: uuid.UUID | None = Field(None, description="Filled in from the handle when the run is made")
     look: str = Field(pattern=LOOK_SLUG, description="The look's handle: `@character:look` in a prompt")
     name: str = Field(min_length=1, max_length=40, description="What the look is called")

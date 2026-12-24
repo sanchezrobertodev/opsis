@@ -19,7 +19,7 @@ from sqlalchemy import select
 
 from studio.characters.traits import CREATURE
 from studio.db.models import StepKind
-from studio.director.elements import SLUG, UNATTACHED_VIEWS
+from studio.director.elements import UNATTACHED_VIEWS, Handle
 from studio.pipelines.recipe import PlannedJob, Recipe, Settled, StepSpec, ok
 from studio.pipelines.recipes.common import mention_refs, with_param
 from studio.pipelines.recipes.vlog import frame_mode
@@ -60,7 +60,7 @@ def rig_mode(spec: ModelSpec) -> tuple[Mode, str] | None:
 
 
 class CharacterFigureInput(BaseModel):
-    character: str = Field(pattern=SLUG, description="The saved character's @handle")
+    character: Handle = Field(description="The saved character's @handle")
     element_id: uuid.UUID | None = Field(None, description="Filled in from the handle when the run is made")
     picture_asset_id: uuid.UUID | None = Field(
         None,

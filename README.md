@@ -319,10 +319,18 @@ templates of your own go in `data/registry/presets/` and `data/registry/template
 
 ## Drive it from Claude
 
-The API serves an MCP server at `/mcp` (Streamable HTTP). With it, Claude can list templates, estimate a run,
-start it once you agree, follow it, answer its reviews and find results. Every spending check still applies. No tool
-can change the limits, the mode switch or keys. Like the API, it has no login, so keep it on your own network or
-tailnet.
+The API serves an MCP server at `/mcp` (Streamable HTTP). With it, Claude can:
+
+- **Find things:** templates, models, your characters, channels, films and 3D scenes, and any file in the library by its
+  name, prompt or tags.
+- **Make videos:** estimate a run, start it once you agree, follow it and answer its reviews. An episode in one of your
+  channels takes the channel's settings.
+- **Fix a run:** stop it, retry what failed, make one picture, clip or line again, or change its script or settings. Claude
+  gets the price first, and only a price you agreed to starts it.
+- **Work on a film:** read its script and shots, film them, and add your own pictures, clips and sounds.
+
+Every spending check still applies. No tool can change the limits, the mode switch or keys. Like the API, it has no login,
+so keep it on your own network or tailnet.
 
 - **Claude Code** on a machine that can reach the API:
   `claude mcp add --transport http opsis http://localhost:8400/mcp`. On the Linux server setup, use

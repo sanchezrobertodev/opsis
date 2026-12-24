@@ -20,7 +20,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from studio.db.models import Asset, StepKind
-from studio.director.elements import SLUG
+from studio.director.elements import Handle
 from studio.faceless.catalog import get_catalog
 from studio.faceless.writer import (
     LINES_PER_SECTION,
@@ -72,7 +72,7 @@ class MusicVideoInput(BaseModel):
     review_pictures: LookFirst = False
     idea: str = Field("", max_length=500, description="What the video is about or how it looks")
     character_image: uuid.UUID | None = Field(None, description="Someone to star in every shot")
-    character: str | None = Field(None, pattern=SLUG, description="Or a saved character's @handle to star")
+    character: Handle | None = Field(None, description="Or a saved character's @handle to star")
     aspect_ratio: Literal["9:16", "16:9"] = "9:16"
     resolution: Literal["720p", "1080p"] = "1080p"
     footage: Footage = None

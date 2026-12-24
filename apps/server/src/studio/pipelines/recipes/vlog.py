@@ -20,7 +20,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from studio.db.models import StepKind
-from studio.director.elements import SLUG
+from studio.director.elements import Handle
 from studio.faceless.catalog import get_catalog
 from studio.llm.client import LLMError, LLMResult, model_for, structured
 from studio.media.assemble import GAP_S, MAX_SLOWDOWN
@@ -57,7 +57,7 @@ LINE_CHARS = 90  # about one spoken sentence (6 s), what the writer aims for per
 
 class VlogInput(BaseModel):
     character_image: uuid.UUID | None = Field(None, description="A clear picture of the person who stars in the vlog")
-    character: str | None = Field(None, pattern=SLUG, description="Or a saved character's @handle: their pictures "
+    character: Handle | None = Field(None, description="Or a saved character's @handle: their pictures "
                                                                    "are the reference and their name is used")
     idea: str = Field(min_length=1, max_length=500, description="What the vlog is about")
     name: str = Field("", max_length=60, description="What the person is called, if they say it")

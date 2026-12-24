@@ -495,8 +495,10 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
 - The API runs on **8400**, not 8000 (other local containers publish 8000). Web reads `NEXT_PUBLIC_API_URL`.
 - The API also serves an MCP server at `/mcp` (`studio/api/mcp_tools.py`; Streamable HTTP, stateless; README "Drive
   it from Claude"). Its tools call the API's own routes in-process (`httpx.ASGITransport`), so validation, caps and
-  confirmation apply as over HTTP. Never add a tool that changes budget policies, the mode switch or keys. Tests:
-  `tests/integration/test_mcp.py` (in-process `mcp.Client`).
+  confirmation apply as over HTTP. Never add a tool that changes budget policies, the mode switch or keys. One that makes
+  something again (retry, change, redo) goes through `_change`: it only says the price until it's called with
+  `confirm_cost_usd`, a price that covers what it costs then. Tests: `tests/integration/test_mcp.py` (in-process
+  `mcp.Client`).
 - Every route checks the Host (this machine and `WEB_ORIGIN`'s host, against DNS rebinding; the integration tests add
   `test` in their conftest) and POST/PUT/PATCH/DELETE check the Origin. Bodies over 16 MB are refused, except
   multipart uploads on the file routes (`main.py:FILE_ROUTES`: `/uploads`, `/elements/import`, render frames; a new

@@ -24,9 +24,9 @@ import re
 import unicodedata
 import uuid
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -40,6 +40,8 @@ MENTION = re.compile(r"(?<![\w@])@([A-Za-z0-9][A-Za-z0-9_-]{0,39})")
 MENTION_LOOK = re.compile(MENTION.pattern + r"(?::([A-Za-z0-9][A-Za-z0-9-]{0,23}))?")
 LOOK_SLUG = r"^[a-z0-9][a-z0-9-]{0,23}$"  # a look's handle, as written after @handle:
 SLUG = r"^[a-z0-9][a-z0-9-]{0,39}$"  # an Element's handle, as written after @
+# a saved character's handle in a run's input, given with its @ or without
+Handle = Annotated[str, BeforeValidator(lambda v: v.removeprefix("@") if isinstance(v, str) else v), Field(pattern=SLUG)]
 TRIGGER = r"^[a-z][a-z0-9]{3,23}$"  # a trained identity's made-up word, which a mention writes into the prompt
 KIND_ORDER = {"character": 0, "cast": 1, "location": 2, "prop": 3, "style": 4, "voice": 5}
 IMAGES_PER_KIND = {"character": 2, "cast": 2, "location": 1, "prop": 1, "style": 2}  # a cast's: at most, per member
