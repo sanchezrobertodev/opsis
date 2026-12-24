@@ -179,6 +179,19 @@ export function itemsOf(entries: Entry[]): CutItem[] {
   return entries.map((e) => e.item);
 }
 
+/** A sound put on a track from `start` seconds on; music sits lower than the rest and comes in and out softly. */
+export function newSound(track: Track, asset: Asset, start: number): AudioClip {
+  const music = track === "music";
+  return { id: newCutId("a"), track, asset_id: asset.id, label: (asset.title ?? "").slice(0, 120), start, trim_in: 0, length: null,
+           volume: music ? 0.6 : 1, fade_in: music ? 1 : 0, fade_out: music ? 2 : 0 };
+}
+
+/** The track a sound belongs on: made speech is dialogue, a made effect an effect, anything else music. */
+export function trackOf(asset: Asset): Track {
+  const mode = String((asset.metadata as { mode?: string } | null)?.mode);
+  return ["tts", "clone", "change", "dub"].includes(mode) ? "dialogue" : mode === "sfx" ? "sfx" : "music";
+}
+
 /** Seconds of an audio clip the film uses (to its end when no length is set). */
 export function audioSeconds(clip: AudioClip, asset: Asset | undefined) {
   if (!asset?.duration_ms) return clip.length ?? 0; // its length isn't known yet: take the clip's word for it

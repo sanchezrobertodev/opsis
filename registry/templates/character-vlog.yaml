@@ -12,6 +12,8 @@ fields:
     max_chars: 500
   - key: voice
     label: Their voice
+    placeholder: A saved character's own voice, or the default one
+    required: false
     choices: eleven-v4.voice_id
   - key: name
     label: Their name

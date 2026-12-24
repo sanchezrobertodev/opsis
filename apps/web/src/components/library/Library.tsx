@@ -82,7 +82,7 @@ export function Library() {
   return (
     <DropArea onFiles={(files) => void add(files)}>
       <div className="mb-6 flex flex-wrap items-center gap-3">
-        <SearchBox label="Search your library" placeholder="Search by name, prompt or tag" value={q}
+        <SearchBox label="Search your library" placeholder="Search by name, character, prompt or tag" value={q}
                    onSearch={(text) => go({ q: text })} className="w-full sm:w-72" />
         <UploadButton uploads={uploads} multiple onFiles={(files) => void add(files)} className="h-9" />
         <div className="w-full max-w-3xl">

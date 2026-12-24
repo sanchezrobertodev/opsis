@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import type { Direction } from "@/components/create/DirectorPanel";
 import { api, type Asset, isActive, unwrap } from "./api";
-import { allShots, type Cut } from "./cut";
+import { allShots, type Cut, cutOf, newSound, trackOf } from "./cut";
 
 export type Take = Schemas["TakeOut"];
 
@@ -174,6 +174,29 @@ export function useCreateProject() {
   return useMutation({
     mutationFn: (title: string) => unwrap(api.POST("/projects", { body: { kind: "cinema", title, document: {} } })),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["projects"] }),
+  });
+}
+
+/** Puts a file of the library in a film, saved as its next version: a clip or a picture as a shot of its own at the end, a
+ * sound on its track of the cut. */
+export function useAddToFilm() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, asset }: { id: string; asset: Asset }) => {
+      const params = { path: { project_id: id } };
+      const film = await unwrap(api.GET("/projects/{project_id}", { params }));
+      const doc = film.document as CinemaDoc;
+      const cut = cutOf(doc);
+      const added = asset.kind === "audio" ? { ...doc, cut: { ...cut, audio: [...cut.audio, newSound(trackOf(asset), asset, 0)] } }
+        : addOwn(doc, asset);
+      return unwrap(api.PUT("/projects/{project_id}", { params, body: {
+        version: film.version, note: `Added ${asset.title || "a file"} from the library`.slice(0, 300), document: added as never } }));
+    },
+    onSuccess: (p) => {
+      qc.setQueryData(projectKey(p.id), p);
+      qc.invalidateQueries({ queryKey: ["projects"] });
+      qc.invalidateQueries({ queryKey: ["revisions", p.id] });
+    },
   });
 }
 

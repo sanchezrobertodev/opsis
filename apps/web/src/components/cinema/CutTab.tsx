@@ -7,7 +7,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type Asset, mediaUrl } from "@/lib/api";
 import { addOwn, type CinemaDoc, type Shot, type Take, useDialogue } from "@/lib/cinema";
-import { type AudioClip, type Cut, cutOf, DEFAULT_CARD, exportInput, FPS, itemsOf, newCutId,
+import { type AudioClip, type Cut, cutOf, DEFAULT_CARD, exportInput, FPS, itemsOf, newCutId, newSound,
          placeSounds, sequence, soundFrames, timecode, toFrames, type Track } from "@/lib/cut";
 import { useAssetsById } from "@/lib/queries";
 import type { Run } from "@/lib/runs";
@@ -68,9 +68,7 @@ export function CutTab({ projectId, title, doc, update, takes, launch, runs }: {
     ...d, scenes: d.scenes.map((sc) => ({ ...sc, shots: sc.shots.map((s) => (s.id === id ? { ...s, ...p } : s)) })) }));
   const patchSound = (id: string, p: Partial<AudioClip>) => setCut((c) => ({ ...c, audio: c.audio.map((a) => (a.id === id ? { ...a, ...p } : a)) }));
   const addSound = useCallback((track: Track, asset: Asset) => {
-    const clip: AudioClip = { id: newCutId("a"), track, asset_id: asset.id, label: (asset.title ?? "").slice(0, 120), start: playhead / FPS,
-                              trim_in: 0, length: null, volume: track === "music" ? 0.6 : 1, fade_in: track === "music" ? 1 : 0,
-                              fade_out: track === "music" ? 2 : 0 };
+    const clip = newSound(track, asset, playhead / FPS);
     update((d) => ({ ...d, cut: { ...cutOf(d), items: itemsOf(sequence(d, takeAssets).entries),
                                   audio: [...cutOf(d).audio, clip] } }));
     setSelected({ kind: "sound", id: clip.id });

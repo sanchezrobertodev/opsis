@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { Download, FolderOpen, ImageUp, PersonStanding, Star, StepForward, Trash2, UserRoundPlus, X } from "lucide-react";
+import { Download, FolderOpen, Forward, ImageUp, Star, StepForward, Trash2, UserRoundPlus, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -20,6 +20,7 @@ import {
 import { Button } from "@/components/ui/controls";
 import { LikenessChecks } from "@/components/characters/Likeness";
 import { SaveAsElement } from "@/components/characters/SaveAsElement";
+import { usable, UseIn } from "./UseIn";
 
 const RELATION_LABEL: Record<string, string> = {
   start_image: "Start frame",
@@ -67,6 +68,7 @@ export function AssetViewer({ asset: initial, onClose, onOpen }: {
   const setDraft = useDraft((s) => s.set);
   const router = useRouter();
   const [saving, setSaving] = useState(false);
+  const [using, setUsing] = useState(false);
   // deleting removes the file from disk, so the first press only asks
   const [confirmFor, setConfirmFor] = useState<string | null>(null);
   const confirming = !!asset && confirmFor === asset.id;
@@ -248,18 +250,10 @@ export function AssetViewer({ asset: initial, onClose, onOpen }: {
                   Continue from the last frame
                 </Button>
               )}
-              {asset.kind === "video" && (
-                <Button
-                  size="sm"
-                  onClick={() => {
-                    patch.mutate({ id: asset.id, add_tags: ["driving"] });
-                    addMedia("motion", "driving_video", slotOf(asset), 1);
-                    onClose();
-                    router.push("/motion-transfer");
-                  }}
-                >
-                  <PersonStanding className="size-4" aria-hidden />
-                  Copy this movement
+              {usable(asset) && (
+                <Button size="sm" onClick={() => setUsing(true)}>
+                  <Forward className="size-4" aria-hidden />
+                  Use in…
                 </Button>
               )}
               {asset.kind === "image" && (
@@ -318,6 +312,7 @@ export function AssetViewer({ asset: initial, onClose, onOpen }: {
           {asset.kind === "image" && (
             <SaveAsElement asset={asset} prompt={meta.prompt} open={saving} onClose={() => setSaving(false)} />
           )}
+          <UseIn asset={asset} open={using} onClose={() => setUsing(false)} onUsed={onClose} />
         </div>
       )}
     </dialog>

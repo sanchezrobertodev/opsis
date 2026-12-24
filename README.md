@@ -48,9 +48,9 @@ three short films in it.
 | **Faceless Studio** | A topic becomes a narrated short: script review, shots, voice, music, captions, thumbnail, and what to post it with. A channel remembers its episodes |
 | **Cinema Studio** | Script to storyboard to takes to a timed cut, with an AI director chat and dialogue lip-sync; your own pictures and clips go in beside what it makes |
 | **3D blocking and Worlds** | Block a scene with 3D models in Gaussian-splat worlds, then re-render the passes as live action |
-| **Lipsync, voices, music, dubbing** | Talking shots, cloned voices, songs, dubbing into other languages |
+| **Lipsync, voices, music, dubbing** | A picture, a clip or a saved character says your words, characters in their own voice; cloned voices, songs, dubbing into other languages |
 | **Templates** | One-form recipes: music videos, character vlogs, creature documentaries, effects |
-| **Library** | Every take and every file you upload, found by name, prompt or tag |
+| **Library** | Every take and every file you upload, found by name, prompt or tag, and sent on to any studio, template or film |
 
 <table>
   <tr>

@@ -2,6 +2,9 @@ id: song-and-music-video
 name: Song and music video
 summary: Describe a song and get it written, sung and made into a music video that follows its lyrics, with captions.
 recipe: music_video
+inputs:
+  - {key: character_image, kind: image, label: "A clear picture of who stars in it", alternative: true, optional: true}
+  - {key: character, kind: character, label: Or one of your saved characters, alternative: true, optional: true}
 fields:
   - key: brief
     label: What the song is about
@@ -31,4 +34,4 @@ input:
   footage: "{size}"
   aspect_ratio: "9:16"
   posting_kit: true
-tags: [music, lyrics, vertical]
+tags: [music, lyrics, character, vertical]

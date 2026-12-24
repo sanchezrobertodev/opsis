@@ -75,6 +75,12 @@ test("Cinema: light and feeling on a shot, a scene in one take, then continue a 
   await page.getByLabel("What happens next").fill("It loops once and dives toward the sand");
   await page.getByRole("button", { name: "Continue the take" }).click();
   await expect(page.getByText(/continued from take 1/)).toBeVisible({ timeout: 90_000 });
+
+  // the line again over the take in the cut, in a voice picked for it: nothing is filmed
+  await page.getByRole("combobox", { name: "Voice of line 1" }).selectOption({ index: 1 });
+  await page.getByRole("radio", { name: "Lines" }).click();
+  await page.getByRole("button", { name: "Say the lines" }).click();
+  await expect(page.getByText(/lip-synced from take 1/)).toBeVisible({ timeout: 90_000 });
 });
 
 test("Cinema storyboard: duplicate, drag to reorder, split, and what each shot costs", async ({ page }) => {

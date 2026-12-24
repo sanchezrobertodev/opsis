@@ -1,6 +1,6 @@
 "use client";
 
-import { Clock3, Coins, Download, FolderOpen, ImageUp, RotateCcw, Star, StepForward, Trash2, UserRoundPlus, X } from "lucide-react";
+import { Clock3, Coins, Download, FolderOpen, Forward, ImageUp, RotateCcw, Star, StepForward, Trash2, UserRoundPlus, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { ApiError, type Asset, downloadUrl, type Generation, isActive, mediaUrl, viaOf } from "@/lib/api";
@@ -21,6 +21,7 @@ import {
 import { EDIT_OPS, type StudioKind } from "@/lib/studioKinds";
 import { LikenessChecks } from "@/components/characters/Likeness";
 import { SaveAsElement } from "@/components/characters/SaveAsElement";
+import { usable, UseIn } from "@/components/library/UseIn";
 import { Button, Dialog } from "@/components/ui/controls";
 import { SelectMark } from "@/components/ui/Selection";
 import { CheckAgain } from "./CheckAgain";
@@ -350,6 +351,7 @@ function TakeFooter({
   const create = useCreateGeneration();
   const patch = usePatchAsset();
   const [saving, setSaving] = useState(false);
+  const [using, setUsing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const removal = useDeleteGeneration();
   const reveal = useRevealAsset();
@@ -449,6 +451,11 @@ function TakeFooter({
                 <UserRoundPlus className="size-4" aria-hidden />
               </IconButton>
             )}
+            {usable(first) && (
+              <IconButton label="Use in…" onClick={() => setUsing(true)}>
+                <Forward className="size-4" aria-hidden />
+              </IconButton>
+            )}
             <a
               href={downloadUrl(first)}
               aria-label="Download"
@@ -531,6 +538,7 @@ function TakeFooter({
       {first?.kind === "image" && (
         <SaveAsElement asset={first} prompt={prompt} open={saving} onClose={() => setSaving(false)} />
       )}
+      {first && <UseIn asset={first} open={using} onClose={() => setUsing(false)} />}
       <Dialog
         open={deleting}
         onClose={() => setDeleting(false)}

@@ -144,15 +144,32 @@ def test_optional_inputs_and_saved_characters_in_templates():
     assert render_template(star, {"idea": "x"}, {"character": "maya"})["input"] == {"idea": "x", "character": "maya"}
     with pytest.raises(PresetError, match="add a picture or a saved character"):
         render_template(star, {"idea": "x"}, {})
+    either = star.model_copy(update={"inputs": [i.model_copy(update={"optional": True}) for i in star.inputs]})
+    assert render_template(either, {"idea": "x"}, {})["input"] == {"idea": "x"}  # one of them at most: none is fine
+    assert any("give a picture" in e for e in lint_template(either))  # the lint also tries it without
+
+
+def test_a_voice_left_open_is_the_characters_own():
+    """Left out, not sent empty: a run speaks in a saved character's voice only when it names none."""
+    for name, answers in (("character-vlog", {"idea": "x"}), ("talking-photo", {"script": "x"})):
+        assert render_template(REG.templates[name], answers, {"character": "maya"})["input"]["voice"] == {}
+
+
+def test_a_music_video_may_star_someone():
+    for name, answers, given in (("music-video", {}, {"song": "s1"}), ("song-and-music-video", {"brief": "x"}, {})):
+        t = REG.templates[name]
+        assert not {"character", "character_image"} & set(render_template(t, answers, given)["input"])
+        assert render_template(t, answers, {**given, "character": "maya"})["input"]["character"] == "maya"
 
 
 def test_a_choice_field_takes_one_of_its_options():
+    revoice = REG.templates["change-the-voice"]
+    with pytest.raises(PresetError, match="The new voice is required"):
+        render_template(revoice, {}, {"video_asset_id": "v1"})
     vlog = REG.templates["character-vlog"]
     voice = next(f for f in vlog.fields if f.key == "voice")
     assert voice.options and voice.option_labels[voice.options[0]]  # filled from eleven-v4's voice_id
     media = {"character": "maya"}
-    with pytest.raises(PresetError, match="Their voice is required"):
-        render_template(vlog, {"idea": "x"}, media)
     # voice ids are open, so a cloned voice's id passes where a listed one would
     assert render_template(vlog, {"idea": "x", "voice": "myClonedVoice"}, media)["input"]["voice"] == {
         "voice_id": "myClonedVoice"}

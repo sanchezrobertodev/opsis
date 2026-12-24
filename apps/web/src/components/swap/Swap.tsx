@@ -23,9 +23,9 @@ const REFS: MediaSlot = { role: "image_references", kinds: ["image"], label: "Wh
 const MAX_MODELS = 3;
 
 /** What's kept when you leave: the clip, the selection (its mask is paid for) and what to do with it. */
-type Form = { clip: SlotAsset[]; selection: Selection; action: "swap" | "remove"; prompt: string; refs: SlotAsset[];
+export type SwapForm = { clip: SlotAsset[]; selection: Selection; action: "swap" | "remove"; prompt: string; refs: SlotAsset[];
               models: string[] | null; keepBackground: boolean; reviewMask: boolean; feather: number };
-const EMPTY: Form = { clip: [], selection: NOTHING, action: "swap", prompt: "", refs: [], models: null,
+const EMPTY: SwapForm = { clip: [], selection: NOTHING, action: "swap", prompt: "", refs: [], models: null,
                       keepBackground: true, reviewMask: false, feather: 4 };
 
 /** Select one object in a clip, then replace or remove it while everything else stays as filmed. */
@@ -37,9 +37,9 @@ export function Swap() {
   const search = useSearchParams();
   const [take, project, shot] = ["video", "project", "shot"].map((k) => search.get(k));
   const film = take && project && shot ? { take, project, shot } : null;
-  const [kept, setKept] = useKept<Form>(film ? `swap.${film.take}` : "swap", EMPTY);
+  const [kept, setKept] = useKept<SwapForm>(film ? `swap.${film.take}` : "swap", EMPTY);
   const { clip: picked, selection, action, prompt, refs, models: chosen, keepBackground, reviewMask, feather } = { ...EMPTY, ...kept };
-  const set = (patch: Partial<Form>) => setKept((f) => ({ ...f, ...patch }));
+  const set = (patch: Partial<SwapForm>) => setKept((f) => ({ ...f, ...patch }));
   const { data: video, isError: gone } = useAsset(film?.take ?? picked[0]?.id);
   const { data: segment } = useGeneration(selection.jobId);
   const maskId = segment?.status === "succeeded" ? segment.assets?.[0]?.id : undefined;
