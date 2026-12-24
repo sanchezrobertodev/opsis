@@ -145,7 +145,7 @@ export function CreateStudio({
         in your spending records, and files a character or a film still uses are kept.
       </Dialog>
 
-      <AssetViewer asset={open} onClose={() => setOpen(null)} />
+      <AssetViewer asset={open} onClose={() => setOpen(null)} onOpen={setOpen} />
     </div>
   );
 }

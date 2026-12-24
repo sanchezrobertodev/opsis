@@ -1,8 +1,9 @@
 "use client";
 
-import { type InfiniteData, type QueryClient, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type InfiniteData, keepPreviousData, type QueryClient, useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
-import { useDraft } from "./draft";
+import { slotOf, useDraft } from "./draft";
 import { api, API_URL, ApiError, isActive, unwrap, type Asset, type Generation } from "./api";
 
 export const keys = {
@@ -27,6 +28,8 @@ export type AssetFilter = {
   favorite?: boolean;
   tag?: string;
   projection?: "equirectangular";
+  /** Words to find in the name, the prompt, the uploaded file's name or the tags. */
+  q?: string;
 };
 
 export function useRegistry() {
@@ -82,6 +85,7 @@ export function useAssets(filter: AssetFilter) {
       unwrap(api.GET("/assets", { params: { query: { ...filter, limit: 120, cursor: pageParam ?? undefined } } })),
     ...paged,
     select: flat,
+    placeholderData: keepPreviousData, // another search or filter keeps the last answer up until its own is in
   });
 }
 
@@ -90,6 +94,20 @@ export function useAsset(id: string | undefined) {
     queryKey: keys.asset(id ?? ""),
     queryFn: () => unwrap(api.GET("/assets/{asset_id}", { params: { path: { asset_id: id! } } })),
     enabled: Boolean(id),
+  });
+}
+
+const byId = (results: { data?: Asset }[]) => new Map(results.flatMap((r) => (r.data ? [[r.data.id, r.data] as const] : [])));
+
+/** Several files by id, each kept like any asset; one that isn't there is left out. */
+export function useAssetsById(ids: string[]) {
+  return useQueries({
+    queries: ids.map((id) => ({
+      queryKey: keys.asset(id),
+      queryFn: () => unwrap(api.GET("/assets/{asset_id}", { params: { path: { asset_id: id } } })),
+      staleTime: 60_000,
+    })),
+    combine: byId, // the same function each time, so the map changes only with its files
   });
 }
 
@@ -291,7 +309,7 @@ export function useCheckAgain() {
 export function usePatchAsset() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, ...body }: { id: string; favorite?: boolean; title?: string; add_tags?: string[] }) =>
+    mutationFn: ({ id, ...body }: { id: string; favorite?: boolean; title?: string; tags?: string[]; add_tags?: string[] }) =>
       unwrap(api.PATCH("/assets/{asset_id}", { params: { path: { asset_id: id } }, body })),
     onSuccess: (asset) => {
       qc.setQueryData(keys.asset(asset.id), asset);
@@ -320,7 +338,7 @@ export function useContinueFromLastFrame() {
     isPending: grab.isPending,
     run: async (videoId: string) => {
       const f = await grab.mutateAsync({ id: videoId });
-      addMedia("video", "start_image", { id: f.id, kind: "image", thumb: f.thumb_url, url: f.url, title: f.title }, 1);
+      addMedia("video", "start_image", slotOf(f), 1);
       setDraft("video", { mode: "i2v" });
       return f;
     },
@@ -394,6 +412,38 @@ export function uploadFile<T = Asset>(file: File, onProgress?: (fraction: number
     form.append("file", file);
     xhr.send(form);
   });
+}
+
+/** Sends files to the library one after another: how many are left, and how far the one being sent is. `send` answers
+ * with the ones that arrived; it says why the others didn't. */
+export function useUploads() {
+  const qc = useQueryClient();
+  const [left, setLeft] = useState(0);
+  const [fraction, setFraction] = useState(0);
+  const line = useRef<Promise<unknown>>(Promise.resolve()); // files added meanwhile wait their turn
+  function send(files: File[]): Promise<Asset[]> {
+    setLeft((n) => n + files.length);
+    const mine = line.current.then(async () => {
+      const sent: Asset[] = [];
+      for (const file of files) {
+        setFraction(0);
+        try {
+          const asset = await uploadFile(file, setFraction);
+          // three.js loads only for a model, whose picture the server can't draw
+          if (asset.kind === "model3d") await import("./thumbs").then((m) => m.ensureThumb(asset));
+          sent.push(asset);
+        } catch (err) {
+          toast.error(`${file.name}: ${err instanceof Error ? err.message : "it couldn't be uploaded"}`);
+        }
+        setLeft((n) => n - 1);
+      }
+      void qc.invalidateQueries({ queryKey: ["assets"] });
+      return sent;
+    });
+    line.current = mine;
+    return mine;
+  }
+  return { send, left, fraction };
 }
 
 // ---------------------------------------------------------------- cache helpers

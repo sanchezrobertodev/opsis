@@ -405,7 +405,7 @@ async def timeline_cut(session: AsyncSession, run: PipelineRun, step: PipelineSt
     try:
         dest = work / "film.mp4"
         plan = await cut_film(items, dest, work, fade=inp.get("fade_seconds", 0.5), sounds=sounds,
-                              duck_music=inp.get("duck_music", True))
+                              duck_music=inp.get("duck_music", True), aspect=inp.get("aspect_ratio"))
         film = await save_derived(
             session, run.user_id, dest, kind=AssetKind.video, source=AssetSource.pipeline,
             title=inp.get("title") or run.title, pipeline_run_id=run.id,

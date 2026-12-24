@@ -7,7 +7,8 @@ test("Object swap: click the object on a frame, find it, swap it, keep the rest 
   const clip = page.getByRole("group", { name: "Clip" });
   await clip.getByRole("button", { name: "From library" }).click();
   const dialog = page.getByRole("dialog", { name: "Choose from your library" });
-  await dialog.getByRole("listitem").first().getByRole("button").click();
+  // not a clip other tests upload: it's too small for the editor
+  await dialog.getByRole("listitem").filter({ hasNotText: "clip_3s" }).first().getByRole("button").click();
   await expect(dialog).toBeHidden();
 
   await page.getByRole("button", { name: "Select on this frame" }).click();

@@ -13,6 +13,10 @@ const SOUND_LABEL: Record<string, string> = {
   tts: "Voice", change: "Voice", dub: "Dub", music: "Music", song: "Song", sfx: "Sound effect",
 };
 
+/** A file's width over its height, held to what still reads as a tile (sounds and files being read have none). */
+export const shapeOf = (a: Pick<Asset, "width" | "height">) =>
+  (a.width && a.height ? Math.min(2.5, Math.max(0.5, a.width / a.height)) : 16 / 9);
+
 /** Library tile, in the glass frame takes wear. Videos scrub through their filmstrip sprite as the pointer moves across them. While selecting,
  * a press picks the tile instead of opening it. Sounds show their waveform and keep their name in view. */
 export function AssetTile({
@@ -32,7 +36,6 @@ export function AssetTile({
   const [missing, setMissing] = useState(false);
   const frames = asset.filmstrip_frames ?? 0;
   const canScrub = asset.kind === "video" && asset.filmstrip_url && frames > 1;
-  const aspect = asset.width && asset.height ? `${asset.width} / ${asset.height}` : "16 / 9";
   const sound = asset.kind === "audio";
   const picture = pictureOf(asset);
   const mode = (asset.metadata as { mode?: string } | null)?.mode;
@@ -54,7 +57,7 @@ export function AssetTile({
       aria-label={`${asset.kind} ${asset.title ?? ""}`.trim()}
     >
       <Lit picture={missing ? undefined : picture}>
-        <div className="relative overflow-hidden rounded-[var(--radius-frame)] bg-raised" style={{ aspectRatio: aspect }}>
+        <div className="relative overflow-hidden rounded-[var(--radius-frame)] bg-raised" style={{ aspectRatio: shapeOf(asset) }}>
         {canScrub && frame !== null ? (
           <span
             aria-hidden
@@ -97,7 +100,7 @@ export function AssetTile({
           </span>
         )}
         <span className={cn("pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 bg-gradient-to-t from-black/70 to-transparent p-2 pt-6 text-2xs text-chalk transition-opacity",
-                            sound ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100")}>
+                            sound ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 pointer-coarse:opacity-100")}>
           <span className="truncate">{asset.title}</span>
           {asset.duration_ms ? <span className="tabular shrink-0">{seconds(asset.duration_ms)}</span> : null}
         </span>

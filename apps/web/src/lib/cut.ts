@@ -1,7 +1,7 @@
 "use client";
 
 import type { Asset } from "./api";
-import type { CinemaDoc, Scene, Shot } from "./cinema";
+import type { CinemaDoc, Scene, Shot, Take } from "./cinema";
 
 /** Mirrors studio/cinema/document.py (Cut) and the frame plan in studio/media/timeline.py. */
 export const FPS = 24;
@@ -90,6 +90,45 @@ export function withDeleted(doc: CinemaDoc, gone: { id: string; before: CinemaDo
   return gone.reduceRight((d, g) => restoreShot(d, g.before, g.id), doc);
 }
 
+type Pick = { shot: Shot; id: string; output_type: "image" | "video"; frame: Take["frame"] };
+
+/** What each shot has picked: its opening and closing frames and its take. */
+function picksOf(doc: CinemaDoc): Pick[] {
+  return allShots(doc).flatMap(({ shot }) => ([
+    [shot.hero_asset_id, "image", "start"], [shot.end_asset_id, "image", "end"], [shot.take_asset_id, "video", null],
+  ] as const).flatMap(([id, output_type, frame]) => (id ? [{ shot, id, output_type, frame }] : [])));
+}
+
+/** The picked files that no shot of the film made: chosen from the library. */
+export function libraryPicks(doc: CinemaDoc, takes: Take[]): string[] {
+  const made = new Set(takes.map((t) => t.asset?.id));
+  return [...new Set(picksOf(doc).map((p) => p.id))].filter((id) => !made.has(id));
+}
+
+/**
+ * The film's takes with what shots picked from elsewhere: a file of the library, or another shot's take (the parts of a
+ * split shot share theirs). Each stands in as a take of the shot that picked it, ahead of its own, which keep their
+ * numbers.
+ */
+export function withPicks(doc: CinemaDoc, takes: Take[], library: Map<string, Asset>): Take[] {
+  const files = new Map([...takes.flatMap((t) => (t.asset ? [[t.asset.id, t.asset] as const] : [])), ...library]);
+  const own = (p: Pick) => takes.some((t) => t.shot_key === p.shot.id && t.asset?.id === p.id
+    && t.output_type === p.output_type && (t.frame === "end") === (p.frame === "end"));
+  return [...picksOf(doc).flatMap((p): Take[] => {
+    const asset = own(p) ? undefined : files.get(p.id);
+    return asset ? [{ generation_id: null, shot_key: p.shot.id, frame: p.frame, output_type: p.output_type,
+                      made_by: library.has(p.id) ? "library" : "shot", status: "succeeded", progress: null, error: null,
+                      prompt: asset.title ?? "", asset, created_at: asset.created_at }] : [];
+  }), ...takes];
+}
+
+/** The part of a take a shot plays once `asset` is its take: what it's trimmed to where that fits, else all of it. */
+export function trimsFor(shot: Shot, asset: Asset | undefined): { trim_in: number; trim_out: number | null } {
+  const full = (asset?.duration_ms ?? 0) / 1000;
+  return full && Math.max(shot.trim_in + MIN_SECONDS, shot.trim_out ?? 0) > full ? { trim_in: 0, trim_out: null }
+    : { trim_in: shot.trim_in, trim_out: shot.trim_out };
+}
+
 /**
  * The picture track: the cut's items whose shots have a picked take (cards always), then picked shots the cut
  * doesn't list yet, in story order. Timed in frames exactly as the export times them.
@@ -174,6 +213,7 @@ export function exportInput(projectId: string, title: string, doc: CinemaDoc, en
   const cut = cutOf(doc);
   return {
     project_id: projectId, title, fade_seconds: cut.fade_seconds, duck_music: cut.duck_music,
+    aspect_ratio: doc.settings.aspect_ratio, // as the preview shows it, whatever shape the first clip has
     items: entries.map((e, i) => (e.card
       ? { card: { ...e.card, transition: i === 0 ? "cut" : e.card.transition } }
       : { take: { asset_id: e.asset!.id, trim_in: e.shot!.trim_in, trim_out: e.shot!.trim_out,

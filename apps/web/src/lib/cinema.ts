@@ -4,7 +4,7 @@ import type { Schemas } from "@opsis/api-client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import type { Direction } from "@/components/create/DirectorPanel";
-import { api, isActive, unwrap } from "./api";
+import { api, type Asset, isActive, unwrap } from "./api";
 import { allShots, type Cut } from "./cut";
 
 export type Take = Schemas["TakeOut"];
@@ -99,6 +99,14 @@ function insertAfter(doc: CinemaDoc, afterId: string, added: Shot, replaced?: Sh
   const items = [...doc.cut.items];
   if (at >= 0) items.splice(at + 1, 0, { id: newId("i"), shot_id: added.id, volume: doc.cut.items[at].volume });
   return { ...doc, scenes, cut: { ...doc.cut, items } };
+}
+
+/** A file of the library as a shot of its own, right after the shot `afterId` or at the end: a clip is its take, a
+ * picture its opening frame. */
+export function addOwn(doc: CinemaDoc, asset: Asset, afterId = allShots(doc).at(-1)?.shot.id): CinemaDoc {
+  const shot = newShot({ action: asset.title ?? "", [asset.kind === "video" ? "take_asset_id" : "hero_asset_id"]: asset.id });
+  return afterId ? insertAfter(doc, afterId, shot)
+    : { ...doc, scenes: [...doc.scenes, { id: newId("c"), heading: "", summary: "", shots: [shot] }] };
 }
 
 /** A copy of the shot right after it: same description, direction, lines and opening frame, no take yet. */

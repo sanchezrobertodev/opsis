@@ -1,13 +1,15 @@
 "use client";
 
 import { History, MessageSquareText } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ApiError } from "@/lib/api";
 import { cn, usd } from "@/lib/cn";
 import { type CinemaDoc, useProject, useRestoreRevision, useRevisions, useProjectRunsActive, useRunsActive, useSaveProject, useTakes } from "@/lib/cinema";
 import { type RunCreate, useStartRun } from "@/lib/runs";
+import { libraryPicks, withPicks } from "@/lib/cut";
 import { useAutosave } from "@/lib/hooks";
+import { useAssetsById } from "@/lib/queries";
 import { Button, Dialog, Segmented } from "@/components/ui/controls";
 import { WHEN } from "@/components/runs/Runs";
 import { CutTab } from "./CutTab";
@@ -35,9 +37,11 @@ export function CinemaEditor({ id }: { id: string }) {
   const { active: mine, runs } = useRunsActive(runIds);
   const elsewhere = useProjectRunsActive(id);
   const active = mine || elsewhere;
-  const takes = useTakes(id, active);
+  const { data: made } = useTakes(id, active);
 
   const doc = edited?.doc ?? (project?.document as CinemaDoc | undefined);
+  const library = useAssetsById(doc && made ? libraryPicks(doc, made) : []);
+  const takes = useMemo(() => (doc && made ? withPicks(doc, made, library) : []), [doc, made, library]);
   const title = edited?.title ?? project?.title ?? "";
   // what's on screen now, for a change that comes in late (an Undo, Claude's answer) and would find an old `doc` here
   const latest = useRef<typeof edited>(null);
@@ -125,9 +129,9 @@ export function CinemaEditor({ id }: { id: string }) {
             <ScriptTab projectId={id} doc={doc} saved={project.document as CinemaDoc} update={update} onPlanned={() => setTab("storyboard")} launch={launch} />
           </div>
           {tab === "storyboard" && (
-            <Storyboard projectId={id} doc={doc} update={update} takes={takes.data ?? []} launch={launch} busy={active} />
+            <Storyboard projectId={id} doc={doc} update={update} takes={takes} launch={launch} busy={active} />
           )}
-          {tab === "cut" && <CutTab projectId={id} title={title} doc={doc} update={update} takes={takes.data ?? []}
+          {tab === "cut" && <CutTab projectId={id} title={title} doc={doc} update={update} takes={takes}
                                     launch={launch} runs={runs} />}
         </div>
         {/* kept mounted while closed, so the conversation survives; a drawer over the shot panel until the screen

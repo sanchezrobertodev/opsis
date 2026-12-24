@@ -625,6 +625,8 @@ class CinemaExportInput(BaseModel):
     audio: list[CutSound] = Field(default_factory=list, max_length=100)
     fade_seconds: float = Field(0.5, ge=0.1, le=2.0)
     duck_music: bool = Field(True, description="Lower the music while dialogue plays")
+    aspect_ratio: str | None = Field(None, pattern=r"^[1-9]\d?:[1-9]\d?$", description="The film's shape, as 16:9; its "
+                                                                                      "first take's when empty")
 
     @model_validator(mode="before")
     @classmethod
@@ -658,7 +660,8 @@ class CinemaExportRecipe(Recipe):
         return [StepSpec("cut", StepKind.local, "Cut the film", {
             "op": "timeline_cut", "title": inp.title, "fade_seconds": inp.fade_seconds, "duck_music": inp.duck_music,
             "items": [e.model_dump(mode="json", exclude_none=True) for e in inp.items],
-            "audio": [a.model_dump(mode="json") for a in inp.audio]})]
+            "audio": [a.model_dump(mode="json") for a in inp.audio],
+            **({"aspect_ratio": inp.aspect_ratio} if inp.aspect_ratio else {})})]  # earlier exports unchanged
 
     def result(self, inp: CinemaExportInput, settled: Settled) -> dict[str, Any] | None:
         cut = ok(settled, "cut")

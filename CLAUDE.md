@@ -697,6 +697,13 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
 - The registry holder notices edited YAML in every process (stamps checked at most once a second), so the worker
   never misses a model the API accepts; a broken file keeps the last good registry.
 
+## Library
+- `GET /assets?q=` finds files whose name, prompt, uploaded file name or tags hold every word. The page keeps what it
+  shows in its address: `/library?show=<filter>&q=<words>&asset=<id>`; link to a file with `?asset=`.
+- Anything that picks a file uses `components/library/LibraryPicker.tsx` (`LibraryPicker` the dialog, `LibraryList` its
+  inside: search, `kinds`, `tag`, `upload`), and anything that sends files `useUploads` (one after another, with progress;
+  a model gets its picture drawn).
+
 ## Cinema Studio (projects)
 - A film is a `projects` row (`kind: cinema`) whose JSONB `document` is `studio/cinema/document.py:CinemaDocument`
   (script, cast slugs, settings, scenes of shots with short stable ids). Saves send the `version` they started from
@@ -722,6 +729,10 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
   `cinema_edit` changes the whole take with an Edit Video model; an `object_swap` run given `project_id` + `shot_key`
   makes a region edit. Clips made by a local step carry `metadata.project_id/shot_key/made_by/parent_asset_id`, which
   is how the takes list finds them and shows what each was made from.
+- A shot's frames and take can be any picture or clip of yours: "From library" on its three lists, or "Clip from library"
+  in the cut, which adds a shot for it (`lib/cinema.ts:addOwn`). The takes list knows only what the film made, so the
+  editor lists the rest itself: `lib/cut.ts:withPicks` puts a stand-in take ahead of the shot's own. The export has the
+  film's shape (`aspect_ratio`, as in the preview), not the first clip's: other shapes get bars (`timeline.film_size`).
 - Storyboard: cards drag with dnd-kit (pointer on the card, keyboard on its handle; `lib/cinema.ts:moveShot`), and
   shots duplicate and split there too (a filmed shot's take is shared: the parts' trims meet at the split). Cost
   badges come from one `cinema_takes` estimate split by shot (`PlannedJob.key` -> `RunEstimateOut.by_key`) and from

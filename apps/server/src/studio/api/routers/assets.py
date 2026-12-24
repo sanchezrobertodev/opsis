@@ -11,7 +11,7 @@ from typing import Any, Literal
 
 import anyio
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, UploadFile
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from studio.api.deps import current_user, get_session
@@ -267,6 +267,8 @@ async def list_assets(
     favorite: bool | None = None,
     tag: str | None = Query(None, description="Only assets with this tag (e.g. `driving` for movement clips)"),
     projection: Literal["equirectangular"] | None = Query(None, description="Only 360 panoramas"),
+    q: str | None = Query(None, max_length=200, description="Words to find in the name, the prompt, the uploaded "
+                                                            "file's name or the tags; all of them must be there"),
     limit: int = Query(40, ge=1, le=200),
     cursor: str | None = None,
     session: AsyncSession = Depends(get_session),
@@ -285,6 +287,11 @@ async def list_assets(
         stmt = stmt.where(Asset.tags.contains([tag]))
     if projection:
         stmt = stmt.where(Asset.metadata_["projection"].astext == projection)
+    # shortcut: reads every row of the library; a pg_trgm index once one passes some 100,000 files
+    for word in (q or "").split():
+        stmt = stmt.where(or_(*(text.icontains(word, autoescape=True) for text in (
+            Asset.title, Asset.metadata_["prompt"].astext, Asset.metadata_["original_filename"].astext,
+            func.array_to_string(Asset.tags, " ")))))
     if cursor:
         try:
             ts, aid = base64.urlsafe_b64decode(cursor.encode()).decode().split("|")

@@ -681,7 +681,8 @@ async def list_takes(project_id: uuid.UUID, shot_key: str | None = None, session
     """Hero frames and takes made for the project's shots, newest first, finished or not. Besides the generations
     made for a shot, this lists takes cut from a multi-shot scene take and takes extended or edited from another
     (derived clips whose metadata names the project and shot), each with the take it came from. Takes the document
-    has picked are always listed, however old, so the storyboard and the cut can show and export them."""
+    has picked are always listed, however old, so the storyboard and the cut can show and export them; files a shot
+    picked from the library aren't takes, so the editor reads those itself (`withPicks` in the web app)."""
     p = await _project(session, user, project_id)
     q = select(Generation).where(Generation.project_id == p.id, Generation.user_id == user.id,
                                  Generation.shot_key.is_not(None), Generation.deleted_at.is_(None))

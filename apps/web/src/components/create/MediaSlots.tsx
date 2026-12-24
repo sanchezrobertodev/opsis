@@ -3,11 +3,11 @@
 import { AudioLines, Film, ImagePlus, LoaderCircle, Library, Upload, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { ApiError, ASSET_KIND, type MediaSlot, mediaUrl, pictureOf } from "@/lib/api";
+import { ApiError, ASSET_KIND, type MediaSlot, mediaUrl } from "@/lib/api";
 import { cn } from "@/lib/cn";
-import type { SlotAsset } from "@/lib/draft";
-import { uploadFile, useAsset, useAssets, usePatchAsset } from "@/lib/queries";
-import { Button, Dialog, LoadMore, Segmented } from "@/components/ui/controls";
+import { type SlotAsset, slotOf } from "@/lib/draft";
+import { uploadFile, useAsset, usePatchAsset } from "@/lib/queries";
+import { LibraryPicker } from "@/components/library/LibraryPicker";
 import { OpensFullSize } from "@/components/ui/PictureViewer";
 
 const ACCEPT: Record<string, string> = { image: "image/*", video: "video/*", audio: "audio/*" };
@@ -145,8 +145,7 @@ export function MediaSlotField({
       }
       setUploading(0);
       try {
-        const asset = await uploadFile(file, setUploading);
-        add({ id: asset.id, kind: asset.kind, thumb: asset.thumb_url, url: asset.url, title: asset.title });
+        add(slotOf(await uploadFile(file, setUploading)));
       } catch (err) {
         toast.error(err instanceof Error ? err.message : "Upload failed");
       } finally {
@@ -240,97 +239,10 @@ export function MediaSlotField({
         onClose={() => setPicking(false)}
         onPick={(a) => {
           if (value.some((v) => v.id === a.id)) return onRemove(a.id);
-          add(a);
+          add(slotOf(a));
           if (value.length + 1 >= max) setPicking(false);
         }}
       />
     </div>
-  );
-}
-
-function LibraryPicker({
-  open,
-  kinds,
-  library,
-  picked,
-  onClose,
-  onPick,
-}: {
-  open: boolean;
-  kinds: string[];
-  /** A tagged sub-library to show first (e.g. saved movement clips). */
-  library?: { tag: string; label: string };
-  /** Set for slots that take several items: the picker stays open and marks what's chosen. */
-  picked?: string[];
-  onClose: () => void;
-  onPick: (a: SlotAsset) => void;
-}) {
-  const kind = kinds.length === 1 ? (kinds[0] as "image" | "video" | "audio") : undefined;
-  const [scope, setScope] = useState<"tagged" | "all">("tagged");
-  const tagged = useAssets({ kind, tag: library?.tag });
-  const all = useAssets({ kind });
-  const showTagged = Boolean(library) && scope === "tagged" && (tagged.data?.items.length ?? 0) > 0;
-  const shown = showTagged ? tagged : all;
-  const { data, isLoading } = shown;
-  const items = (data?.items ?? []).filter((a) => kinds.includes(a.kind));
-  return (
-    <Dialog
-      open={open}
-      onClose={onClose}
-      title="Choose from your library"
-      wide
-      footer={
-        picked && (
-          <Button type="button" tone="primary" onClick={onClose}>
-            Done{picked.length ? `, ${picked.length} chosen` : ""}
-          </Button>
-        )
-      }
-    >
-      {library && (tagged.data?.items.length ?? 0) > 0 && (
-        <div className="mb-3 max-w-xs">
-          <Segmented
-            label="Show"
-            value={scope}
-            options={["tagged", "all"] as const}
-            render={(v) => (v === "tagged" ? library.label : "Everything")}
-            onChange={setScope}
-          />
-        </div>
-      )}
-      {isLoading ? (
-        <p>Loading your library…</p>
-      ) : items.length === 0 ? (
-        <p>Nothing here yet. Upload a file or generate one first.</p>
-      ) : (
-        <ul className="grid max-h-[60vh] grid-cols-3 gap-2 overflow-y-auto scrollbar-quiet sm:grid-cols-4">
-          {items.map((a) => (
-            <li key={a.id}>
-              <button
-                type="button"
-                onClick={() => onPick({ id: a.id, kind: a.kind, thumb: a.thumb_url, url: a.url, title: a.title })}
-                aria-pressed={picked ? picked.includes(a.id) : undefined}
-                className={cn(
-                  "block aspect-square w-full overflow-hidden rounded-[var(--radius-frame)] bg-raised outline-offset-2 hover:opacity-85",
-                  picked?.includes(a.id) && "ring-2 ring-tungsten ring-offset-2 ring-offset-panel",
-                )}
-                title={a.title ?? undefined}
-              >
-                {pictureOf(a) ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={pictureOf(a)} alt={a.title ?? "Library item"} className="size-full object-cover" />
-                ) : (
-                  <span className="grid size-full place-items-center gap-1 p-2 text-center text-2xs text-muted">
-                    <span className="line-clamp-4 break-words text-chalk">{a.title}</span>
-                    {ASSET_KIND[a.kind] ?? a.kind}
-                  </span>
-                )}
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-      <LoadMore query={shown} />
-    </Dialog>
   );
 }

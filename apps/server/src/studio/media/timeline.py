@@ -344,24 +344,33 @@ async def mix_tracks(film: Path, sounds: list[Sound], dest: Path, workdir: Path,
                  "-c:a", "aac", "-b:a", "192k", "-t", f"{total:.6f}", "-movflags", "+faststart", str(dest))
 
 
+def film_size(takes: list[tuple[int, int]], aspect: str | None = None) -> tuple[int, int]:
+    """The film's frame: its first take's size. With an `aspect` ("16:9"), the first take of that shape, or that shape
+    around the first take's short side when none has it, so a phone clip doesn't turn a wide film on its side."""
+    w, h = takes[0] if takes else (1280, 720)
+    if aspect:
+        a, b = (int(n) for n in aspect.split(":"))
+        alike = [(x, y) for x, y in takes if abs(x * b / (y * a) - 1) < 0.05]  # models round their sizes to 16 or 32
+        short = min(w, h)
+        w, h = alike[0] if alike else (round(short * a / b), short) if a > b else (short, round(short * b / a))
+    return w // 2 * 2, h // 2 * 2
+
+
 async def cut_film(items: list[Item], dest: Path, workdir: Path, *, fade: float = 0.5,
-                   sounds: list[Sound] | None = None, duck_music: bool = True,
-                   size: tuple[int, int] | None = None) -> Plan:
-    """Write the film to `dest` and return its plan. The first take sets the frame size unless one is given."""
+                   sounds: list[Sound] | None = None, duck_music: bool = True, aspect: str | None = None) -> Plan:
+    """Write the film to `dest` and return its plan. `film_size` says how big its frame is."""
     if not items:
         raise ValueError("nothing to cut")
     workdir.mkdir(parents=True, exist_ok=True)
-    if size is None:
-        first = next((i for i in items if isinstance(i, Clip)), None)
-        info = await probe(first.path) if first else None
-        size = (((info.width if info else None) or 1280) // 2 * 2, ((info.height if info else None) or 720) // 2 * 2)
-    lengths = []
+    lengths, takes = [], []
     for item in items:
         if isinstance(item, Card):
             lengths.append(item.seconds)
         else:
             info = await probe(item.path)
+            takes.append((info.width or 1280, info.height or 720))
             lengths.append(clip_seconds((info.duration_ms or 0) / 1000, item.trim_in, item.trim_out)[1])
+    size = film_size(takes, aspect)
     p = plan(lengths, [i.transition for i in items], fade)
     parts = []
     for i, (item, seg) in enumerate(zip(items, p.segments, strict=True)):
