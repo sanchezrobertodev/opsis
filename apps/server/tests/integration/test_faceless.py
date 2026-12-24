@@ -14,6 +14,8 @@ from studio.db.models import Asset
 from studio.db.session import session_scope
 from studio.llm.pricing import typical_cost
 from studio.media.ffmpeg import probe
+from studio.pipelines.llm_ops import LLM_OPS
+from studio.pipelines.ops import StepFailed
 from studio.storage.local import get_storage
 
 
@@ -34,7 +36,7 @@ def steps_of(run: dict) -> dict[str, dict]:
 
 async def test_stills_episode_from_a_topic(client, in_memory_queue):
     run = await start(client, "faceless", topic="The keeper of the last lighthouse", theme="storytelling",
-                      style="poster-vector", minutes=0.5, resolution="720p")
+                      style="poster-vector", minutes=0.5, resolution="720p", posting_kit=True, ai_label="AI-generated")
     await drain(in_memory_queue)
     waiting = await get(client, run["id"])
     steps = steps_of(waiting)
@@ -50,6 +52,7 @@ async def test_stills_episode_from_a_topic(client, in_memory_queue):
     await drain(in_memory_queue)
     steps = steps_of(await get(client, run["id"]))
     assert steps["review"]["status"] == "waiting" and "plan" not in steps  # finished work is kept, nothing reruns
+    assert "post" not in steps  # it's written from the script that's approved
 
     await answer(client, run["id"], "review", "approve")
     await drain(in_memory_queue)
@@ -61,13 +64,19 @@ async def test_stills_episode_from_a_topic(client, in_memory_queue):
     assert " ".join(b["narration"] for b in blocks) == edited
     voices = [steps[f"voice[b{i:02d}]"] for i in range(1, len(blocks) + 1)]
     assert all(v["status"] == "succeeded" for v in voices) and "clip[b01]" not in steps
+    # the finished video is there while the thumbnail waits to be picked, with what to post it with
+    assert waiting["output_asset"]["id"] == steps["captions"]["output"]["asset_id"] and waiting["output_current"]
+    assert set(waiting["files"]) == {"master", "captions"}
+    post = steps["post"]["output"]
+    assert post["titles"][0] == "The last lamp" and post["description"].startswith("The keeper climbed the stairs.")
+    assert all(t.startswith("#") for t in post["hashtags"])
 
     await answer(client, run["id"], "thumb", steps["thumb"]["options"][1]["value"])
     await drain(in_memory_queue)
     done = await get(client, run["id"])
     assert done["status"] == "succeeded", done["error"]
     out = done["output"]
-    assert out["thumbnail_asset_id"] == steps["thumb"]["options"][1]["value"]
+    assert out["thumbnail_asset_id"] == steps["thumb"]["options"][1]["value"] == done["files"]["thumbnail"]["id"]
 
     async with session_scope() as s:
         voice = await s.get(Asset, uuid.UUID(voices[0]["output"]["asset_id"]))
@@ -85,18 +94,40 @@ async def test_stills_episode_from_a_topic(client, in_memory_queue):
     assert info.duration_ms / 1000 == pytest.approx(expected, abs=0.3)
     assert master.duration_ms == pytest.approx(final.duration_ms, abs=150)
 
+    # a page on another port can't name a download itself: the file comes to be saved, under its own title
+    r = await client.get(done["output_asset"]["url"], params={"download": "../The last \"lamp\"\r\n: 1"})
+    assert r.headers["content-disposition"] == "attachment; filename*=utf-8''The%20last%20lamp%201.mp4"
+    assert "content-disposition" not in (await client.get(done["output_asset"]["url"])).headers
 
-async def test_motion_episode_from_my_script_animates_each_still(client, in_memory_queue):
+    # without captions the label is burned in alone; until then the page shows the video as it was
+    r = await client.post(f"/pipelines/{run['id']}/revise", json={"input": {**done["input"], "captions": False}})
+    assert r.status_code == 200, r.text
+    before = r.json()
+    assert before["output_asset"]["id"] == out["asset_id"] and not before["output_current"]
+    await drain(in_memory_queue)
+    plain = await get(client, run["id"])
+    assert plain["status"] == "succeeded" and plain["output_current"], plain["error"]
+    assert plain["output"]["asset_id"] not in (out["asset_id"], out["master_asset_id"])
+    assert set(plain["files"]) == {"master", "thumbnail"} and plain["output"]["master_asset_id"] == out["master_asset_id"]
+    assert steps_of(plain)["post"]["output"] == post
+
+
+async def test_motion_episode_from_my_script_animates_each_still(client, in_memory_queue, monkeypatch):
+    async def refused(*_):
+        raise StepFailed("Claude is busy")
+
+    writes = LLM_OPS["video_post"]
+    monkeypatch.setitem(LLM_OPS, "video_post", refused)  # the video doesn't wait for its posting texts, or fail with them
     script = "Bees scout for a new home. They dance to vote. The swarm moves when they agree."
     run = await start(client, "faceless", script=script, title="How bees vote", format="motion", theme="education",
                       style="colorful-3d", aspect_ratio="9:16", resolution="720p", review_script=False, music=False,
-                      thumbnail=False)
+                      thumbnail=False, posting_kit=True)
     assert run["estimate_usd"] == 0
     await drain(in_memory_queue)
     done = await get(client, run["id"])
     assert done["status"] == "succeeded", done["error"]
     steps = steps_of(done)
-    assert "script" not in steps and "review" not in steps and "music" not in steps
+    assert "script" not in steps and "review" not in steps and "music" not in steps and steps["post"]["status"] == "failed"
     n = len(steps["plan"]["output"]["blocks"])
     for i in range(1, n + 1):
         clip = steps[f"clip[b{i:02d}]"]
@@ -110,6 +141,25 @@ async def test_motion_episode_from_my_script_animates_each_still(client, in_memo
     async with session_scope() as s:
         final = await s.get(Asset, uuid.UUID(done["output"]["asset_id"]))
     assert (final.width, final.height) == (720, 1280)
+
+    # the texts can be written again on their own, and stay as they were when that fails
+    post = f"/pipelines/{run['id']}/steps/post/redo"
+    est = (await client.post(f"{post}/estimate", json={})).json()
+    assert est["generations"] == 0 and est["claude_live_usd"] == float(typical_cost("video.post", "claude-sonnet-5-6"))
+    texts = None
+    for op in (writes, refused):
+        monkeypatch.setitem(LLM_OPS, "video_post", op)
+        r = await client.post(post, json={})
+        assert r.status_code == 200, r.text
+        await drain(in_memory_queue)
+        again = await get(client, run["id"])
+        assert again["status"] == "succeeded" and again["output"] == done["output"] and again["output_current"]
+        step = steps_of(again)["post"]
+        assert step["status"] == "succeeded" and step["output"]["titles"][0] == "How bees vote"
+        assert texts in (None, step["output"])
+        texts = step["output"]
+    assert "Claude is busy" in step["error"]
+    assert (await client.post(f"/pipelines/{run['id']}/steps/plan/redo", json={})).status_code == 404  # clips hang on it
 
 
 async def test_estimate_counts_narration_and_validation_errors(client):

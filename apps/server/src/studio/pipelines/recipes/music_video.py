@@ -36,11 +36,16 @@ from studio.faceless.writer import _mock_song as mock_song
 from studio.llm.client import LLMError, LLMResult, model_for, structured
 from studio.pipelines.recipe import PlannedJob, Recipe, Settled, StepSpec, ok
 from studio.pipelines.recipes.common import (
+    AiLabel,
     Footage,
     LookFirst,
+    PostingKit,
+    burn_in,
     clip_params,
+    finished_video,
     look_first,
     mode_with_op,
+    post_step,
     shown,
     start_frame_mode,
     text_mode,
@@ -77,6 +82,8 @@ class MusicVideoInput(BaseModel):
     video_model: str = "ltx-2.5"
     captions: bool = True
     caption_style: str = "editorial-motion-graphics"
+    ai_label: AiLabel = ""
+    posting_kit: PostingKit = False
     song_seconds: float | None = Field(None, description="Filled in when the run starts: the song's length")
 
     @model_validator(mode="after")
@@ -282,7 +289,8 @@ class MusicVideoRecipe(Recipe):
         return with_param(spec, mode.id, {}, "aspect_ratio", inp.aspect_ratio)
 
     def claude_calls(self, inp: MusicVideoInput) -> list[str]:
-        return ["music_video.plan"] if inp.song is not None else ["music_video.lyrics", "music_video.plan"]
+        return [*(["music_video.lyrics"] if inp.song is None else []), "music_video.plan",
+                *(["video.post"] if inp.posting_kit else [])]
 
     async def resolve(self, session: AsyncSession, user_id: uuid.UUID, inp: MusicVideoInput,
                       reg: Registry) -> MusicVideoInput:
@@ -351,6 +359,8 @@ class MusicVideoRecipe(Recipe):
         specs.append(StepSpec("plan", StepKind.llm, "Plan the shots", {
             "op": "music_video_plan", "sections": [s["text"] for s in sections], "idea": inp.idea, "brief": inp.brief,
             "star": inp.star, "character": inp.character}, ("shots",)))
+        lyrics = "\n".join(s["text"] for s in sections if s["text"]) or inp.idea or inp.brief
+        specs += post_step(inp.posting_kit, (ok(settled, "lyrics") or {}).get("title", ""), lyrics, ("shots",))
         specs.append(StepSpec("parts", StepKind.local, "Cut the song at the shots", {
             "op": "split_audio", "audio": song, "seconds": cut["seconds"], "title": "Music video"},
             ("shots",)))
@@ -396,11 +406,10 @@ class MusicVideoRecipe(Recipe):
             ("parts", *frame_keys,
              *(clip_key(i) for i in range(1, len(sections) + 1)))))
         done = ok(settled, "cut")
-        if inp.captions and cut["lyrics"] and done:
-            specs.append(StepSpec("captions", StepKind.local, "Burn in the lyrics", {
-                "op": "captions", "video": done["asset_id"], "voices": parts, "starts": done["starts"],
-                "words": [s["words"] for s in sections], "style": inp.caption_style, "title": "Music video"},
-                ("cut",)))
+        if done:
+            specs += burn_in("Burn in the lyrics", done["asset_id"], {
+                "voices": parts, "starts": done["starts"], "words": [s["words"] for s in sections]}
+                if inp.captions and cut["lyrics"] else None, inp.ai_label, style=inp.caption_style, title="Music video")
         return specs
 
     def _visual(self, settled: Settled, i: int) -> str | None:
@@ -412,13 +421,5 @@ class MusicVideoRecipe(Recipe):
         return clip["asset_id"] if clip else frame["asset_id"]
 
     def result(self, inp: MusicVideoInput, settled: Settled) -> dict[str, Any] | None:
-        cut, shots = ok(settled, "cut"), ok(settled, "shots")
-        if cut is None or shots is None:
-            return None
-        if inp.captions and shots["lyrics"]:
-            final = ok(settled, "captions")
-            if final is None:
-                return None
-            return {"asset_id": final["asset_id"], "master_asset_id": cut["asset_id"],
-                    "captions_asset_id": final.get("subtitle_asset_id")}
-        return {"asset_id": cut["asset_id"], "master_asset_id": cut["asset_id"], "captions_asset_id": None}
+        shots = ok(settled, "shots")
+        return shots and finished_video(settled, bool(inp.ai_label or (inp.captions and shots["lyrics"])))

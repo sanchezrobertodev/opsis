@@ -5,6 +5,7 @@ import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { API_URL, type Generation } from "./api";
 import { keys, patchGeneration, refreshPrices } from "./queries";
+import type { Run } from "./runs";
 
 type Connection = "connecting" | "live" | "offline";
 const RealtimeContext = createContext<Connection>("connecting");
@@ -86,6 +87,11 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
           held: p.held ?? false, // stopped while its send may have gone through (generation.held)
         };
         const known = patchGeneration(qc, msg.subject_id, patch);
+        // a run's page follows its own takes too
+        qc.setQueriesData<Run>({ queryKey: ["run"] }, (run) => (run?.steps.some((s) => s.generation_id === msg.subject_id)
+          ? { ...run, steps: run.steps.map((s) => (s.generation_id !== msg.subject_id ? s
+              : { ...s, generation_status: p.status ?? s.generation_status, progress: p.progress ?? s.progress })) }
+          : undefined));
         if (!known || msg.type === "generation.succeeded") invalidate("generations");
         if (msg.type === "generation.succeeded" || msg.type === "generation.failed") invalidate("budget");
         if (msg.type !== "generation.progress") invalidate("run", "to-check");

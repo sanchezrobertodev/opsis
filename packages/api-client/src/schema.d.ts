@@ -2125,7 +2125,7 @@ export interface components {
             notes: string;
             /**
              * Defaults
-             * @description Episode settings: aspect_ratio, captions, character, clip_sound, footage, format, image_model, image_params, language, max_seconds, minutes, music, music_model, notes, open_seconds, resolution, review_pictures, review_script, thumbnail, video_model, video_params, voice, voice_model
+             * @description Episode settings: ai_label, aspect_ratio, captions, character, clip_sound, footage, format, image_model, image_params, language, max_seconds, minutes, music, music_model, notes, open_seconds, posting_kit, resolution, review_pictures, review_script, thumbnail, video_model, video_params, voice, voice_model
              */
             defaults?: {
                 [key: string]: unknown;
@@ -4489,6 +4489,18 @@ export interface components {
             output: {
                 [key: string]: unknown;
             };
+            /**
+             * Output Current
+             * @description False while the output is how it was before a change to the run
+             */
+            output_current: boolean;
+            /**
+             * Files
+             * @description What comes with the output, by what it is: `master` (without what was burned in), `captions`, `thumbnail`
+             */
+            files: {
+                [key: string]: components["schemas"]["AssetOut"];
+            };
             /** Steps */
             steps: components["schemas"]["StepOut"][];
         };
@@ -5182,6 +5194,8 @@ export interface components {
             summary: string;
             /** Prompt */
             prompt: string;
+            /** Lifelike */
+            lifelike: boolean;
             /** Caption */
             caption: {
                 [key: string]: unknown;

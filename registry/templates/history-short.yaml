@@ -13,4 +13,5 @@ input:
   format: stills
   minutes: 1
   aspect_ratio: "9:16"
+  posting_kit: true
 tags: [narrated, vertical]

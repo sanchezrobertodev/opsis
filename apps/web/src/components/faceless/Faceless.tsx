@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { ApiError } from "@/lib/api";
 import { cn, usd } from "@/lib/cn";
 import {
+  AI_LABEL,
   type Channel,
   type EpisodeSettings,
   type TopicIdea,
@@ -74,11 +75,13 @@ export function Faceless() {
   // the catalog's defaults, with what was changed; a model replaced since is its successor
   const s = useMemo(() => {
     if (!catalog) return null;
-    const all = { ...(catalog.defaults as unknown as EpisodeSettings), ...edited };
+    // a style that could pass for real footage says it isn't, unless that's switched off
+    const label = catalog.styles.find((x) => x.id === style)?.lifelike ? AI_LABEL : "";
+    const all = { ...(catalog.defaults as unknown as EpisodeSettings), ai_label: label, ...edited };
     const now = (id: string) => modelFor(registry?.models ?? [], id)?.id ?? id;
     return { ...all, voice_model: now(all.voice_model), image_model: now(all.image_model),
              video_model: now(all.video_model), music_model: now(all.music_model) };
-  }, [catalog, edited, registry]);
+  }, [catalog, edited, registry, style]);
   const voiceId = (s?.voice.voice_id as string | undefined) ?? themeInfo?.voice_id;
   const tier = (s?.voice.tier as string | undefined) ?? "standard";
 
@@ -130,8 +133,10 @@ export function Faceless() {
     ? ((estimate.error.body as { errors?: string[] })?.errors ?? [estimate.error.message]).join(" ")
     : null;
   // what Claude writes: the script unless it's yours, then its picture plan; a song's lyrics come with their pictures
-  const claudeSteps = s?.format === "song" ? (writeOwn ? [] : ["faceless.song"])
-    : writeOwn ? ["faceless.plan"] : ["faceless.script", "faceless.plan"];
+  const claudeSteps = [
+    ...(s?.format === "song" ? (writeOwn ? [] : ["faceless.song"]) : writeOwn ? ["faceless.plan"] : ["faceless.script", "faceless.plan"]),
+    ...(s?.posting_kit ? ["video.post"] : []),
+  ];
   const claude = useClaudeCost(...claudeSteps);
 
   async function go(confirmCost?: number) {
@@ -321,8 +326,12 @@ export function Faceless() {
           <Toggle label="Captions" hint={song ? "The lyrics, burned in line by line. An SRT is saved too."
                                               : "Burned in, with the spoken word highlighted. An SRT is saved too."}
                   checked={s.captions} onChange={(v) => patch({ captions: v })} />
+          <Toggle label="AI label" hint={`“${s.ai_label || AI_LABEL}”, small in a corner from start to end.`} checked={Boolean(s.ai_label)}
+                  onChange={(v) => patch({ ai_label: v ? AI_LABEL : "" })} />
           <Toggle label="Thumbnail" hint="Three options to pick from at the end." checked={s.thumbnail}
                   onChange={(v) => patch({ thumbnail: v })} />
+          <Toggle label="Posting texts" hint="Titles, a description, a caption and hashtags, ready to copy when it's done."
+                  checked={s.posting_kit} onChange={(v) => patch({ posting_kit: v })} />
           {!writeOwn && (
             <Toggle label={song ? "Review the lyrics first" : "Review the script first"} hint="Read and edit it before any images are made."
                     checked={s.review_script} onChange={(v) => patch({ review_script: v })} />

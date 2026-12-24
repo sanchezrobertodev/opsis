@@ -25,6 +25,12 @@ LookFirst = Annotated[bool, Field(description="Stop once the pictures are drawn,
 Footage = Annotated[str | None, Field(pattern=r"^\d+[pkPK]$", description="The size the clips are filmed at (720p, 1080p), "
                                       "fitted to what the model makes; without it, the model's own. Smaller clips are "
                                       "scaled up to `resolution`.")]
+# a run's input: words kept small in a corner of its finished video (`burn_in`)
+AiLabel = Annotated[str, Field(max_length=60, description="Small words kept in a corner of the finished video from start "
+                               "to end, e.g. \"AI-generated\"; none if empty. The clean version stays without them")]
+# a run's input: whether Claude writes what its video is posted with (`post_step`)
+PostingKit = Annotated[bool, Field(description="Claude also writes what to post the video with: titles, a description, "
+                                   "a short caption and hashtags")]
 
 
 def text_mode(spec: ModelSpec) -> Mode | None:
@@ -135,6 +141,30 @@ def look_first(settled: Settled, pictures: tuple[str, ...], after: tuple[str, ..
     return [StepSpec("pictures", StepKind.checkpoint, "Look at the pictures before the clips are made", {
         "type": "approve", "options": [{"value": "approve", "label": "Make the clips"}],
         "pictures": [d["asset_id"] for d in drawn if d]}, (*pictures, *after))], ok(settled, "pictures") is None
+
+
+def burn_in(name: str, video: str, words: dict[str, Any] | None, label: str, *, style: str, title: str) -> list[StepSpec]:
+    """The last step of a finished video: its captions (`words`, as the `captions` op takes them) and its label, burned
+    into the cut, which stays clean. None when it has neither."""
+    if words is None and not label:
+        return []
+    return [StepSpec("captions", StepKind.local, name if words else "Add the label", {
+        "op": "captions", "video": video, "style": style, "title": title, **(words or {}),
+        **({"label": label} if label else {})}, ("cut",))]
+
+
+def finished_video(settled: Settled, burned: bool) -> dict[str, Any] | None:
+    """The finished video, its clean version and its captions file, once it's made; `burned`: it ends in `burn_in`."""
+    cut = ok(settled, "cut")
+    final = ok(settled, "captions") if burned else cut
+    return {"asset_id": final["asset_id"], "master_asset_id": cut["asset_id"],
+            "captions_asset_id": final.get("subtitle_asset_id")} if cut and final else None
+
+
+def post_step(wanted: bool, title: str, script: str, after: tuple[str, ...]) -> list[StepSpec]:
+    """Claude's texts to post the video with, from its script or lyrics. The video is finished without them if they fail."""
+    return [StepSpec("post", StepKind.llm, "Posting texts", {"op": "video_post", "title": title, "script": script},
+                     after, optional=True)] if wanted else []
 
 
 def shown(picture: dict[str, Any], planned: str, visual: str) -> str:

@@ -28,13 +28,18 @@ from studio.media.speech import CHARS_PER_SECOND
 from studio.pipelines.recipe import PlannedJob, Recipe, Settled, StepSpec, ok
 from studio.pipelines.recipes.common import (
     LOOPED,
+    AiLabel,
     Footage,
     LookFirst,
+    PostingKit,
+    burn_in,
     clip_params,
     film_at,
+    finished_video,
     look_first,
     mode_with_op,
     music_params,
+    post_step,
     shown,
     start_frame_mode,
     timed_by,
@@ -71,6 +76,8 @@ class VlogInput(BaseModel):
     music_model: str = "eleven-music"
     captions: bool = True
     caption_style: str = "editorial-motion-graphics"
+    ai_label: AiLabel = ""
+    posting_kit: PostingKit = False
     review_script: bool = Field(True, description="Stop for approval once the script is written")
     review_pictures: LookFirst = False
 
@@ -237,7 +244,7 @@ class VlogRecipe(Recipe):
         return with_param(spec, ref_mode(spec).id, {}, "aspect_ratio", inp.aspect_ratio)  # type: ignore[union-attr]
 
     def claude_calls(self, inp: VlogInput) -> list[str]:
-        return ["vlog.script"]
+        return ["vlog.script", *(["video.post"] if inp.posting_kit else [])]
 
     def jobs(self, inp: VlogInput, reg: Registry) -> list[PlannedJob]:
         """Before the script exists: a line of about LINE_CHARS a shot, half the shots on camera."""
@@ -282,6 +289,7 @@ class VlogRecipe(Recipe):
             after = ("review",)
 
         shots: list[dict[str, Any]] = script["shots"]
+        specs += post_step(inp.posting_kit, script["title"], "\n\n".join(s["line"] for s in shots), after)
         image, voice = reg.models[inp.image_model], reg.models[inp.voice_model]
         voice_params = dict(inp.voice)
         video, lips = reg.models[inp.video_model], reg.models[inp.lipsync_model]
@@ -350,12 +358,12 @@ class VlogRecipe(Recipe):
             "resolution": inp.resolution, "music": music_out["asset_id"] if music_out else None,
             "blocks": [{**b, "voice": v["asset_id"]} for b, v in zip(blocks, voices, strict=True) if b and v]}, deps))
         cut = ok(settled, "cut")
-        if inp.captions and cut:
-            specs.append(StepSpec("captions", StepKind.local, "Burn in captions", {
-                "op": "captions", "video": cut["asset_id"], "voices": [v["asset_id"] for v in voices if v],
+        if cut:
+            specs += burn_in("Burn in captions", cut["asset_id"], {
+                "voices": [v["asset_id"] for v in voices if v],
                 "narrations": [v.get("prompt") or s["line"] for v, s in zip(voices, shots, strict=True) if v],
-                "starts": cut["starts"], "style": inp.caption_style,
-                "title": script["title"]}, ("cut",)))
+                "starts": cut["starts"]} if inp.captions else None, inp.ai_label,
+                style=inp.caption_style, title=script["title"])
         return specs
 
     def _block(self, settled: Settled, i: int, shot: dict[str, Any]) -> dict[str, Any] | None:
@@ -370,9 +378,4 @@ class VlogRecipe(Recipe):
         return {"visual": frame["asset_id"]}
 
     def result(self, inp: VlogInput, settled: Settled) -> dict[str, Any] | None:
-        cut = ok(settled, "cut")
-        final = (ok(settled, "captions") if inp.captions else cut) if cut else None
-        if final is None:
-            return None
-        return {"asset_id": final["asset_id"], "master_asset_id": cut["asset_id"],  # type: ignore[index]
-                "captions_asset_id": final.get("subtitle_asset_id")}
+        return finished_video(settled, inp.captions or bool(inp.ai_label))

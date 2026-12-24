@@ -643,6 +643,9 @@ class RunSummary(ApiModel):
 class RunOut(RunSummary):
     input: dict[str, Any]
     output: dict[str, Any]
+    output_current: bool = Field(description="False while the output is how it was before a change to the run")
+    files: dict[str, AssetOut] = Field(description="What comes with the output, by what it is: `master` (without what was "
+                                                   "burned in), `captions`, `thumbnail`")
     steps: list[StepOut]
 
 

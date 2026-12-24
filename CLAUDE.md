@@ -396,11 +396,20 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
   `claude_live_usd`. A new Claude step needs its purpose in `TYPICAL_CALLS` and in its recipe's `claude_calls`.
 - Revising a run while a checkpoint waits updates that checkpoint's question in place; it keeps waiting. A question about
   something being made again stays on screen but can't be answered until the new one is in.
-- One take again (`POST /pipelines/{id}/steps/{key}/redo`, `engine.redo_step`): with the same words, with others (`prompt`;
+- One take (or the posting texts) again (`POST /pipelines/{id}/steps/{key}/redo`, `engine.redo_step`): with the same words, with others (`prompt`;
   `_edited` in the step's input records the plan's, and the edit holds while the plan's stay the same), or `earlier`, the
   take before it. What a new take replaces is set aside in the step's `_was` (one back): it comes back for free when
   asked, when the plan returns to its inputs, or when the new take fails or is stopped (the note is the step's `error`).
   `run.output` stays the last finished version until the new one is done.
+- The finished video of an episode, a vlog or a music video (`recipes/common.py`): `burn_in` is its last step (captions,
+  and `ai_label`, small words kept in a corner; the cut before it stays clean), `finished_video` its output, and
+  `post_step` (`posting_kit`; `writer.write_post`) Claude's titles, description, caption and hashtags from the approved
+  words, optional so the video never waits for them or fails with them. Both are off in the inputs' own defaults; the
+  templates and the Faceless page turn the texts on, and the label where it could pass for real footage (the creature
+  documentary, a style that's `lifelike`). The finished page is `components/runs/Finished.tsx`.
+- `RunOut.output` is what a run that hasn't ended has made already (`Recipe.result` on its finished steps: the video is
+  there while the thumbnail question waits), else the last finished version; `output_current` is false while that's
+  the one before a change. `files` are the other assets in the output, by name (`master`, `captions`, `thumbnail`).
 - `StepSpec.soft` names the dependencies a step only waits for or is timed by: made again, they don't redo it. A clip
   is soft on its narration while it still covers it (`recipes/common.py:timed_by`), a score on the voices, and a clip on
   the `pictures` question. A clip's prompt follows a picture made with other words (`common.shown`).
@@ -493,7 +502,8 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
   gets it the way it looks) and clips are measured as they play (`ffmpeg.probe` counts a phone's rotation).
 - Media is served by the API at `/media/{key}` with Range support; files live under `data/media/`. Files are served
   sandboxed (`Content-Security-Policy: sandbox`, `nosniff`) only from the caller's own folder (checked on the resolved
-  path). Uploads keep a media extension (anything else is stored as `.bin`), refuse SVG and playlists or file lists
+  path). `?download=<name>` sends one to be saved under that name (`lib/api.ts:downloadUrl`): a link's own `download`
+  is ignored across ports. Uploads keep a media extension (anything else is stored as `.bin`), refuse SVG and playlists or file lists
   (`hls`, `dash`, `concat`: ffmpeg would read the files they name), and are refused by `Content-Length` before the
   body is read. A clip or recording that doesn't say how long it is gets measured (`ffmpeg.measured_ms`) or refused: prices
   and length limits count on it. One added before that has no length and is refused as an input

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 import re
+import textwrap
 import uuid
 from typing import Literal
 
@@ -63,6 +64,15 @@ class OpenedPlan(BlockPlan):
     opening: Block = Field(description="The shot before the narration starts; its `narration` is empty")
 
 
+class Post(BaseModel):
+    titles: list[str] = Field(description="Three video titles, the strongest first, each under 70 characters")
+    description: str = Field(description="For YouTube: two or three short paragraphs on what happens, without the ending. "
+                                         "The last line says the pictures were made with AI")
+    caption: str = Field(description="For TikTok, Reels and Shorts: one or two sentences that make people watch, under "
+                                     "150 characters, without hashtags")
+    hashtags: list[str] = Field(description="Five hashtags, the most specific first")
+
+
 # ---------------------------------------------------------------- prompts
 
 TOPICS_SYSTEM = """You suggest topics for a faceless narrated video channel (visuals with a voiceover).
@@ -94,6 +104,12 @@ For each block, describe one shot the viewer sees while that narration plays:
 
 List the recurring characters, places and props in `roster` with one fixed visual description each. Give
 `world` one sentence that pins the look of this episode's world (era, place, palette, light)."""
+
+
+POST_SYSTEM = """You write what a finished video is posted with on YouTube, TikTok and Instagram, from its script or lyrics.
+Write in the script's own language, in plain words. Use only what the script says: no names, places, numbers or claims
+of your own, and no promise the video doesn't keep. No emojis. The pictures were made with AI: never say or hint that they
+are real footage."""
 
 
 def episode_seconds(speech_s: float, fmt: Format) -> float:
@@ -166,6 +182,27 @@ async def write_script(session: AsyncSession, user_id: uuid.UUID, *, topic: str,
             result.output.narration = text
             result.cost_usd += shorter.cost_usd
     return result
+
+
+async def write_post(session: AsyncSession, user_id: uuid.UUID, *, title: str, script: str) -> LLMResult[Post]:
+    prompt = "\n\n".join(x for x in (f"The video's title: {title}" if title else "", f"Script:\n{script}") if x)
+    result = await structured(
+        session, user_id, purpose="video.post", model=await model_for(session, user_id, "fast"), system=POST_SYSTEM,
+        prompt=prompt, output=Post, mock=lambda: _mock_post(title, script), effort="low", max_tokens=3000)
+    result.output = fit_post(result.output, title)
+    return result
+
+
+def fit_post(post: Post, title: str = "") -> Post:
+    """Held to what the sites take: YouTube a title of 100 characters and a description of 5,000, neither with < or >;
+    TikTok and Instagram five hashtags (read 2026-12-24)."""
+    def plain(text: str, most: int) -> str:
+        return textwrap.shorten(re.sub(r"[<>]", "", text), most, placeholder="…")
+
+    tags = dict.fromkeys(f"#{t}" for x in post.hashtags if (t := re.sub(r"\W", "", x)))  # one word each
+    return Post(titles=[t for x in post.titles if (t := plain(x, 100))][:3] or [plain(title, 100)] * bool(title),
+                description=re.sub(r"[<>]", "", post.description).strip()[:4800],  # room for the hashtags under it
+                caption=plain(post.caption, 300), hashtags=list(tags)[:5])
 
 
 def _duration(minutes: float) -> str:
@@ -325,6 +362,14 @@ def _mock_script(topic: str, words: int) -> Script:
         i += 1
     paragraphs = [" ".join(out[j:j + 4]) for j in range(0, len(out), 4)]
     return Script(title=topic[:70], narration="\n\n".join(paragraphs))
+
+
+def _mock_post(title: str, script: str) -> Post:
+    name = title or "A new video"
+    first = " ".join(script.split()[:18]).rstrip(".,;")
+    return Post(titles=[name, f"{name}: the whole story", f"What happened: {name}"],
+                description=f"{first}.\n\nThe pictures in this video were made with AI.", caption=f"{first}. Watch to the end.",
+                hashtags=[*(w for w in name.split() if len(w) > 3), "story", "shorts"])
 
 
 def _mock_plan(script: str, fmt: Format, star: str = "") -> BlockPlan:

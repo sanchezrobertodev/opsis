@@ -169,6 +169,7 @@ test("several styles: picked in the gallery, priced, started as one comparison w
     id: "run-1", recipe: "compare", recipe_name: "Compare models", title: "Styles: A lighthouse at dusk",
     status: "waiting", error: null, estimate_usd: 0, cap_usd: 5, created_at: "2026-11-17T10:00:00Z", finished_at: null,
     output_asset: null, steps_done: 2, steps_total: 3, spent_usd: 0, input: {}, output: {},
+    output_current: false, files: {},
     steps: [take(0, "Neon noir", WIDE), take(1, "Watercolor", SQUARE), {
       key: "pick", kind: "checkpoint", label: "Pick the best take", status: "waiting", depends_on: [], error: null,
       output: {}, generation_id: null, held: false, assets: [], started_at: null, finished_at: null,

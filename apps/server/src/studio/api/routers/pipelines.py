@@ -5,6 +5,7 @@ import uuid
 from collections.abc import Sequence
 from datetime import datetime
 from decimal import Decimal
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import ValidationError
@@ -62,6 +63,7 @@ from studio.pipelines.engine import (
     revise_run,
     run_spent,
     runs_spent,
+    settled_outputs,
     still_to_make,
 )
 from studio.pipelines.recipe import PlannedJob, Recipe, asked_model
@@ -199,7 +201,7 @@ async def list_runs(limit: int = Query(30, ge=1, le=100), recipe: str | None = N
         .where(PipelineStep.run_id.in_([r.id for r in runs])).group_by(PipelineStep.run_id))).all()}
     outputs = await _assets(session, user.id, [r.output.get("asset_id") for r in runs])
     spent = await runs_spent(session, [r.id for r in runs])
-    return [_summary(r, outputs, counts.get(r.id, (0, 0)), spent[r.id]) for r in runs]
+    return [_summary(r, outputs.get(r.output.get("asset_id") or ""), counts.get(r.id, (0, 0)), spent[r.id]) for r in runs]
 
 
 async def _assets(session: AsyncSession, user_id: uuid.UUID, ids: list[str | None]) -> dict[str, Asset]:
@@ -210,9 +212,8 @@ async def _assets(session: AsyncSession, user_id: uuid.UUID, ids: list[str | Non
         Asset.id.in_(wanted), Asset.user_id == user_id, Asset.deleted_at.is_(None)))).scalars()}
 
 
-def _summary(run: PipelineRun, assets: dict[str, Asset], counts: tuple[int, int], spent: Decimal) -> RunSummary:
+def _summary(run: PipelineRun, out: Asset | None, counts: tuple[int, int], spent: Decimal) -> RunSummary:
     recipe = get_recipe(run.recipe)
-    out = assets.get(run.output.get("asset_id") or "")
     return RunSummary(
         id=run.id, recipe=run.recipe, recipe_name=recipe.name if recipe else run.recipe, title=run.title,
         status=run.status.value, error=run.error,
@@ -231,12 +232,27 @@ def _is_uuid(value: str) -> bool:
     return True
 
 
+def _made(run: PipelineRun, steps: Sequence[PipelineStep]) -> dict[str, Any] | None:
+    """What a run that hasn't ended has made already: its video is there to watch while it still asks about the thumbnail."""
+    recipe = get_recipe(run.recipe)
+    if recipe is None or run.status in (RunStatus.succeeded, RunStatus.failed):
+        return None
+    try:
+        inp = recipe.Input.model_validate(run.input)
+    except ValidationError:  # saved by a version whose settings have changed since
+        return None
+    return recipe.result(inp, settled_outputs({st.key: st for st in steps}))
+
+
 async def run_out(session: AsyncSession, run: PipelineRun) -> RunOut:
     steps = (await session.execute(select(PipelineStep).where(PipelineStep.run_id == run.id)
                                    .order_by(PipelineStep.sort, PipelineStep.created_at))).scalars().all()
     gens = {g.id: g for g in (await session.execute(select(Generation).where(
         Generation.id.in_([s.generation_id for s in steps if s.generation_id])))).scalars()} if steps else {}
-    ids: list[str | None] = [run.output.get("asset_id")]
+    made = _made(run, steps)
+    output = made or run.output
+    files = {k.removesuffix("_asset_id"): v for k, v in output.items() if k.endswith("_asset_id") and v != output.get("asset_id")}
+    ids: list[str | None] = [output.get("asset_id"), *files.values()]
     for st in steps:
         ids += [st.output.get("asset_id"), *st.output.get("asset_ids", []), earlier_take(st).get("asset_id")]
         if st.kind == StepKind.checkpoint:  # pick options are asset ids; approve options are plain words
@@ -264,8 +280,11 @@ async def run_out(session: AsyncSession, run: PipelineRun) -> RunOut:
 
     visible = [st for st in steps if st.status != StepStatus.skipped]
     done = sum(st.status == StepStatus.succeeded for st in visible)
-    base = _summary(run, assets, (done, len(visible)), await run_spent(session, run))
-    return RunOut(**base.model_dump(), input=run.input, output=run.output, steps=[step_out(st) for st in visible])
+    base = _summary(run, assets.get(output.get("asset_id") or ""), (done, len(visible)), await run_spent(session, run))
+    return RunOut(**base.model_dump(), input=run.input, output=output, steps=[step_out(st) for st in visible],
+                  # until a change has made a new one, what there is is the version before it
+                  output_current=run.status == RunStatus.succeeded or output.get("asset_id") != run.output.get("asset_id"),
+                  files={k: asset_out(assets[v]) for k, v in files.items() if v in assets})
 
 
 async def _owned(session: AsyncSession, user: User, run_id: uuid.UUID, lock: bool = False) -> PipelineRun:

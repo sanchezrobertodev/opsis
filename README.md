@@ -45,7 +45,7 @@ three short films in it.
 | **Edit video, Motion control, Motion transfer** | Change or restyle a clip by instruction, stack camera moves from a library of 65, copy a performance onto a character |
 | **Object swap, Face swap** | Click an object, track it through the clip and replace it; swap a face in a picture or a clip |
 | **Characters** | Design a person or a creature from picture tiles and a picture style, or start from a photo or a sentence (Claude fills in the traits) or one of eight starter characters; lock the traits you like and randomize the rest, then `@mention` them in any prompt; looks (an outfit or another style, `@maya:winter`), casts of characters for group shots (`@crew`), reference, expression and pose sheets, trained LoRA identities (Wan 2.2 or FLUX 3 Klein, one of each); export one as a zip and import it into another studio; a profile (personality, how they talk, catchphrases) the script writers keep them in, a likeness check of any take by Claude, and one-click actions: put them in a location, make a rigged 3D figure of them, have them say hello |
-| **Faceless Studio** | A topic becomes a narrated short: script review, shots, voice, music, captions, thumbnail |
+| **Faceless Studio** | A topic becomes a narrated short: script review, shots, voice, music, captions, thumbnail, and what to post it with |
 | **Cinema Studio** | Script to storyboard to takes to a timed cut, with an AI director chat and dialogue lip-sync |
 | **3D blocking and Worlds** | Block a scene with 3D models in Gaussian-splat worlds, then re-render the passes as live action |
 | **Lipsync, voices, music, dubbing** | Talking shots, cloned voices, songs, dubbing into other languages |

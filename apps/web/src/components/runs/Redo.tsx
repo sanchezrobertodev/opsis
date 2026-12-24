@@ -11,23 +11,25 @@ const AND = new Intl.ListFormat("en", { type: "conjunction" });
 /** A line of narration: it's read, where everything else is made. */
 export const isLine = (step: Step) => step.key.startsWith("voice");
 
-/** Whether a take can be made again: finished or failed, and not in a canceled run (a retry brings that back first). */
+const verb = (step: Step) => (isLine(step) ? "Read" : step.kind === "llm" ? "Write" : "Make");
+
+/** Whether a take, or the posting texts, can be made again: finished or failed, and not in a canceled run (a retry
+ * brings that back first). */
 export const canRedo = (run: Run, step: Step) =>
-  step.kind === "generate" && run.status !== "canceled" && ["succeeded", "failed"].includes(step.status)
+  (step.kind === "generate" || step.key === "post") && run.status !== "canceled" && ["succeeded", "failed"].includes(step.status)
   && step.assets[0]?.kind !== "subtitle";
 
 /** Makes one take of a run again, with the same words or others, or goes back to the one before it. */
 export function Redo({ run, step }: { run: Run; step: Step }) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<string | null>(null); // kept when a stray click closes the dialog
-  const verb = isLine(step) ? "Read" : "Make";
   return (
     <>
       <Button type="button" size="sm" tone="ghost" className="shrink-0 whitespace-nowrap"
-              aria-label={`${verb} ${step.label} again`} onClick={() => setOpen(true)}>
-        {verb} again
+              aria-label={`${verb(step)} ${step.label} again`} onClick={() => setOpen(true)}>
+        {verb(step)} again
       </Button>
-      <Dialog open={open} onClose={() => setOpen(false)} title={`${verb} ${step.label} again`}>
+      <Dialog open={open} onClose={() => setOpen(false)} title={`${verb(step)} ${step.label} again`}>
         <RedoForm run={run} step={step} draft={draft} setDraft={setDraft} close={() => setOpen(false)} />
       </Dialog>
     </>
@@ -56,7 +58,7 @@ function RedoForm({ run, step, draft, setDraft, close }: {
     asked && "You’ll see it before its clip is made.",
     line && !also.length && run.steps.some((s) => s.key === `clip${shot}`)
       && "Its clip stays, slowed or cut to the new reading.",
-    step.status === "succeeded" && "If the new one doesn’t work out, this one stays.",
+    step.status === "succeeded" && "If that doesn’t work out, what you have stays.",
   ].filter(Boolean);
   return (
     <div className="flex flex-col gap-4">
@@ -79,7 +81,7 @@ function RedoForm({ run, step, draft, setDraft, close }: {
         <Button type="button" tone="ghost" onClick={close}>Cancel</Button>
         <Button type="button" tone="primary" onClick={() => send(body)}
                 disabled={redo.isPending || body.prompt === "" || Boolean(quote.error)}>
-          {line ? "Read again" : "Make again"}{quotePrice(quote) && ` · ${quotePrice(quote)}`}
+          {verb(step)} again{quotePrice(quote) && ` · ${quotePrice(quote)}`}
         </Button>
       </div>
       {step.earlier && step.status === "succeeded" && (

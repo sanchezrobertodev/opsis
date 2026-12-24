@@ -23,6 +23,7 @@ from studio.faceless.writer import (
     block_seconds,
     plan_blocks,
     song_text,
+    write_post,
     write_script,
     write_song,
 )
@@ -119,6 +120,12 @@ async def faceless_song(session: AsyncSession, run: PipelineRun, step: PipelineS
     song = res.output
     return {"title": song.title, "script": song_text(song), "song": song.model_dump(), "model": res.model,
             "cost_usd": float(res.cost_usd)}
+
+
+async def video_post(session: AsyncSession, run: PipelineRun, step: PipelineStep) -> dict[str, Any]:
+    """What to post the finished video with (`recipes/common.py:post_step`)."""
+    res = await write_post(session, run.user_id, title=step.input["title"], script=step.input["script"])
+    return {**res.output.model_dump(), "model": res.model, "cost_usd": float(res.cost_usd)}
 
 
 async def find_star(session: AsyncSession, user_id: uuid.UUID, slug: str) -> tuple[Element | None, str | None]:
@@ -240,4 +247,5 @@ LLM_OPS: dict[str, LLMOp] = {
     "vlog_script": _guarded(vlog_script),
     "music_video_plan": _guarded(music_video_plan),
     "music_video_lyrics": _guarded(music_video_lyrics),
+    "video_post": _guarded(video_post),
 }

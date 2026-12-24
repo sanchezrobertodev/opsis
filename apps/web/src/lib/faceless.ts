@@ -8,6 +8,9 @@ export type FacelessStyle = Schemas["StyleOut"];
 export type Channel = Schemas["ChannelOut"];
 export type TopicIdea = Schemas["TopicOut"];
 
+/** What a video made to look real says in its corner. */
+export const AI_LABEL = "AI-generated";
+
 /** The episode settings a channel can preset (the faceless recipe's input, minus topic, script and title). */
 export type EpisodeSettings = {
   format: "stills" | "motion" | "song";
@@ -27,6 +30,10 @@ export type EpisodeSettings = {
   music: boolean;
   music_model: string;
   captions: boolean;
+  /** Small words kept in a corner of the video, such as `AI_LABEL`; none if empty. */
+  ai_label: string;
+  /** Claude also writes what to post it with. */
+  posting_kit: boolean;
   thumbnail: boolean;
   review_script: boolean;
   /** Motion: stops once the pictures are drawn, before any clip is paid for. */
