@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { LoaderCircle, RefreshCw } from "lucide-react";
 import Link from "next/link";
 import { useState, useSyncExternalStore } from "react";
@@ -26,7 +26,8 @@ const CLAUDE_ROLES = [
   ["llm_fast_model", "Prompt help", "Enhance, topic ideas, rewording a refused prompt"],
 ] as const;
 
-/** Settings › General: which modes generations and Claude run in, the look, and whether the studio's parts are up. */
+/** Settings › General: which modes generations and Claude run in, messages on the phone, the look, and whether the
+ * studio's parts are up. */
 export function GeneralSettings() {
   const { data: budget } = useBudget();
   const update = useUpdateBudget();
@@ -95,9 +96,82 @@ export function GeneralSettings() {
           </div>
         )}
       </section>
+      <Phone />
       <Appearance />
       <Status />
     </>
+  );
+}
+
+/** A topic of 60 random bits: knowing its name is all it takes to read it. */
+const newTopic = () => `https://ntfy.sh/opsis-${
+  [...crypto.getRandomValues(new Uint8Array(12))].map((b) => (b % 32).toString(32)).join("")}`;
+
+/** Where messages about runs are posted: an address the ntfy app on the user's phone listens to. */
+function Phone() {
+  const qc = useQueryClient();
+  const { data } = useQuery({ queryKey: ["phone"], queryFn: () => unwrap(api.GET("/settings/phone")) });
+  const [draft, setDraft] = useState<string | null>(null);
+  const save = useMutation({
+    mutationFn: (url: string) => unwrap(api.PUT("/settings/phone", { body: { url } })),
+    onSuccess: (saved) => {
+      qc.setQueryData(["phone"], saved);
+      setDraft(null);
+      toast(saved.url ? "A test message is on its way to your phone" : "No more messages on your phone");
+    },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "Couldn't save the address"),
+  });
+  if (!data) return null;
+  const url = draft ?? data.url;
+  return (
+    <section className="space-y-4" aria-labelledby="phone-title">
+      <div>
+        <h2 id="phone-title" className="type-title text-xl">Messages on your phone</h2>
+        <p className="mt-1 text-xs text-muted">
+          When a run has a question for you, is done or fails, and you haven&rsquo;t touched it for three minutes.
+        </p>
+      </div>
+      <form
+        className="space-y-4 rounded-[var(--radius-panel)] bg-panel p-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          save.mutate(url.trim());
+        }}
+      >
+        <Field label="Address of your ntfy topic" htmlFor="phone-url">
+          <input
+            id="phone-url"
+            type="url"
+            value={url}
+            onChange={(e) => setDraft(e.target.value)}
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="https://ntfy.sh/your-topic"
+            className="h-10 min-w-0 rounded-[var(--radius-control)] border border-line-soft bg-bay px-3 text-sm text-chalk outline-none placeholder:text-faint focus:border-tungsten/60"
+          />
+        </Field>
+        <p className="text-xs leading-relaxed text-muted">
+          Get the free{" "}
+          <a href="https://docs.ntfy.sh/subscribe/phone/" target="_blank" rel="noreferrer" className="underline hover:text-chalk">
+            ntfy app
+          </a>{" "}
+          and subscribe to the same topic in it. Anyone who knows the address can read what&rsquo;s sent there, so pick a name
+          nobody would guess. A message says what kind of run it is and links to it, never what it&rsquo;s about.
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <Button type="submit" size="sm" tone="primary" disabled={!url.trim() || save.isPending}>
+            {url === data.url ? "Send a test" : "Save and send a test"}
+          </Button>
+          {data.url ? (
+            <Button type="button" size="sm" tone="ghost" disabled={save.isPending} onClick={() => save.mutate("")}>
+              Stop the messages
+            </Button>
+          ) : (
+            <Button type="button" size="sm" tone="ghost" onClick={() => setDraft(newTopic())}>Make one up</Button>
+          )}
+        </div>
+      </form>
+    </section>
   );
 }
 

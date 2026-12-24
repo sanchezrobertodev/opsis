@@ -420,6 +420,10 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
   (`recipes/common.py:look_first`) once every picture and line is done, which the clips, and any score, wait for. Off in
   the input's own default, so a run made before it isn't stopped; the Faceless page and the templates turn it on. Its
   input holds the pictures' ids, so one drawn again is asked about again.
+- A message on the user's phone (`studio/phone.py`; `PUT /settings/phone`, kept in `users.settings`; Settings > General):
+  when a run stops (`worker/tasks/pipeline.py:advance`), `pipeline.message` posts to their ntfy topic once they haven't
+  touched it for three minutes, unless it has gone on since. It names the recipe and the question and links to the run,
+  never its title, words or error: a public topic can be read by whoever knows its name.
 - An answer's price: `GET /pipelines/{id}/checkpoints/{key}/estimate` plans the run as if it were answered and prices
   the steps still to make (`engine.still_to_make`; what a later step decides isn't in it). Answering checks that against
   the run's cap like a retry does (`needs_cap_usd`, and `cap_usd` raises it), since a clip that doesn't fit would

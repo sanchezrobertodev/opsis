@@ -10,6 +10,7 @@ import shutil
 from datetime import datetime
 from decimal import Decimal
 
+import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from sqlalchemy import exists, func, select, text
@@ -17,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 from sse_starlette.sse import EventSourceResponse
 
+from studio import phone
 from studio.api.deps import current_user, get_session
 from studio.api.schemas import (
     BalanceOut,
@@ -25,6 +27,7 @@ from studio.api.schemas import (
     ClaudeModelOut,
     HealthOut,
     LocalEngineOut,
+    PhoneSettings,
     ReconcileOut,
     RouteBillOut,
     SpendBreakdown,
@@ -141,6 +144,31 @@ def _budget_out(s: guard.SpendSummary, m: modes.Modes) -> BudgetOut:
                        for model in modes.claude_models()],
         live_route_allowlist=sorted(settings.live_routes),
     )
+
+
+@router.get("/settings/phone", response_model=PhoneSettings)
+async def get_phone(user: User = Depends(current_user)) -> PhoneSettings:
+    return PhoneSettings(url=phone.address(user))
+
+
+@router.put("/settings/phone", response_model=PhoneSettings, responses={422: {"description": "Can't send there"}})
+async def save_phone(body: PhoneSettings, session: AsyncSession = Depends(get_session),
+                     user: User = Depends(current_user)) -> PhoneSettings:
+    """Where to post messages about runs (studio/phone.py). A test message goes there first, and the address is saved only
+    if that was taken; an empty one stops the messages."""
+    url = body.url.strip()
+    if url:
+        if not re.fullmatch(r"https?://[^\s/]+/\S+", url):
+            raise HTTPException(422, "paste the whole address, such as https://ntfy.sh/your-topic")
+        try:
+            await phone.send(url, "Opsis", "Messages about your runs arrive here.", "/runs")
+        except httpx.HTTPStatusError as exc:
+            raise HTTPException(422, f"that address didn't take a message (it answered {exc.response.status_code})") from None
+        except (httpx.HTTPError, httpx.InvalidURL):
+            raise HTTPException(422, "nothing answered at that address; check it for a typo") from None
+    user.settings = {**user.settings, "phone_url": url}
+    await session.commit()
+    return PhoneSettings(url=url)
 
 
 @router.get("/budget", response_model=BudgetOut, tags=["budget"])
