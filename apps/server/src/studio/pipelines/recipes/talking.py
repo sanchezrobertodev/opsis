@@ -19,7 +19,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from studio.db.models import StepKind
-from studio.director.elements import PORTRAIT_ORDER, SLUG, UNATTACHED_VIEWS
+from studio.director.elements import PORTRAIT_ORDER, UNATTACHED_VIEWS, Handle
 from studio.media.speech import CHARS_PER_SECOND
 from studio.pipelines.recipe import PlannedJob, Recipe, Settled, StepSpec, ok
 from studio.pipelines.recipes.common import mode_with_op
@@ -53,7 +53,7 @@ class LipsyncChoice(BaseModel):
 
 class TalkingShotInput(BaseModel):
     image_asset_id: uuid.UUID | None = Field(None, description="A portrait, picture or character still to animate")
-    character: str | None = Field(None, pattern=SLUG, description="Or a saved character's handle: their main picture "
+    character: Handle | None = Field(None, description="Or a saved character's handle: their main picture "
                                   "speaks, in their saved voice unless `voice` is given")
     resolved_for: str | None = Field(None, description="Filled in: the handle the picture and voice were taken for")
     video_asset_id: uuid.UUID | None = Field(None, description="Or a clip whose mouth is re-timed to the speech")

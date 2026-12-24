@@ -31,7 +31,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field, model_validator
 
 from studio.db.models import StepKind
-from studio.director.elements import SLUG
+from studio.director.elements import Handle
 from studio.faceless.catalog import get_catalog
 from studio.faceless.writer import (
     LINES_PER_SECTION,
@@ -104,7 +104,7 @@ class FacelessInput(BaseModel):
     review_pictures: LookFirst = False
     open_seconds: float = Field(0, ge=0, le=10, description="Open on this many seconds of picture and sound before the "
                                 "narration starts (0: it starts at once; not for songs)")
-    character: str | None = Field(None, pattern=SLUG, description="A saved character's @handle who stars: its "
+    character: Handle | None = Field(None, description="A saved character's @handle who stars: its "
                                   "pictures keep its look in every shot it appears in")
     max_seconds: float | None = Field(None, ge=10, le=600, description="Stops before the clips and the cut when the "
                                       "voiced narration makes the episode over a tenth longer than this (not for songs)")

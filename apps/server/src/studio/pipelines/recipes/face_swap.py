@@ -18,7 +18,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from studio.db.models import StepKind
-from studio.director.elements import PORTRAIT_ORDER, SLUG, UNATTACHED_VIEWS
+from studio.director.elements import PORTRAIT_ORDER, UNATTACHED_VIEWS, Handle
 from studio.pipelines.recipe import PlannedJob, Recipe, Settled, StepSpec, ok
 from studio.pipelines.recipes.common import mode_with_op
 from studio.registry.loader import Registry
@@ -37,7 +37,7 @@ class FaceSwapInput(BaseModel):
     picture_asset_id: uuid.UUID | None = Field(None, description="A picture with a person")
     video_asset_id: uuid.UUID | None = Field(None, description="Or a clip with a person")
     face_asset_id: uuid.UUID | None = Field(None, description="A clear photo of the new person's face")
-    character: str | None = Field(None, pattern=SLUG, description="Or a saved character's @handle")
+    character: Handle | None = Field(None, description="Or a saved character's @handle")
     consent: bool = Field(False, description="The people in both agreed to the swap (required)")
     image_model: str = "nano-banana-pro"
     swap_model: str = "pixverse-swap"
