@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import shutil
 from datetime import datetime
 from decimal import Decimal
@@ -63,9 +64,10 @@ REPLAY_LIMIT = 500
 
 
 @router.get("/media/{key:path}", tags=["media"], include_in_schema=False)
-async def media(key: str, user: User = Depends(current_user),
+async def media(key: str, download: str | None = None, user: User = Depends(current_user),
                 session: AsyncSession = Depends(get_session)) -> FileResponse:
-    """Serve stored media with HTTP Range support (video seeking). Keys are scoped to the owner."""
+    """Serve stored media with HTTP Range support (video seeking). Keys are scoped to the owner. `download`: save it under
+    that name instead of opening it (a page on another port can't ask that with the link's own `download`)."""
     await session.close()  # the user is known: don't hold a DB connection while a long clip streams
     storage = get_storage()
     try:
@@ -75,9 +77,12 @@ async def media(key: str, user: User = Depends(current_user),
     # checked on the resolved path, so "u/<me>/../<someone else>" or "u/<me>/../../tmp" can't step out
     if (storage.root / "u" / str(user.id)) not in path.parents or not path.is_file():
         raise HTTPException(404, "not found")
+    name = None
+    if download is not None:
+        name = (re.sub(r'[\s\x00-\x1f<>:"/\\|?*]+', " ", download)[:120].strip(" .") or path.stem) + path.suffix
     # Content is immutable per key, so browsers may cache aggressively. Opened on its own, a file is a sandboxed
     # page that runs no script, whatever is inside it.
-    return FileResponse(path, headers={"Cache-Control": "private, max-age=31536000, immutable",
+    return FileResponse(path, filename=name, headers={"Cache-Control": "private, max-age=31536000, immutable",
                                        "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox"})
 
 

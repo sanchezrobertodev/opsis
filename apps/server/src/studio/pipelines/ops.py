@@ -210,10 +210,11 @@ async def narrated_cut(session: AsyncSession, run: PipelineRun, step: PipelineSt
 
 
 async def captions(session: AsyncSession, run: PipelineRun, step: PipelineStep) -> dict[str, Any]:
-    """Burn captions into a narrated cut from the narration's word timings; also keep them as an SRT."""
+    """Burn captions into a narrated cut from the narration's word timings; also keep them as an SRT. `label`: small
+    words kept in a corner too, or alone when no `voices` are given."""
     inp = step.input
     (video,) = await _assets(session, run, [inp["video"]])
-    voices = await _assets(session, run, inp["voices"])
+    voices = await _assets(session, run, inp.get("voices", []))
     style = get_catalog().style(inp.get("style", ""))
     look = style.caption if style else CaptionLook()
     if inp.get("sung"):  # a song: its lines, each in its share of the section after the bar of lead-in
@@ -226,29 +227,33 @@ async def captions(session: AsyncSession, run: PipelineRun, step: PipelineStep) 
         items = cues(place_words(words, inp["starts"]), max_chars=look.max_chars)
     else:
         words = [(v.metadata_ or {}).get("alignment", {}).get("words") or fit_words(text, _seconds(v))
-                 for v, text in zip(voices, inp["narrations"], strict=True)]
-        items = cues(place_words(words, inp["starts"]), max_chars=look.max_chars)
-    if not items:
+                 for v, text in zip(voices, inp.get("narrations", []), strict=True)]
+        items = cues(place_words(words, inp.get("starts", [])), max_chars=look.max_chars)
+    if not items and voices:
         raise StepFailed("the narration has no words to caption")
     storage = get_storage()
     work = storage.temp_dir() / f"captions-{uuid7().hex}"
     work.mkdir(parents=True)
     try:
-        srt_path = work / "captions.srt"
-        srt_path.write_text(to_srt(items), encoding="utf-8")
         dest = work / "captioned.mp4"
         await burn_captions(storage.path_for(video.storage_key),
-                            to_ass(items, look, video.width or 1920, video.height or 1080), dest, work)
+                            to_ass(items, look, video.width or 1920, video.height or 1080, inp.get("label", "")),
+                            dest, work)
         title = inp.get("title") or video.title or run.title
-        srt = await save_derived(session, run.user_id, srt_path, kind=AssetKind.subtitle, source=AssetSource.pipeline,
-                                 title=f"Captions: {title}", parents=[(video.id, "captions_for")],
-                                 pipeline_run_id=run.id, metadata={"cues": len(items)})
+        srt = None
+        if items:
+            srt_path = work / "captions.srt"
+            srt_path.write_text(to_srt(items), encoding="utf-8")
+            srt = await save_derived(session, run.user_id, srt_path, kind=AssetKind.subtitle, source=AssetSource.pipeline,
+                                     title=f"Captions: {title}", parents=[(video.id, "captions_for")],
+                                     pipeline_run_id=run.id, metadata={"cues": len(items)})
         out = await save_derived(session, run.user_id, dest, kind=AssetKind.video, source=AssetSource.pipeline,
-                                 title=title, parents=[(video.id, "captioned_from"), (srt.id, "captions")],
-                                 pipeline_run_id=run.id, metadata={"recipe": run.recipe, "captions": str(srt.id)})
+                                 title=title, pipeline_run_id=run.id,
+                                 parents=[(video.id, "captioned_from"), *([(srt.id, "captions")] if srt else [])],
+                                 metadata={"recipe": run.recipe, **({"captions": str(srt.id)} if srt else {})})
     finally:
         shutil.rmtree(work, ignore_errors=True)
-    return {"asset_id": str(out.id), "subtitle_asset_id": str(srt.id), "derive": [str(out.id)]}
+    return {"asset_id": str(out.id), "subtitle_asset_id": str(srt.id) if srt else None, "derive": [str(out.id)]}
 
 
 async def extract_audio(session: AsyncSession, run: PipelineRun, step: PipelineStep) -> dict[str, Any]:

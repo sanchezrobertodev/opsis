@@ -20,6 +20,7 @@ import { ScriptReview, WrittenParts } from "@/components/faceless/ScriptReview";
 import { CheckAgain } from "@/components/takes/CheckAgain";
 import { Button, LoadFailed } from "@/components/ui/controls";
 import { ChangeVideo } from "./ChangeVideo";
+import { Files, Posting } from "./Finished";
 import { PicturesReview } from "./PicturesReview";
 import { canRedo, Redo } from "./Redo";
 import { asQuote, type Quote, quotePrice, quoteText } from "./RunQuote";
@@ -31,7 +32,6 @@ const OUTPUT_TEXT: Record<string, string> = {
   compare: "The take you kept.",
   keyframe: "The animated shot; its opening frame is in the library too.",
   object_swap: "The take you kept. The other takes and the tracked mask are in the library too.",
-  faceless: "The finished episode. The clean master, the captions file and the thumbnail are in the library too.",
   character_figure: "The 3D figure, with its skeleton when it could be rigged.",
 };
 
@@ -53,17 +53,20 @@ export function RunDetail({ id }: { id: string }) {
   // pictures, then the thumbnail pick, which holds nothing up)
   const asking = run.steps.filter((s) => s.kind === "checkpoint" && s.status === "waiting")
     .sort((a, b) => b.depends_on.length - a.depends_on.length);
+  const list = (steps: Step[], className: string) => steps.length > 0 && (
+    <ol className={cn("flex max-w-3xl flex-col gap-2", className)}>
+      {steps.map((s) => <StepRow key={s.key} run={run} step={s} />)}
+    </ol>
+  );
   return (
     <div className="grid h-full grid-cols-1 lg:grid-cols-[1fr_380px]">
       <div className="min-h-0 overflow-y-auto p-6 scrollbar-quiet">
         <RunHeader run={run} />
         <Output run={run} />
+        {list(asking, "mt-4")}
+        <Posting run={run} />
         <ChangeVideo run={run} />
-        <ol className="mt-8 flex max-w-3xl flex-col gap-2">
-          {[...asking, ...run.steps.filter((s) => !asking.includes(s))].map((s) => (
-            <StepRow key={s.key} run={run} step={s} />
-          ))}
-        </ol>
+        {list(run.steps.filter((s) => !asking.includes(s)), asking.length > 0 && !run.output_asset ? "mt-2" : "mt-8")}
       </div>
       <aside className="border-t border-line-soft p-5 text-xs lg:border-t-0 lg:border-l">
         <dl className="tabular grid grid-cols-[auto_1fr] gap-x-4 gap-y-2">
@@ -160,6 +163,8 @@ function RunHeader({ run }: { run: Run }) {
 function Output({ run }: { run: Run }) {
   const out = run.output_asset;
   if (!out) return null;
+  // a tall video shows whole, with its downloads in sight
+  const fits = out.width && out.height ? { maxWidth: `${Math.round((75 * out.width) / out.height)}dvh` } : undefined;
   // a GLB (a character's 3D figure): its library picture once one is drawn, and where to use it
   const model = out.kind === "model3d";
   return (
@@ -172,7 +177,10 @@ function Output({ run }: { run: Run }) {
             : <Box className="size-8 text-faint" aria-hidden />}
         </span>
       ) : (
-        <Media asset={out} className="w-full rounded-[var(--radius-frame)]" />
+        <>
+          <div style={fits}><Media asset={out} className="w-full rounded-[var(--radius-frame)]" /></div>
+          <Files run={run} asset={out} />
+        </>
       )}
       <p className="mt-2 text-xs text-muted">
         {OUTPUT_TEXT[run.recipe] ?? "The result."}{" "}
@@ -185,9 +193,9 @@ function Output({ run }: { run: Run }) {
         <Link href="/library" className="text-chalk underline">
           Open the library
         </Link>{" "}
-        to download or reuse it.
+        to reuse it.
       </p>
-      {run.status !== "succeeded" && (
+      {!run.output_current && (
         <p className="mt-1 text-xs text-tungsten">
           This is how it was before the change. {run.status === "failed" ? "The new version didn’t work out."
             : run.status === "canceled" ? "The new version was stopped." : "The new version takes its place once it’s done."}

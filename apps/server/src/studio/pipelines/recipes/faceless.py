@@ -52,12 +52,17 @@ from studio.media.speech import CHARS_PER_SECOND
 from studio.pipelines.recipe import PlannedJob, Recipe, Settled, StepSpec, ok
 from studio.pipelines.recipes.common import (
     LOOPED,
+    AiLabel,
     Footage,
     LookFirst,
+    PostingKit,
+    burn_in,
     clip_params,
+    finished_video,
     look_first,
     mode_with_op,
     music_params,
+    post_step,
     shown,
     start_frame_mode,
     text_mode,
@@ -92,6 +97,8 @@ class FacelessInput(BaseModel):
     music: bool = True
     music_model: str = "eleven-music"
     captions: bool = True
+    ai_label: AiLabel = ""
+    posting_kit: PostingKit = False
     thumbnail: bool = True
     review_script: bool = Field(True, description="Stop for approval once the script is written")
     review_pictures: LookFirst = False
@@ -237,7 +244,9 @@ class FacelessRecipe(Recipe):
     def claude_calls(self, inp: FacelessInput) -> list[str]:
         song = inp.format == "song"
         written = [] if inp.script and inp.script.strip() else ["faceless.song" if song else "faceless.script"]
-        return written if song else [*written, "faceless.plan"]  # a song's pictures come with its lyrics
+        if not song:  # a song's pictures come with its lyrics
+            written.append("faceless.plan")
+        return [*written, "video.post"] if inp.posting_kit else written
 
     def jobs(self, inp: FacelessInput, reg: Registry) -> list[PlannedJob]:
         if inp.format == "song":
@@ -348,6 +357,7 @@ class FacelessRecipe(Recipe):
             if ok(settled, "review") is None:
                 return specs
             before_plan = ("review",)
+        specs += post_step(inp.posting_kit, title, script, before_plan)
         if song:
             lyrics = self._song(inp, settled, title)
             return specs + (self._song_steps(inp, settled, reg, lyrics, title, before_plan) if lyrics else [])
@@ -432,12 +442,11 @@ class FacelessRecipe(Recipe):
             "music": music["asset_id"] if music else None,
             **({"clip_sound_db": CLIP_SOUND_DB} if inp.clip_sound and inp.format == "motion" else {})}, deps))
         cut = ok(settled, "cut")
-        if inp.captions and cut:
-            specs.append(StepSpec("captions", StepKind.local, "Burn in captions", {
-                "op": "captions", "video": cut["asset_id"], "voices": [v["asset_id"] for v in voices if v],
+        if cut:
+            specs += burn_in("Burn in captions", cut["asset_id"], {
+                "voices": [v["asset_id"] for v in voices if v],
                 "narrations": [v.get("prompt") or b["narration"] for v, b in zip(voices, blocks, strict=True) if v],
-                "starts": cut["starts"][-len(blocks):], "style": style.id,
-                "title": title}, ("cut",)))
+                "starts": cut["starts"][-len(blocks):]} if inp.captions else None, inp.ai_label, style=style.id, title=title)
         return specs
 
     def voice_params(self, inp: FacelessInput, reg: Registry, theme: Any) -> dict[str, Any]:
@@ -508,11 +517,10 @@ class FacelessRecipe(Recipe):
             "music": None, "gap_s": 0, "tail_s": 0.5},
             ("parts", *(still_key(i) for i in range(1, len(song.sections) + 1)))))
         cut = ok(settled, "cut")
-        if inp.captions and cut:
-            specs.append(StepSpec("captions", StepKind.local, "Burn in the lyrics", {
-                "op": "captions", "video": cut["asset_id"], "voices": parts, "lead_in": SECTION_PAD_S,
-                "sung": [s.lines for s in song.sections], "starts": cut["starts"],
-                "style": style.id, "title": title}, ("cut",)))
+        if cut:
+            specs += burn_in("Burn in the lyrics", cut["asset_id"], {
+                "voices": parts, "lead_in": SECTION_PAD_S, "sung": [s.lines for s in song.sections],
+                "starts": cut["starts"]} if inp.captions else None, inp.ai_label, style=style.id, title=title)
         return specs
 
     def _thumb_steps(self, inp: FacelessInput, settled: Settled, reg: Registry, title: str, world: str, style: str,
@@ -543,26 +551,12 @@ class FacelessRecipe(Recipe):
         return still["asset_id"] if still else None
 
     def result(self, inp: FacelessInput, settled: Settled) -> dict[str, Any] | None:
-        cut = ok(settled, "cut")
-        if cut is None:
-            return None
-        final = ok(settled, "captions") if inp.captions else cut
-        if final is None:
-            return None
-        thumbnail = None
-        if inp.thumbnail:
-            if "thumbs" not in settled:
-                return None
-            thumbs = ok(settled, "thumbs")
-            if thumbs and len(thumbs.get("asset_ids", [])) > 1:
-                pick = ok(settled, "thumb")
-                if pick is None:
-                    return None
-                thumbnail = pick["choice"]
-            elif thumbs:
-                thumbnail = thumbs["asset_id"]
-        return {"asset_id": final["asset_id"], "master_asset_id": cut["asset_id"],
-                "captions_asset_id": final.get("subtitle_asset_id"), "thumbnail_asset_id": thumbnail}
+        made = finished_video(settled, inp.captions or bool(inp.ai_label))
+        thumbs = ok(settled, "thumbs") if inp.thumbnail else None
+        if made and thumbs:  # none yet while it waits to be picked: the video is there to watch meanwhile
+            pick = ok(settled, "thumb") if len(thumbs.get("asset_ids", [])) > 1 else {"choice": thumbs["asset_id"]}
+            return {**made, "thumbnail_asset_id": pick["choice"] if pick else None}
+        return made and {**made, "thumbnail_asset_id": None}
 
 
 def _ref_role(spec: ModelSpec) -> str:

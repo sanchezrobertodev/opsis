@@ -1,6 +1,6 @@
 id: creature-documentary
 name: Creature documentary
-summary: A nature film about a creature of legend, shot like real wildlife footage and narrated by a deep British voice. It opens on the most dramatic moment, keeps the clips' own sound, and shows you the pictures before any clip is paid for.
+summary: A nature film about a creature of legend, shot like real wildlife footage and narrated by a deep British voice. It opens on the most dramatic moment, keeps the clips' own sound, shows you the pictures before any clip is paid for, and says in a corner that it's AI-generated.
 recipe: faceless
 inputs:
   - {key: character, kind: character, label: Your creature (a saved character keeps its look in every shot), optional: true}
@@ -58,4 +58,6 @@ input:
   video_model: "{footage}"
   footage: "{size}"
   aspect_ratio: "{shape}"
+  posting_kit: true
+  ai_label: "Imagined natural history · AI-generated"  # turned off for free on the finished page
 tags: [character, story]

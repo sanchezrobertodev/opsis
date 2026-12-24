@@ -222,6 +222,27 @@ def test_captions_srt_and_ass():
     assert margins(look.model_copy(update={"position": "top"}), 1080, 1920) == ["108", "108", "269"]
     assert "WrapStyle: 0" in to_ass(items, look, 1080, 1920) and "WrapStyle: 2" in ass  # only a tall one breaks lines
 
+    # the label stays up from start to end, clear of the captions and of the phone apps' own parts
+    def label(look) -> list[str]:
+        made = to_ass([], look, 1080, 1920, "Imagined {b1}· AI-generated").splitlines()
+        assert made[-1].startswith("Dialogue: 0,0:00:00.00,9:59:59.00,Label,") and made[-1].endswith(",,Imagined b1· AI-generated")
+        return next(x for x in made if x.startswith("Style: Label")).split(",")[-5:-1]
+
+    assert label(look) == ["7", "108", "108", "269"]  # top left
+    assert label(look.model_copy(update={"position": "top"})) == ["1", "108", "108", "672"]  # bottom left
+    assert "Label,,0,0,0,," not in ass
+
+
+def test_posting_texts_are_held_to_what_the_sites_take():
+    from studio.faceless.writer import Post, fit_post
+
+    post = fit_post(Post(titles=["  ", "The <last> lamp " + "burns " * 30, "b", "c", "d"], description="x" * 6000,
+                         caption="She lit it.", hashtags=["#folk lore", "folklore", "##Lamp!", "#", "a", "b", "c", "d"]))
+    assert len(post.titles) == 3 and post.titles[0].startswith("The last lamp") and len(post.titles[0]) <= 100
+    assert len(post.description) == 4800 and post.caption == "She lit it."
+    assert post.hashtags == ["#folklore", "#Lamp", "#a", "#b", "#c"]
+    assert fit_post(Post(titles=[], description="", caption="", hashtags=[]), "The last lamp").titles == ["The last lamp"]
+
 
 def test_sam_points_become_pixels_and_need_a_size():
     from studio.providers.transforms.segment import sam_points

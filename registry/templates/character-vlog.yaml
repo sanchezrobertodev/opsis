@@ -31,4 +31,5 @@ input:
   review_pictures: true
   footage: "{size}"
   aspect_ratio: "9:16"
+  posting_kit: true
 tags: [character, lipsync, vertical]

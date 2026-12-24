@@ -743,14 +743,14 @@ def _go_on(run: PipelineRun) -> None:
 
 async def redo_step(session: AsyncSession, run: PipelineRun, key: str, *, prompt: str | None = None,
                     earlier: bool = False) -> None:
-    """Make one finished take of a run again, with other words if `prompt` is given, or go back to the take before it
-    (`earlier`). The run goes on from there: its next advance makes again what was made from it and keeps the rest. In a
+    """Make one finished take of a run again (or Claude's posting texts, which nothing is made from), with other words if
+    `prompt` is given, or go back to the take before it (`earlier`). The run goes on from there: its next advance makes again what was made from it and keeps the rest. In a
     run that failed, its other failed steps get another go too. Writes nothing itself, so a change can be priced."""
     recipe, reg = get_recipe(run.recipe), get_registry()
     steps = {st.key: st for st in (await session.execute(
         select(PipelineStep).where(PipelineStep.run_id == run.id))).scalars()}
     st = steps.get(key)
-    if recipe is None or st is None or st.kind != StepKind.generate:
+    if recipe is None or st is None or not (st.kind == StepKind.generate or (st.kind == StepKind.llm and _optional(st))):
         raise LookupError(f"no take {key!r} in this run")
     if run.status == RunStatus.canceled:
         raise ValueError("this run was canceled; retry it first")

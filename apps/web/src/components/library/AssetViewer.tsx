@@ -5,7 +5,7 @@ import { Download, FolderOpen, ImageUp, PersonStanding, Star, StepForward, Trash
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { api, type Asset, ASSET_KIND, mediaUrl, pictureOf, unwrap } from "@/lib/api";
+import { api, type Asset, ASSET_KIND, downloadUrl, mediaUrl, pictureOf, unwrap } from "@/lib/api";
 import { cn, seconds } from "@/lib/cn";
 import { useDraft } from "@/lib/draft";
 import {
@@ -259,8 +259,7 @@ export function AssetViewer({ asset: initial, onClose }: { asset: Asset | null; 
                 {asset.favorite ? "Favorited" : "Favorite"}
               </Button>
               <a
-                href={mediaUrl(asset.url)}
-                download
+                href={downloadUrl(asset)}
                 className="inline-flex h-8 items-center gap-2 rounded-[var(--radius-control)] bg-raised px-3 text-xs font-medium hover:bg-line"
               >
                 <Download className="size-4" aria-hidden />

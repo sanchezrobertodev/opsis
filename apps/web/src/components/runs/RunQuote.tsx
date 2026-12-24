@@ -111,6 +111,7 @@ export const sameRequest = (a: unknown, b: unknown) => JSON.stringify(a) === JSO
 export function quoteText(q: Quote, noun: [string, string]): string {
   if (q.error) return q.error;
   if (q.count == null || q.usd == null) return "Working out the cost…";
+  if (!q.count && q.usd) return `Claude’s writing, about ${usd(q.usd)}${q.mock && !q.charged ? " when live" : ""}`;
   const what = `${q.count} ${q.count === 1 ? noun[0] : noun[1]}`;
   if (!q.usd) return `${what}, free on this route`;
   const writing = q.mock && q.charged ? `; Claude’s writing (${usd(q.charged)}) is billed now`

@@ -158,14 +158,17 @@ def _clean(text: str, upper: bool) -> str:
     return text.upper() if upper else text
 
 
-def to_ass(items: list[Cue], look: CaptionLook, width: int, height: int) -> str:
+def to_ass(items: list[Cue], look: CaptionLook, width: int, height: int, label: str = "") -> str:
+    """`label`: small plain words kept in a corner from start to end (that the video is AI-made)."""
     scale = min(width, height) / 1080
     size = round(look.size * scale)
     outline = max(2, round(4 * scale))
     tall, bottom = height > width, look.position == "bottom"
     # phone apps draw their title and buttons over a tall video: Google asks to keep the bottom 25% and right 10% clear,
     # Meta the bottom 35% and top 14% (their guides for ads, read 2026-12-24)
-    margin_v = round((0.35 if bottom else 0.14) * height if tall else (140 if bottom else 60) * scale)
+    def clear(low: bool) -> int:
+        return round((0.35 if low else 0.14) * height if tall else (140 if low else 60) * scale)
+
     margin_h = round(0.1 * width if tall else 80 * scale)
     align = {"bottom": 2, "middle": 5, "top": 8}[look.position]
     header = "\n".join([
@@ -177,11 +180,15 @@ def to_ass(items: list[Cue], look: CaptionLook, width: int, height: int) -> str:
         "MarginR, MarginV, Encoding",
         f"Style: Default,{look.font},{size},{ass_color(look.color)},{ass_color(look.highlight)},"
         f"{ass_color(look.outline)},{ass_color(look.outline, 0x60)},{-1 if look.bold else 0},0,0,0,100,100,0,0,1,"
-        f"{outline},{max(1, outline // 2)},{align},{margin_h},{margin_h},{margin_v},1",
+        f"{outline},{max(1, outline // 2)},{align},{margin_h},{margin_h},{clear(bottom)},1",
+        # at the top left, or under captions that are up there themselves
+        f"Style: Label,Arial,{round(34 * scale)},{ass_color('#FFFFFF', 0x18)},&H00FFFFFF,{ass_color('#000000', 0x30)},"
+        f"&H00000000,0,0,0,0,100,100,0,0,1,{max(1, round(3 * scale))},0,{1 if look.position == 'top' else 7},"
+        f"{margin_h},{margin_h},{clear(look.position == 'top')},1",
         "", "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
     ])
     hi = ass_color(look.highlight)
-    events = []
+    events = [f"Dialogue: 0,0:00:00.00,9:59:59.00,Label,,0,0,0,,{_clean(label, False)}"] if label else []
     for cue in items:
         words = cue.words
         for j, current in enumerate(words):

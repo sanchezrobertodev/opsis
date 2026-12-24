@@ -3,7 +3,7 @@
 import { Clock3, Coins, Download, FolderOpen, ImageUp, RotateCcw, Star, StepForward, Trash2, UserRoundPlus, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { ApiError, type Asset, type Generation, isActive, mediaUrl, viaOf } from "@/lib/api";
+import { ApiError, type Asset, downloadUrl, type Generation, isActive, mediaUrl, viaOf } from "@/lib/api";
 import { cn, seconds, timecode, usd } from "@/lib/cn";
 import { fillDraft, useDraft } from "@/lib/draft";
 import { retryMedia } from "@/lib/mentions";
@@ -450,8 +450,7 @@ function TakeFooter({
               </IconButton>
             )}
             <a
-              href={mediaUrl(first.url)}
-              download
+              href={downloadUrl(first)}
               aria-label="Download"
               title="Download"
               className="grid size-8 place-items-center rounded-full text-muted hover:bg-raised hover:text-chalk"

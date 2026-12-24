@@ -16,13 +16,20 @@ test("Faceless: a channel saved with a voice since retired shows the one that sp
 
 test("Faceless: suggested topic, edited script, approval, finished captioned episode", async ({ page }) => {
   test.setTimeout(180_000);
+  await page.addInitScript(() => Object.assign(navigator, { // a phone, which hands files to its apps
+    canShare: () => true,
+    share: async (d: ShareData) => { document.title = `Shared ${d.files![0].name}, ${d.files![0].type}`; } }));
   await page.goto("/faceless");
 
   await page.getByRole("button", { name: "Suggest" }).click();
   await page.getByRole("button", { name: /^The keeper of the last lighthouse/ }).click();
   await expect(page.getByLabel("Topic")).toHaveValue("The keeper of the last lighthouse");
 
+  const label = page.getByRole("switch", { name: "AI label" });
+  await page.getByRole("radio", { name: "Wildlife documentary" }).click();
+  await expect(label).toBeChecked(); // it could pass for real footage
   await page.getByRole("radio", { name: "Poster vector" }).click();
+  await expect(label).not.toBeChecked();
   await page.getByRole("switch", { name: "Thumbnail" }).click();
   await page.getByRole("switch", { name: "Music" }).click();
   await expect(page.getByText(/free on mock routes/)).toBeVisible();
@@ -40,6 +47,21 @@ test("Faceless: suggested topic, edited script, approval, finished captioned epi
   await expect(page.getByText(/^\d+ blocks/)).toBeVisible();
   await expect(page.locator("main video").first()).toBeVisible();
   await expect(page.getByText("Burn in captions")).toBeVisible();
+
+  // saved under its own name, handed to another app, and posted with Claude's texts
+  const saved = page.waitForEvent("download");
+  await page.getByRole("link", { name: "Captions file" }).click();
+  expect((await saved).suggestedFilename()).toMatch(/^\S.* \(captions file\)\.srt$/);
+  await page.getByRole("button", { name: "Share" }).click();
+  await page.getByRole("button", { name: "Ready: share it" }).click();
+  await expect(page).toHaveTitle(/^Shared \S.*\.mp4, video\/mp4$/);
+  const post = page.getByRole("region", { name: "Post it" });
+  await expect(post.getByRole("button", { name: /^Copy #?\S/ })).toHaveCount(5); // three titles, a description, a caption
+  await post.getByRole("button", { name: "Write Posting texts again" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: /^Write again · \$/ }).click();
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await expect(page.getByText(/^Done, /)).toBeVisible();
+  await expect(post).toBeVisible();
 });
 
 test("Faceless: animated clips wait until you've looked at the pictures", async ({ page }) => {
@@ -85,10 +107,12 @@ test("Faceless: animated clips wait until you've looked at the pictures", async 
   // the finished video changed in place
   await page.getByText("Change this video").click();
   await page.getByRole("switch", { name: "Captions" }).click();
+  await page.getByRole("switch", { name: "AI label" }).click();
   await page.getByRole("button", { name: "Update the video · free" }).click();
   await expect(page.getByText(/^This is how it was before the change/)).toBeVisible();
   await expect(page.getByText(/^This is how it was before the change/)).toBeHidden({ timeout: 60_000 });
   await expect(page.getByText(/^Done, /)).toBeVisible();
+  await expect(page.getByText("Add the label")).toBeVisible();
 });
 
 test("Faceless: what's set up is kept when you leave, each tab its own, until it's set back", async ({ page, context }) => {
