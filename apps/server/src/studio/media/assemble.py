@@ -137,11 +137,10 @@ async def render_segment(block: Block, seconds: float, dest: Path, *, size: tupl
     length = (info.duration_ms or 0) / 1000 or seconds
     chain = []
     if length < seconds:
-        slow = _slowdown(length, seconds, block.hold)
-        chain.append(f"setpts={slow:.4f}*PTS")
-        if length * slow < seconds:
-            chain.append(f"tpad=stop_mode=clone:stop_duration={seconds - length * slow + 0.2:.3f}")
-    chain += [f"fps={fps}", _cover(w, h), "format=yuv420p"]
+        chain.append(f"setpts={_slowdown(length, seconds, block.hold):.4f}*PTS")
+    # always hold the last frame, and let -t cut it: the file's length can include sound that runs past its picture.
+    # fps before tpad: on ffmpeg 7, setpts leaves the frame rate unknown and tpad then adds nothing
+    chain += [f"fps={fps}", f"tpad=stop_mode=clone:stop_duration={seconds:.3f}", _cover(w, h), "format=yuv420p"]
     await _encode(["-i", str(block.visual), "-vf", ",".join(chain), "-t", f"{seconds:.3f}"], dest, fps)
 
 

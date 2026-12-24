@@ -10,21 +10,24 @@ from studio.registry.mapping import load_hook
 from studio.registry.schema import EnumParam, FloatParam, IntParam, ModelSpec, Route
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
+    from studio.director.library import DirectorLibrary
     from studio.registry.loader import Registry
 
 
-COMFY_ADAPTERS = {"comfy_local", "runpod_comfy"}  # routes whose endpoint names a workflows/comfy template
+COMFY_ADAPTERS = {"comfy_local", "runpod_comfy"}  # routes whose endpoint names a workflow template
+PRICE_MAX_AGE_DAYS = 30  # a price checked longer ago than this is worth checking again (warning only)
 
 
-def _check_workflows(spec: ModelSpec, route: Route, rwhere: str) -> list[str]:
+def _check_workflows(spec: ModelSpec, route: Route, rwhere: str, dirs: tuple[Path, ...]) -> list[str]:
     """A ComfyUI route's template must exist, and every field the route sends must have an input in it."""
-    from studio.config import get_settings
     from studio.providers.comfy_workflows import load_template
 
     errors: list[str] = []
     for mode_id, rm in route.modes.items():
         try:
-            template = load_template(get_settings().comfyui_workflows_dir, rm.endpoint)
+            template = load_template(dirs, rm.endpoint)
         except (FileNotFoundError, ValueError) as exc:
             errors.append(f"{rwhere}: {exc}")
             continue
@@ -85,12 +88,22 @@ def _lint_virtual(reg: Registry, spec: ModelSpec, where: str) -> list[str]:
 
 
 def lint(reg: Registry) -> tuple[list[str], list[str]]:
+    from studio.providers.comfy_workflows import workflow_dirs
+
+    workflows = workflow_dirs(reg.user_files)
     errors: list[str] = []
     warnings: list[str] = []
     route_ids: set[str] = set()
 
+    taken_over: dict[str, str] = {}  # a removed model's id -> the model that says it replaces it
+
     for spec in reg.models.values():
         where = f"model {spec.id}"
+        for old in spec.replaces:  # warnings, so your own copy of a removed model never stops your files from loading
+            if old in reg.models:
+                warnings.append(f"{where}: replaces {old}, which is still here, so {old} runs itself")
+            elif (first := taken_over.setdefault(old, spec.id)) != spec.id:
+                warnings.append(f"{where}: replaces {old}, which {first} already does")
         if spec.kind == "virtual":
             errors.extend(_lint_virtual(reg, spec, where))
         mode_ids = {m.id for m in spec.modes}
@@ -106,6 +119,8 @@ def lint(reg: Registry) -> tuple[list[str], list[str]]:
                 errors.append(f"{where}: param {p.name} default {p.default!r} not in options")
             if isinstance(p, EnumParam) and (extra := set(p.labels) - {str(o) for o in p.options}):
                 errors.append(f"{where}: param {p.name} labels unknown options {sorted(extra)}")
+            if isinstance(p, EnumParam) and (extra := set(p.replaced.values()) - {str(o) for o in p.options}):
+                errors.append(f"{where}: param {p.name} replaces with unknown options {sorted(extra)}")
             if isinstance(p, (IntParam, FloatParam)) and p.default is not None and not p.min <= p.default <= p.max:
                 errors.append(f"{where}: param {p.name} default out of range")
         param_names = {p.name for p in spec.parameters}
@@ -143,7 +158,8 @@ def lint(reg: Registry) -> tuple[list[str], list[str]]:
             if route.sunset and route.enabled:
                 days = (route.sunset - date.today()).days
                 if days <= 30:
-                    warnings.append(f"{rwhere}: provider retires it on {route.sunset} ({max(days, 0)} days)")
+                    when = f"retires it on {route.sunset} ({days} days)" if days > 0 else f"retired it on {route.sunset}"
+                    warnings.append(f"{rwhere}: provider {when}")
             for mode_id, rm in route.modes.items():
                 for name in re.findall(r"\{(\w+)\}", rm.endpoint):
                     if name not in param_names:
@@ -154,10 +170,12 @@ def lint(reg: Registry) -> tuple[list[str], list[str]]:
                         errors.append(f"{rwhere}: mode {mode_id} maps unknown media role {role!r}")
             provider = reg.providers.get(route.provider)
             if provider and provider.adapter in COMFY_ADAPTERS:
-                errors.extend(_check_workflows(spec, route, rwhere))
+                errors.extend(_check_workflows(spec, route, rwhere, workflows))
             if route.provider != "mock":
                 if route.pricing.verified is None:
                     errors.append(f"{rwhere}: pricing needs a `verified` date")
+                elif route.enabled and not _free(route) and (age := overdue(route.pricing.verified)) is not None:
+                    warnings.append(f"{rwhere}: price last checked {route.pricing.verified} ({age} days ago)")
                 if spec.status == "shutdown" and route.enabled:
                     errors.append(f"{rwhere}: shut-down model must not have enabled routes")
 
@@ -167,4 +185,33 @@ def lint(reg: Registry) -> tuple[list[str], list[str]]:
         if not spec.examples:
             warnings.append(f"{where}: no examples (contract/smoke tests skip it)")
 
+    for provider in reg.providers.values():
+        if provider.gpu_usd_per_hour:
+            if provider.gpu_verified is None:
+                warnings.append(f"provider {provider.id}: gpu_usd_per_hour has no `gpu_verified` date")
+            elif (age := overdue(provider.gpu_verified)) is not None:
+                warnings.append(f"provider {provider.id}: GPU prices last checked {provider.gpu_verified} ({age} days ago)")
+
     return errors, warnings
+
+
+def lint_dialects(reg: Registry, lib: DirectorLibrary) -> list[str]:
+    """Wording for one model family (`dialects` on a move, look or style) must name a dialect some model's prompt uses
+    (or `default`), so a misspelt one isn't silently never read."""
+    from studio.director.library import LOOK_SECTIONS
+
+    used = {"default", *(s.prompt.dialect for s in reg.models.values())}
+    return [f"director {section} {item.id}: dialect {d!r} isn't one any model's prompt uses"
+            for section in ("moves", *LOOK_SECTIONS) for item in getattr(lib, section) for d in item.dialects
+            if d not in used]
+
+
+def overdue(verified: date) -> int | None:
+    """Days since a price was checked, when that's past PRICE_MAX_AGE_DAYS."""
+    days = (date.today() - verified).days
+    return days if days > PRICE_MAX_AGE_DAYS else None
+
+
+def _free(route: Route) -> bool:
+    """Routes on your own machine cost nothing, so their price can't go stale."""
+    return route.pricing.basis != "formula" and all(r.usd == 0 for r in route.pricing.rates)

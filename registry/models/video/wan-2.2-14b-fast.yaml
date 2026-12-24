@@ -45,7 +45,7 @@ routes:
         quality: {to: null}
         aspect_ratio: {to: null}
       media: {start_image: start_image}
-    # Billed per GPU second on an RTX PRO 6000 ($3.49/h). The take is charged its run time plus the idle tail at the
+    # Billed per GPU second on an RTX PRO 6000 ($3.69/h). The take is charged its run time plus the idle tail at the
     # rate of the GPU it used, then corrected to RunPod's bill (studio/budget/reconcile.py).
     pricing:
       basis: per_gpu_second
@@ -53,9 +53,9 @@ routes:
       # (wan-core 0.3.0, 2026-10-08: a 480p 3 s take ran 81 s cold, 10 s warm). A ceiling for caps: a warm run costs less, and the
       # hourly reconcile books what RunPod billed.
       quantity: "((10 + 4 * duration) if quality == '480p' else (20 + 12 * duration)) + 60 + 90"
-      rates: [{usd: 0.000969}]
-      verified: 2026-10-06
-      source: RunPod serverless RTX PRO 6000 $3.49/h (get-gpu-type); run time per docs/research/03 (unbenchmarked)
+      rates: [{usd: 0.001025}]
+      verified: 2026-12-10
+      source: RunPod serverless RTX PRO 6000 $3.69/h (get-gpu-type); run time per docs/research/03 (unbenchmarked)
     eta: "(10 + 4 * duration) if quality == '480p' else (20 + 12 * duration)"
     timeout_s: 3600
     output: {path: output.outputs, kind: video}

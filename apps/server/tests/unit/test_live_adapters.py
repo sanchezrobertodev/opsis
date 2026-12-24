@@ -13,7 +13,6 @@ import fal_client
 import httpx
 import pytest
 import respx
-from google.genai import types
 
 from studio.config import get_settings
 from studio.domain.enums import ErrorClass
@@ -65,7 +64,7 @@ def test_extract_outputs_shapes():
 def test_fal_app_base():
     assert app_base("fal-ai/veo3.1/image-to-video") == "fal-ai/veo3.1"
     assert app_base("fal-ai/kling-video/v3/pro/text-to-video") == "fal-ai/kling-video"
-    assert app_base("bytedance/seedance-2.5/text-to-video") == "bytedance/seedance-2.5"
+    assert app_base("bytedance/seedance-2.6/text-to-video") == "bytedance/seedance-2.6"
 
 
 # ---------------------------------------------------------------- Replicate (respx)
@@ -75,7 +74,7 @@ R = "https://api.replicate.com/v1"
 
 @respx.mock
 async def test_replicate_lifecycle(keys, tmp_path):
-    submit = respx.post(f"{R}/models/bytedance/seedance-2.5/predictions").respond(
+    submit = respx.post(f"{R}/models/bytedance/seedance-2.6/predictions").respond(
         201, json={"id": "pred1", "status": "starting"})
     status = respx.get(f"{R}/predictions/pred1")
     status.side_effect = [
@@ -86,7 +85,7 @@ async def test_replicate_lifecycle(keys, tmp_path):
     ]
     respx.get("https://replicate.delivery/x/out.mp4").respond(200, content=b"mp4", headers={"content-type": "video/mp4"})
     a, rt = ReplicateAdapter(), route()
-    res = await a.submit(rt, "bytedance/seedance-2.5", {"prompt": "x", "duration": 4}, client_ref="c")
+    res = await a.submit(rt, "bytedance/seedance-2.6", {"prompt": "x", "duration": 4}, client_ref="c")
     assert json.loads(submit.calls.last.request.content) == {"input": {"prompt": "x", "duration": 4}}
     assert submit.calls.last.request.headers["authorization"] == "Bearer test-key"
     assert (await a.poll(rt, res.job_id)).status == "queued"
@@ -210,9 +209,6 @@ class FakeFal:
             raise self.result_value
         return self.result_value
 
-    async def cancel(self, app, request_id):
-        self.calls.append(("cancel", app, request_id))
-
 
 FQ = "https://queue.fal.run"
 
@@ -235,7 +231,19 @@ async def test_fal_lifecycle(keys):
     done = await a.poll(rt, res.job_id)
     assert done.status == "succeeded" and done.outputs[0].mime == "video/mp4"
     assert done.usage == {"inference_time": 30.5}
-    assert await a.cancel(rt, res.job_id) and fake.calls[-1][0] == "cancel"
+    # only a request still queued is stopped for sure; a running one may finish and bill
+    cancel = respx.put(f"{FQ}/fal-ai/veo3.1/requests/req-1/cancel")
+    for code, stopped in ((200, True), (202, False), (400, False)):
+        cancel.respond(code)
+        assert await a.cancel(rt, res.job_id) is stopped
+    assert cancel.calls.last.request.headers["authorization"] == "Key test-key"
+
+
+async def test_fal_reports_a_cost_the_result_gives(keys):
+    done = await FalAdapter(client=FakeFal([fal_client.Completed(logs=[], metrics={})], result={
+        "images": [{"url": "https://v3.fal.media/files/a.png"}], "usage": {"cost": 0.0412, "input_tokens": 9}})).poll(
+        route(kind="image", path="images"), "google/nano-banana-3::r1")
+    assert done.status == "succeeded" and done.usage == {"cost_usd": 0.0412}
 
 
 @respx.mock
@@ -247,14 +255,17 @@ async def test_fal_errors(keys):
     assert exc.value.error_class == ErrorClass.route_unavailable
 
 
-@respx.mock
-@pytest.mark.parametrize("error, ambiguous", [
-    (httpx.ConnectError("refused"), False),        # never reached fal: safe to try again
+DROPPED = pytest.mark.parametrize("error, ambiguous", [
+    (httpx.ConnectError("refused"), False),        # never reached the provider: safe to try again
     (httpx.ConnectTimeout("slow dns"), False),
-    (httpx.ReadTimeout("t"), True),                # sent, no answer: fal may have queued it
+    (httpx.ReadTimeout("t"), True),                # sent, no answer: the provider may have queued it
     (httpx.RemoteProtocolError("server disconnected"), True),
     (httpx.ReadError("reset"), True),
 ])
+
+
+@respx.mock
+@DROPPED
 async def test_a_dropped_submit_is_never_sent_twice(keys, error, ambiguous):
     submit = respx.post(f"{FQ}/fal-ai/x").mock(side_effect=error)
     with pytest.raises(AmbiguousSubmitError if ambiguous else ProviderError) as exc:
@@ -305,12 +316,8 @@ class FakeGenAI:
         self.generated = []
         self.image_bytes = image_bytes
         self.block = block
-        self.aio = SimpleNamespace(models=SimpleNamespace(generate_videos=self._gen_videos, generate_content=self._gen_content),
+        self.aio = SimpleNamespace(models=SimpleNamespace(generate_content=self._gen_content),
                                    operations=SimpleNamespace(get=self._get), files=SimpleNamespace(download=self._download))
-
-    async def _gen_videos(self, model, prompt, image, config):
-        self.generated.append({"model": model, "prompt": prompt, "image": image, "config": config})
-        return SimpleNamespace(name="models/veo-3.1/operations/op1")
 
     async def _get(self, op):
         return self.ops.pop(0)
@@ -333,23 +340,16 @@ def op(done, videos=None, error=None, filtered=None):
     return SimpleNamespace(done=done, error=error, response=resp, result=resp)
 
 
-async def test_veo_lifecycle_with_frames(tmp_path):
-    img = tmp_path / "f.png"
-    img.write_bytes(b"\x89PNG")
+async def test_google_makes_no_videos_but_an_old_take_can_be_checked(tmp_path):
+    with pytest.raises(ProviderError) as refused:
+        await GoogleGenAIAdapter(client=FakeGenAI()).submit(route(), "veo-3.1", {"prompt": "x"}, client_ref="c")
+    assert refused.value.error_class == ErrorClass.route_unavailable  # another route takes over
     video = SimpleNamespace(video=SimpleNamespace(uri="https://generativelanguage.googleapis.com/v1beta/files/v1:download",
                                                   mime_type="video/mp4"))
     fake = FakeGenAI(ops=[op(False), op(True, videos=[video])])
-    a, rt = GoogleGenAIAdapter(client=fake), route()
-    ref = {"inline": str(img), "mime": "image/png"}
-    res = await a.submit(rt, "veo-3.1-generate-preview", {
-        "prompt": "x", "duration_seconds": 8, "aspect_ratio": "16:9", "resolution": "720p", "seed": 3,
-        "image": ref, "last_frame": ref, "reference_images": [ref]}, client_ref="c")
-    call = fake.generated[0]
-    assert call["image"].image_bytes == b"\x89PNG"
-    assert call["config"].duration_seconds == 8 and call["config"].last_frame is not None
-    assert call["config"].reference_images[0].reference_type == types.VideoGenerationReferenceType.ASSET
-    assert (await a.poll(rt, res.job_id)).status == "running"
-    done = await a.poll(rt, res.job_id)
+    a, rt, job_id = GoogleGenAIAdapter(client=fake), route(), "models/veo-3.1/operations/op1"
+    assert (await a.poll(rt, job_id)).status == "running"
+    done = await a.poll(rt, job_id)
     assert done.status == "succeeded"
     dest = tmp_path / "v.mp4"
     assert await a.download(rt, done.outputs[0], dest, tmp_path) == "video/mp4"
@@ -367,14 +367,37 @@ async def test_nano_banana_is_synchronous_and_multi_image(tmp_path, monkeypatch)
     fake = FakeGenAI()
     a, rt = GoogleGenAIAdapter(client=fake), route(kind="image", path="images")
     a.store.root = tmp_path / "results"
-    res = await a.submit(rt, "gemini-3.1-flash-image", {"prompt": "ramen", "num_images": 2, "resolution": "2k",
+    res = await a.submit(rt, "gemini-nano-banana-3", {"prompt": "ramen", "num_images": 2, "resolution": "2k",
                                                         "aspect_ratio": "16:9"}, client_ref="c")
     assert len(fake.generated) == 2 and fake.generated[0]["config"].image_config.image_size == "2K"
+    assert fake.generated[0]["config"].seed is None  # no seed asked for: none sent
     done = await a.poll(rt, res.job_id)
     assert done.status == "succeeded" and len(done.outputs) == 2
     dest = tmp_path / "i.png"
     await a.download(rt, done.outputs[1], dest, tmp_path)
     assert dest.read_bytes() == b"\x89PNGimg"
+
+
+async def test_nano_banana_keeps_a_set_seed(tmp_path):
+    fake = FakeGenAI()
+    a, rt = GoogleGenAIAdapter(client=fake), route(kind="image", path="images")
+    a.store.root = tmp_path / "results"
+    await a.submit(rt, "gemini-3-pro-image", {"prompt": "ramen", "num_images": 2, "seed": 42}, client_ref="c")
+    assert [g["config"].seed for g in fake.generated] == [42, 43]  # one per picture, so the two still differ
+
+
+@respx.mock
+@DROPPED
+async def test_a_dropped_google_call_is_never_sent_twice(keys, tmp_path, error, ambiguous):
+    """On the SDK's real client, so an upgrade that changes its HTTP library or resends on its own fails here."""
+    call = respx.post("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-image:generateContent")
+    call.mock(side_effect=error)
+    a = GoogleGenAIAdapter()
+    a.store.root = tmp_path / "results"
+    with pytest.raises(ProviderError) as exc:
+        await a.submit(route(kind="image", path="images"), "gemini-3.1-flash-image", {"prompt": "x"}, client_ref="c")
+    assert call.call_count == 1
+    assert exc.value.error_class == ErrorClass.transient and isinstance(exc.value, AmbiguousSubmitError) is ambiguous
 
 
 async def test_a_google_gateway_error_on_submit_is_never_resent(tmp_path):
@@ -384,13 +407,11 @@ async def test_a_google_gateway_error_on_submit_is_never_resent(tmp_path):
         raise genai_errors.ServerError(504, {"error": {"message": "Deadline exceeded", "status": "UNAVAILABLE"}})
 
     fake = FakeGenAI(ops=[])
-    fake.aio.models.generate_videos = fake.aio.models.generate_content = gateway
+    fake.aio.models.generate_content = gateway
     a = GoogleGenAIAdapter(client=fake)
     a.store.root = tmp_path / "results"
-    with pytest.raises(AmbiguousSubmitError):  # Veo may already be rendering (and billing) it
-        await a.submit(route(), "veo-3.1", {"prompt": "x"}, client_ref="c")
-    with pytest.raises(AmbiguousSubmitError):
-        await a.submit(route(kind="image", path="images"), "gemini-3.1-flash-image", {"prompt": "x"}, client_ref="c")
+    with pytest.raises(AmbiguousSubmitError):  # it may be drawn (and billed) already
+        await a.submit(route(kind="image", path="images"), "gemini-nano-banana-3", {"prompt": "x"}, client_ref="c")
     answers = iter([503, 504])
 
     async def mixed(*args, **kwargs):  # an overloaded first call must not hide a later one that may have drawn
@@ -398,7 +419,7 @@ async def test_a_google_gateway_error_on_submit_is_never_resent(tmp_path):
 
     fake.aio.models.generate_content = mixed
     with pytest.raises(AmbiguousSubmitError):
-        await a.submit(route(kind="image", path="images"), "gemini-3.1-flash-image", {"prompt": "x", "num_images": 2},
+        await a.submit(route(kind="image", path="images"), "gemini-nano-banana-3", {"prompt": "x", "num_images": 2},
                        client_ref="c")
     fake.aio.operations.get = gateway
     with pytest.raises(ProviderError) as polled:  # a status read that hit a gateway is only asked again
@@ -409,7 +430,7 @@ async def test_a_google_gateway_error_on_submit_is_never_resent(tmp_path):
 async def test_nano_banana_block_is_moderation(tmp_path):
     a, rt = GoogleGenAIAdapter(client=FakeGenAI(block="IMAGE_SAFETY")), route(kind="image", path="images")
     a.store.root = tmp_path / "results"
-    res = await a.submit(rt, "gemini-3.1-flash-image", {"prompt": "x"}, client_ref="c")
+    res = await a.submit(rt, "gemini-nano-banana-3", {"prompt": "x"}, client_ref="c")
     failed = await a.poll(rt, res.job_id)
     assert failed.status == "failed" and failed.error_class == ErrorClass.moderation
 
@@ -509,6 +530,9 @@ async def test_runpod_hosts_inputs_on_fal_or_inlines_small_images(runpod_key, tm
 # ---------------------------------------------------------------- our own RunPod ComfyUI endpoints (wan-core)
 
 
+ENDPOINT = "https://api.runpod.io/v2/serverless/ep1"
+
+
 @pytest.fixture
 def wan_core(runpod_key, tmp_path, monkeypatch):
     """A RunPodComfyAdapter with a one-node template and a provider spec priced per GPU hour."""
@@ -537,6 +561,7 @@ def wan_core(runpod_key, tmp_path, monkeypatch):
 async def test_runpod_comfy_sends_the_rendered_workflow_and_prices_run_time(wan_core, tmp_path):
     import base64
 
+    respx.get(ENDPOINT).respond(200, json={"workers": {"min": 0, "max": 1}})
     submit = respx.post(f"{RP}/ep1/run").respond(200, json={"id": "j1", "status": "IN_QUEUE"})
     video = base64.b64encode(b"mp4-bytes").decode()
     done = {"status": "COMPLETED", "executionTime": 100_000, "output": {
@@ -592,6 +617,7 @@ async def test_runpod_comfy_gives_big_results_an_upload_slot_and_ingests_from_it
     monkeypatch.setattr(get_settings(), "fal_key", "fal-key")
     initiate = respx.post(url__startswith="https://rest.fal.ai/storage/upload/initiate").respond(200, json={
         "upload_url": "https://v3b.fal.media/files/up/slot0?signature=s", "file_url": "https://v3b.fal.media/files/up/o.mp4"})
+    respx.get(ENDPOINT).respond(200, json={"workers": {"min": 0, "max": 1}})
     submit = respx.post(f"{RP}/ep1/run").respond(200, json={"id": "j5", "status": "IN_QUEUE"})
     res = await wan_core.submit(route(endpoint="t"), "t", {"prompt": "a fox"}, client_ref="abcdef123456")
 
@@ -620,6 +646,7 @@ async def test_runpod_comfy_gives_big_results_an_upload_slot_and_ingests_from_it
 
 @respx.mock
 async def test_runpod_comfy_submits_without_slots_when_fal_cant_make_them(wan_core, monkeypatch):
+    respx.get(ENDPOINT).respond(200, json={"workers": {"min": 0, "max": 1}})
     submit = respx.post(f"{RP}/ep1/run").respond(200, json={"id": "j6", "status": "IN_QUEUE"})
     await wan_core.submit(route(endpoint="t"), "t", {"prompt": "x"}, client_ref="c1")  # no FAL_KEY: no slots
     assert "uploads" not in json.loads(submit.calls.last.request.content)["input"]
@@ -629,6 +656,20 @@ async def test_runpod_comfy_submits_without_slots_when_fal_cant_make_them(wan_co
     res = await wan_core.submit(route(endpoint="t"), "t", {"prompt": "x"}, client_ref="c2")
     assert res.job_id == "ep1::j6" and res.raw["upload_slots"] == 0
     assert "uploads" not in json.loads(submit.calls.last.request.content)["input"]
+
+
+@respx.mock
+async def test_runpod_comfy_never_queues_on_a_paused_endpoint(wan_core):
+    settings = respx.get(ENDPOINT).respond(200, json={"workers": {"min": 0, "max": 0}})
+    submit = respx.post(f"{RP}/ep1/run").respond(200, json={"id": "j7", "status": "IN_QUEUE"})
+    with pytest.raises(ProviderError, match="is paused") as paused:
+        await wan_core.submit(route(endpoint="t"), "t", {"prompt": "x"}, client_ref="c")
+    assert paused.value.error_class == ErrorClass.route_unavailable and not submit.called  # another provider can take it
+
+    # settings that can't be read (a key for this endpoint only, RunPod's API down) don't hold a job back
+    settings.side_effect = [httpx.Response(403, json={"error": "no"}), httpx.ConnectError("down")]
+    for _ in range(2):
+        assert (await wan_core.submit(route(endpoint="t"), "t", {"prompt": "x"}, client_ref="c")).job_id == "ep1::j7"
 
 
 # ---------------------------------------------------------------- World Labs (Marble)

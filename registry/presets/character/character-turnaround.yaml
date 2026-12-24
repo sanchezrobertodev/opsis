@@ -2,7 +2,7 @@ id: character-turnaround
 name: Character turnaround
 category: character
 summary: A front, side and back sheet from a few photos, ready to save as a character.
-model_id: nano-banana-2
+model_id: nano-banana-3
 mode: edit
 inputs:
   - {role: image_references, label: Photos of the character}

@@ -1,0 +1,24 @@
+{
+ "endpoint": "bytedance/omnihuman/v2",
+ "variant": null,
+ "input": {
+  "audio_url": {
+   "type": "string"
+  },
+  "image_url": {
+   "type": "string"
+  },
+  "prompt": {
+   "type": "null|string"
+  }
+ },
+ "required": [
+  "audio_url",
+  "image_url"
+ ],
+ "output": [
+  "duration",
+  "video"
+ ],
+ "deprecated": false
+}

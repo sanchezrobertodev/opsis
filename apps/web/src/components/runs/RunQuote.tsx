@@ -1,10 +1,14 @@
 "use client";
 
-import type { ModelSummary } from "@/lib/api";
+import type { Schemas } from "@opsis/api-client";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "next/navigation";
+import { toast } from "sonner";
+import { api, ApiError, type ModelSummary, noRouteReason, unwrap } from "@/lib/api";
 import { usd } from "@/lib/cn";
 import { useDebounced } from "@/lib/hooks";
 import { useRegistry } from "@/lib/queries";
-import { type RunCreate, useEstimateRun } from "@/lib/runs";
+import { type RunCreate, useEstimateRun, useStartRun } from "@/lib/runs";
 import { Field, Select } from "@/components/ui/controls";
 
 export type Quote = {
@@ -37,16 +41,37 @@ export function useRunQuote(body: RunCreate | null): Quote {
   };
 }
 
+/** What one take of a generation request costs where it would run now (mock mode: what it would cost live), as a
+ * run's quote: a preset's take, or a character placed somewhere. */
+export function useTakeQuote(req: Schemas["PresetRenderOut"] | null): Quote {
+  const est = useQuery({
+    queryKey: ["estimate", req],
+    queryFn: () => unwrap(api.POST("/registry/estimate", {
+      body: { ...req!, direction: req!.direction ?? null, route_policy: "cheapest_healthy" } })),
+    enabled: Boolean(req),
+    retry: false,
+  });
+  const d = req ? est.data : undefined;
+  const chosen = d?.candidates.find((c) => c.route_id === d.chosen_route_id);
+  const noRoute = d && !chosen ? noRouteReason(d.candidates) : null;
+  const error = !req ? null : est.error instanceof Error ? est.error.message : noRoute;
+  const mock = chosen?.is_mock ?? false;
+  return { usd: chosen ? ((mock ? d?.live_reference?.estimate_usd : d?.estimate_usd) ?? null) : null,
+           claude: null, charged: d?.estimate_usd ?? null, count: chosen ? 1 : null, mock, error };
+}
+
 /** Whether two requests are the same, field for field (they're rebuilt on every render). */
 export const sameRequest = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
-/** "8 pictures, about $1.20" (", $0.10 of it Claude's writing" when a run has some); `noun` is [one, many]. */
+/** "8 pictures, about $1.20" (", $0.10 of it Claude's writing" when a run has some); `noun` is [one, many]. With
+ * generation on mock and Claude live, what Claude charges now is said apart from what the rest would cost. */
 export function quoteText(q: Quote, noun: [string, string]): string {
   if (q.error) return q.error;
   if (q.count == null || q.usd == null) return "Working out the cost…";
   const what = `${q.count} ${q.count === 1 ? noun[0] : noun[1]}`;
   if (!q.usd) return `${what}, free on this route`;
-  const writing = q.claude ? `, ${usd(q.claude)} of it Claude’s writing` : "";
+  const writing = q.mock && q.charged ? `; Claude’s writing (${usd(q.charged)}) is billed now`
+    : q.claude ? `, ${usd(q.claude)} of it Claude’s writing` : "";
   return `${what}, about ${usd(q.usd)}${q.mock ? " when live" : ""}${writing}`;
 }
 
@@ -74,4 +99,29 @@ export function ModelSelect({ id, label = "Model", models, recommended, value, o
       <Select id={id} value={value} onChange={onChange} options={options} />
     </Field>
   );
+}
+
+/** Starts a run whose price the button showed, so pressing it confirms that spend, then opens the run. */
+export function useStartQuoted(started: string) {
+  const router = useRouter();
+  const qc = useQueryClient();
+  const start = useStartRun();
+  async function go(body: RunCreate, quote: Quote) {
+    try {
+      const run = await start.mutateAsync({ ...body, confirm_cost_usd: quote.charged });
+      toast.success(started);
+      router.push(`/runs/${run.id}`);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        const now = (err.body as { estimate_usd: number }).estimate_usd;
+        toast.error(`The price changed to about ${usd(now)}. Check it and press again.`);
+        // ask again, so the button shows (and the next press confirms) the new price instead of the old one
+        void qc.invalidateQueries({ queryKey: ["run-estimate"] });
+        void qc.invalidateQueries({ queryKey: ["estimate"] });
+        return;
+      }
+      toast.error(err instanceof Error ? err.message : "Couldn't start it");
+    }
+  }
+  return { go, pending: start.isPending };
 }

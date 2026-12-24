@@ -47,14 +47,14 @@ async def test_a_picture_speaks_a_script_and_a_new_script_redoes_only_voice_and_
     assert est.status_code == 200 and est.json()["generations"] == 2
 
     run = await start(client, "talking_shot", image_asset_id=picture["id"], script=script,
-                      voice={"voice_id": "XrExE9yKIg1WjnnlVkGX"}, models=[{"model_id": "kling-avatar-2"}])
+                      voice={"voice_id": "QtY3JBOUKEB5xzrRfOKc"}, models=[{"model_id": "kling-avatar-2"}])
     await drain(in_memory_queue)
     done = await get(client, run["id"])
     assert done["status"] == "succeeded", done["error"]
     steps = {s["key"]: s for s in done["steps"]}
     assert set(steps) == {"voice", "sync[1:kling-avatar-2]"}
     voice, sync = await generation(steps["voice"]), await generation(steps["sync[1:kling-avatar-2]"])
-    assert voice.request["params"]["voice_id"] == "XrExE9yKIg1WjnnlVkGX"
+    assert voice.request["params"]["voice_id"] == "QtY3JBOUKEB5xzrRfOKc"
     voiced = steps["voice"]["output"]["asset_id"]
     assert {m["role"]: m["asset_id"] for m in sync.request["media"]} == {"character_image": picture["id"],
                                                                            "input_audio": voiced}
@@ -65,7 +65,7 @@ async def test_a_picture_speaks_a_script_and_a_new_script_redoes_only_voice_and_
     assert done["output"]["audio_asset_id"] == voiced
 
     r = await client.post(f"/pipelines/{run['id']}/revise", json={"input": {
-        "image_asset_id": picture["id"], "script": "Tonight it goes dark.", "voice": {"voice_id": "XrExE9yKIg1WjnnlVkGX"},
+        "image_asset_id": picture["id"], "script": "Tonight it goes dark.", "voice": {"voice_id": "QtY3JBOUKEB5xzrRfOKc"},
         "models": [{"model_id": "kling-avatar-2"}]}})
     assert r.status_code == 200, r.text
     await drain(in_memory_queue)
@@ -85,8 +85,8 @@ async def test_a_clip_lip_synced_to_recorded_speech(client, in_memory_queue):
 
     # a model that only animates pictures can't take a clip
     bad = await client.post("/pipelines", json={"recipe": "talking_shot", "input": {
-        "video_asset_id": clip["id"], "audio_asset_id": speech["id"], "models": [{"model_id": "veed-fabric-1.0"}]}})
-    assert bad.status_code == 422 and "VEED Fabric 1.0 can't make a clip speak" in bad.text
+        "video_asset_id": clip["id"], "audio_asset_id": speech["id"], "models": [{"model_id": "veed-fabric-2.0"}]}})
+    assert bad.status_code == 422 and "VEED Fabric 2.0 can't make a clip speak" in bad.text
     both = await client.post("/pipelines", json={"recipe": "talking_shot", "input": {
         "video_asset_id": clip["id"], "script": "Hi", "audio_asset_id": speech["id"],
         "models": [{"model_id": "sync-lipsync-3"}]}})

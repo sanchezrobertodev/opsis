@@ -42,7 +42,7 @@ from studio.providers.base import (
     ResolvedMedia,
     SubmitResult,
 )
-from studio.providers.comfy_workflows import fresh_seed, load_template, retime_clip
+from studio.providers.comfy_workflows import fresh_seed, load_template, registry_workflow_dirs, retime_clip
 from studio.providers.common import (
     best_mime,
     download_url,
@@ -58,6 +58,7 @@ log = logging.getLogger(__name__)
 
 NAME_MARK = "#name="  # staged links carry the file name the workflow should see; stripped before sending
 FAL_UPLOAD_INITIATE = "https://rest.fal.ai/storage/upload/initiate?storage_type=fal-cdn-v3"
+RUNPOD_REST = "https://api.runpod.io/v2"  # manages endpoints; jobs go to API
 UPLOAD_KEEP_S = 86_400  # hosted results are ingested at once; a day leaves room for ingest retries
 UPLOAD_MIME = {"video": "video/mp4", "image": "image/png", "audio": "audio/wav"}
 
@@ -67,7 +68,7 @@ class RunPodComfyAdapter(RunPodAdapter):
 
     def __init__(self, transport: httpx.AsyncBaseTransport | None = None, workflows_dir: Path | None = None) -> None:
         super().__init__(transport)
-        self.workflows_dir = workflows_dir or get_settings().comfyui_workflows_dir
+        self.workflows_dir = workflows_dir
 
     # ------------------------------------------------------------------ config
 
@@ -118,7 +119,7 @@ class RunPodComfyAdapter(RunPodAdapter):
         from studio.providers.factory import get_adapter
 
         if not get_settings().fal_key:
-            raise ProviderError(ErrorClass.invalid_request, "RunPod needs a web link for this clip. Add a fal.ai key in Settings > Keys.")
+            raise ProviderError(ErrorClass.invalid_request, "RunPod needs a web link for this clip. Add a fal.ai key in Settings > Providers.")
         name = f"{m.asset_id}-{fps:g}fps.mp4"
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / name
@@ -129,14 +130,28 @@ class RunPodComfyAdapter(RunPodAdapter):
                 raise ProviderError(ErrorClass.transient, f"hosting the re-timed clip failed: {exc!r}") from exc
         return url, name
 
+    async def _refuse_if_paused(self, endpoint: str) -> None:
+        """A paused endpoint (max workers 0, which RunPod also sets after 14 days without a job) still accepts jobs, and
+        they'd wait until the route's time limit. If its settings can't be read, the job goes out as before."""
+        try:
+            async with self._client(timeout=10) as c:
+                r = await c.get(f"{RUNPOD_REST}/serverless/{endpoint}")
+            paused = r.status_code == 200 and r.json()["workers"]["max"] == 0
+        except (httpx.HTTPError, ValueError, KeyError, TypeError):
+            return
+        if paused:
+            raise ProviderError(ErrorClass.route_unavailable,
+                                f"RunPod endpoint {endpoint} is paused; set its max workers to 1 in the RunPod console")
+
     async def submit(self, route: Route, endpoint: str, payload: dict[str, Any], *, client_ref: str) -> SubmitResult:
-        template = load_template(self.workflows_dir, endpoint)
+        template = load_template(self.workflows_dir or registry_workflow_dirs(), endpoint)
         inputs: list[dict[str, str]] = []
         values = {k: _to_file(v, inputs) for k, v in payload.items()}
         values["filename_prefix"] = f"opsis/{time.strftime('%Y-%m-%d')}/{client_ref[:8]}"
         fresh_seed(template, values)
         graph, warnings = template.render(values)
         runpod_endpoint = self._endpoint(route)
+        await self._refuse_if_paused(runpod_endpoint)
         uploads = await _upload_slots([o.kind for o in template.map.outputs], client_ref)
         job_input: dict[str, Any] = {"workflow": graph, "inputs": inputs}
         if uploads:

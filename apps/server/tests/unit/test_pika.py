@@ -13,7 +13,7 @@ from studio.registry.loader import load_registry
 from studio.registry.mapping import build_payload
 from studio.registry.validate import MediaRef, NormalizedRequest
 
-SPEC = load_registry(get_settings().resolve_registry_dir()).model("seedance-2.5")
+SPEC = load_registry(get_settings().resolve_registry_dir()).model("seedance-2.6")
 ROUTE = next(r for r in SPEC.routes if r.provider == "pika")
 ENDPOINT = ROUTE.modes["t2v"].endpoint
 BALANCE = {"unit": "micro_usd", "currency": "usd", "balance_micro_usd": 10_000_000}
@@ -47,9 +47,10 @@ def test_payload_contract_and_reservation(mode):
     if mode == "omni_reference":
         inputs = {"image_references": ["https://media.test/ref.png"]}
     _, body, _ = build_payload(SPEC, ROUTE, req, inputs)
-    assert "seed" not in body and "aspect_ratio" not in body and "negative_prompt" not in body
-    # Pika's live quotes on 2026-10-30 (a 5 s clip is held as 30 s; an edit's output as 30 s more)
-    quoted = {"video_edit": 9.580032, "extend": 5.588359}.get(mode, 1.334729)
+    assert body["seed"] == 123 and "aspect_ratio" not in body and "negative_prompt" not in body
+    # Pika's live quotes for Seedance 2.5 on 2026-10-30 (a 5 s clip is held as 30 s; an edit's output as 30 s more),
+    # at Seedance 2.6's rates
+    quoted = {"video_edit": 9.580032 * 6.8 / 6.72, "extend": 5.588359 * 6.8 / 6.72}.get(mode, 1.334729 * 11.3 / 11.235)
     assert float(body["_studio_max_cost_usd"]) >= quoted
     if media:
         assert body["video_urls"] == inputs["input_video"]
@@ -136,22 +137,16 @@ async def test_poll_status_and_actual_charge(status, charge):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("billing", [{"state": "pending"}, {"state": "unavailable"},
-                                      {"state": "settled", "charge_micro_usd": None}])
-async def test_unsettled_cost_parks_job(monkeypatch, billing):
-    waits = []
-
-    async def sleep(seconds):
-        waits.append(seconds)
-
-    monkeypatch.setattr(pika.asyncio, "sleep", sleep)
+@pytest.mark.parametrize(("billing", "error"), [({"state": "pending"}, ErrorClass.transient),
+                                               ({"state": "unavailable"}, ErrorClass.transient),
+                                               ({"state": "settled", "charge_micro_usd": None}, ErrorClass.route_unavailable),
+                                               ({"state": "mystery"}, ErrorClass.route_unavailable)])
+async def test_unsettled_cost_is_polled_again_and_a_bad_one_parks_the_job(billing, error):
     adapter = pika.PikaAdapter(httpx.MockTransport(lambda _: httpx.Response(200, json={
         "status": "completed", "billing": billing})))
     with pytest.raises(ProviderError) as exc:
         await adapter.poll(ROUTE, "media_1")
-    assert exc.value.error_class == ErrorClass.route_unavailable
-    if billing["state"] == "unavailable":
-        assert waits == [30]
+    assert exc.value.error_class == error  # transient: polled again later; otherwise parked as unknown
 
 
 @pytest.mark.asyncio

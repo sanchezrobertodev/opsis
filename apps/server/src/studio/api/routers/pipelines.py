@@ -1,12 +1,14 @@
 from __future__ import annotations
 
+import json
 import uuid
 from collections.abc import Sequence
+from datetime import datetime
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import ValidationError
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from studio.api.deps import current_user, get_session
@@ -55,8 +57,9 @@ from studio.pipelines.engine import (
     run_spent,
     runs_spent,
 )
-from studio.pipelines.recipe import PlannedJob, Recipe
+from studio.pipelines.recipe import PlannedJob, Recipe, asked_model
 from studio.pipelines.recipes import RECIPES, get_recipe
+from studio.pipelines.recipes.common import mention_refs
 from studio.registry.loader import Registry, get_registry
 from studio.worker.tasks.pipeline import apply, defer_advance
 
@@ -89,10 +92,11 @@ async def _estimate(session: AsyncSession, user: User, body: RunCreate) -> tuple
         raise GenerationRequestError(errors)
     policy = await guard.get_policy(session, user.id)
     cap = Decimal(str(body.cap_usd)) if body.cap_usd is not None else policy.default_run_cap_usd
-    return recipe, inp, await _priced(session, user, recipe.jobs(inp, reg), reg, cap, recipe.claude_calls(inp))
+    return recipe, inp, await _priced(session, user, recipe.jobs(inp, reg), inp.model_dump_json(), reg, cap,
+                                      recipe.claude_calls(inp))
 
 
-async def _priced(session: AsyncSession, user: User, jobs: list[PlannedJob], reg: Registry,
+async def _priced(session: AsyncSession, user: User, jobs: list[PlannedJob], saved: str, reg: Registry,
                   cap: Decimal, claude: Sequence[str] = ()) -> RunEstimateOut:
     # Claude writes first: a typical call per step on the model chosen for it, billed only when Claude is live
     m = await modes.current(session, user.id)
@@ -105,7 +109,8 @@ async def _priced(session: AsyncSession, user: User, jobs: list[PlannedJob], reg
     live_by_key: dict[str, Decimal] = {}
     for job in jobs:
         known = await resolve_media_kinds(session, user.id, [{"role": r, "asset_id": a} for r, a in job.media])             if job.media else None
-        usd, live_usd = await quick_estimate(session, job.model_id, job.mode, job.params, list(job.roles), reg,
+        usd, live_usd = await quick_estimate(session, asked_model(reg, saved, job.model_id), job.mode, job.params,
+                                             list(job.roles), reg,
                                              prompt="x" * job.prompt_chars if job.prompt_chars else "planned",
                                              known=known, seconds=dict(job.planned_seconds))
         total += usd
@@ -161,6 +166,9 @@ async def list_runs(limit: int = Query(30, ge=1, le=100), recipe: str | None = N
                     channel_id: uuid.UUID | None = Query(None, description="Faceless episodes of one channel"),
                     project_id: uuid.UUID | None = Query(None, description="Runs for one Cinema project"),
                     status: RunStatus | None = Query(None, description="Only runs in this status, e.g. running"),
+                    before: datetime | None = Query(None, description="The next page: runs made before the last one "
+                                                                      "shown (its created_at, with before_id its id)"),
+                    before_id: uuid.UUID | None = None,
                     session: AsyncSession = Depends(get_session),
                     user: User = Depends(current_user)) -> list[RunSummary]:
     q = select(PipelineRun).where(PipelineRun.user_id == user.id)
@@ -172,7 +180,11 @@ async def list_runs(limit: int = Query(30, ge=1, le=100), recipe: str | None = N
         q = q.where(PipelineRun.input["project_id"].astext == str(project_id))
     if status:
         q = q.where(PipelineRun.status == status)
-    runs = (await session.execute(q.order_by(PipelineRun.created_at.desc()).limit(limit))).scalars().all()
+    if before:
+        q = q.where(or_(PipelineRun.created_at < before, and_(PipelineRun.created_at == before, PipelineRun.id < before_id))
+                    if before_id else PipelineRun.created_at < before)
+    runs = (await session.execute(q.order_by(PipelineRun.created_at.desc(), PipelineRun.id.desc()).limit(limit))
+            ).scalars().all()
     counts = {rid: (done, total) for rid, done, total in (await session.execute(
         select(PipelineStep.run_id,
                func.count().filter(PipelineStep.status.in_([StepStatus.succeeded, StepStatus.skipped])),
@@ -290,17 +302,15 @@ async def retry_estimate(run_id: uuid.UUID, session: AsyncSession = Depends(get_
         media = [(m["role"], str(m["asset_id"])) for m in st.input.get("media") or []]
         roles = tuple(r for r, _ in media)
         prompt = st.input.get("prompt") or ""
-        spec = reg.model(st.input["model_id"])
-        mode = spec.mode(st.input["mode"]) if spec else None
-        # @mentions attach their pictures when the take is made, so price them like the recipes' jobs() do
-        ref = (spec.elements or {}).get("ref_role", "image_references") if spec else ""
-        if mode and mentions(prompt) and mode.slot(ref) and ref not in roles:
-            roles += (ref,)
+        if spec := reg.model(st.input["model_id"]):
+            # @mentions attach their pictures when the take is made, so price them like the recipes' jobs() do
+            roles += mention_refs(spec, st.input["mode"], characters=len(mentions(prompt)),
+                                  style=(st.input.get("direction") or {}).get("style"), have=roles)
         jobs.append(PlannedJob(st.input["model_id"], st.input["mode"], st.input.get("params") or {}, roles,
                                prompt_chars=len(prompt), media=tuple(media)))
     policy = await guard.get_policy(session, user.id)
     cap = run.cap_usd if run.cap_usd is not None else policy.default_run_cap_usd
-    return await _priced(session, user, jobs, reg, cap)
+    return await _priced(session, user, jobs, json.dumps(run.input), reg, cap)
 
 
 @router.post("/{run_id}/retry", response_model=RunOut)

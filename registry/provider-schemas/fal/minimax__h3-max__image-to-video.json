@@ -15,6 +15,10 @@
   "end_image_url": {
    "type": "null|string"
   },
+  "generate_audio": {
+   "type": "boolean",
+   "default": true
+  },
   "image_url": {
    "type": "null|string"
   },
@@ -23,6 +27,11 @@
   },
   "prompt_expansion_mode": {
    "type": "string",
+   "enum": [
+    "disabled",
+    "balanced",
+    "quality"
+   ],
    "default": "balanced"
   },
   "resolution": {
@@ -45,8 +54,7 @@
   }
  },
  "required": [
-  "prompt",
-  "prompt_expansion_mode"
+  "prompt"
  ],
  "output": [
   "expanded_prompt",

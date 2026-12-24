@@ -17,8 +17,25 @@
    "type": "number",
    "default": 1.7
   },
+  "include_fingers": {
+   "type": "boolean"
+  },
   "model_url": {
    "type": "string"
+  },
+  "skeleton_template": {
+   "type": "null|string",
+   "enum": [
+    "mixamo",
+    "ue5_mannequin",
+    "unity_humanoid",
+    "maya_human_ik",
+    "blender_rigify_basic_human",
+    "max_biped",
+    "cc5_hd_neutral_base",
+    "daz_genesis9",
+    "meshyrig"
+   ]
   }
  },
  "required": [

@@ -13,6 +13,7 @@ import {
   type TopicIdea,
   useChannelEpisodes,
   useChannels,
+  useDeleteChannel,
   useFacelessCatalog,
   useSaveChannel,
   useSuggestTopics,
@@ -21,13 +22,17 @@ import { useDebounced } from "@/lib/hooks";
 import { useElements } from "@/lib/elements";
 import { useRegistry } from "@/lib/queries";
 import { RUN_STATUS_TEXT, type RunCreate, useEstimateRun, useStartRun } from "@/lib/runs";
-import { AspectPicker, Button, Dialog, Field, Segmented, Select, Slider, Switch } from "@/components/ui/controls";
+import { useKept } from "@/lib/kept";
+import { modelFor } from "@/lib/studioKinds";
+import { AspectPicker, Button, Dialog, Field, LoadFailed, Segmented, Select, Slider, Switch } from "@/components/ui/controls";
 import { statusTone } from "@/components/runs/Runs";
 import { useClaudeCost } from "@/components/llm/ClaudeCost";
+import { VoicePicker } from "@/components/voice/VoicePicker";
 import { StyleCard } from "./StyleCard";
 
 const WORDS_PER_MINUTE = 150;
 const BLOCK_SECONDS = { stills: 6, motion: 8, song: 18 } as const; // a song section: a bar in, then 4 lines
+const MAX_SONG_SECTIONS = 12; // faceless/writer.py:MAX_SECTIONS
 const FORMAT_LABEL = { stills: "Narrated stills", motion: "Animated clips", song: "Song" } as const;
 const FORMAT_HINT = {
   stills: "One illustration per spoken beat, with a slow camera move.",
@@ -39,7 +44,7 @@ const SONG_THEMES = ["kids"]; // the themes with a song mode
 /** Topic or script in, narrated captioned episode out. Episodes are `faceless` runs, followed on the run page. */
 export function Faceless() {
   const router = useRouter();
-  const { data: catalog } = useFacelessCatalog();
+  const { data: catalog, error: catalogError, refetch: reloadCatalog } = useFacelessCatalog();
   const { data: registry } = useRegistry();
   const { data: channels } = useChannels();
   const startRun = useStartRun();
@@ -47,11 +52,14 @@ export function Faceless() {
   const [channelId, setChannelId] = useState<string>("");
   const [theme, setTheme] = useState("storytelling");
   const [style, setStyle] = useState("watercolor-chronicle");
-  const [writeOwn, setWriteOwn] = useState(false);
+  // what's typed here outlives the page: a pasted script isn't lost by looking elsewhere
+  const [own, setOwn] = useKept("faceless.own");
+  const writeOwn = own === "1";
+  const setWriteOwn = (v: boolean) => setOwn(v ? "1" : "");
   const { data: characters } = useElements("character");
-  const [topic, setTopic] = useState("");
-  const [script, setScript] = useState("");
-  const [title, setTitle] = useState("");
+  const [topic, setTopic] = useKept("faceless.topic");
+  const [script, setScript] = useKept("faceless.script");
+  const [title, setTitle] = useKept("faceless.title");
   const [edited, setEdited] = useState<EpisodeSettings | null>(null);
   const [voiceTouched, setVoiceTouched] = useState(false);
   const [confirm, setConfirm] = useState<number | null>(null);
@@ -78,7 +86,7 @@ export function Faceless() {
   }
 
   const imageModels = (registry?.models ?? []).filter((m) => m.output_type === "image" && m.modes.some((x) => x.ops.includes("t2i")));
-  const videoModels = (registry?.models ?? []).filter((m) => m.output_type === "video" && m.modes.some((x) => x.ops.includes("i2v")));
+  const videoModels = (registry?.models ?? []).filter((m) => m.output_type === "video" && m.modes.some((x) => x.animates));
 
   const ready = s && themeInfo && (writeOwn ? script.trim().length > 20 : topic.trim().length > 2);
   const body: RunCreate | null = useMemo(() => {
@@ -110,6 +118,9 @@ export function Faceless() {
     if (!body) return;
     try {
       const run = await startRun.mutateAsync({ ...body, confirm_cost_usd: confirmCost ?? null });
+      setTopic("");
+      setScript("");
+      setTitle("");
       router.push(`/runs/${run.id}`);
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
@@ -120,13 +131,17 @@ export function Faceless() {
     }
   }
 
+  if (catalogError && !catalog) {
+    return <div className="p-6"><LoadFailed what="the themes and styles" error={catalogError} retry={reloadCatalog} /></div>;
+  }
   if (!catalog || !s) return null;
   const song = s.format === "song";
 
   const minutes = writeOwn ? script.trim().split(/\s+/).filter(Boolean).length / WORDS_PER_MINUTE : s.minutes;
   // same guess as the recipe's estimate: ~6 characters a word, read at 14.5 characters a second
-  const blocks = Math.max(1, Math.ceil((minutes * WORDS_PER_MINUTE * 6) / 14.5 / BLOCK_SECONDS[s.format]));
-  const modelName = (id: string) => registry?.models.find((m) => m.id === id)?.name ?? id;
+  const blocks = Math.min(song ? MAX_SONG_SECTIONS : Infinity,
+                          Math.max(1, Math.ceil((minutes * WORDS_PER_MINUTE * 6) / 14.5 / BLOCK_SECONDS[s.format])));
+  const modelName = (id: string) => modelFor(registry?.models ?? [], id)?.name ?? id;
   const madeWith = [
     claudeSteps.length > 0 && `${claude.name} (${song ? "lyrics" : writeOwn ? "plan" : "script and plan"}${claude.price ? `; ${claude.price}` : ""})`,
     !song && `${modelName(s.voice_model)} (voice)`,
@@ -146,6 +161,7 @@ export function Faceless() {
             current={{ theme, style, notes: s.notes, defaults: { ...s, voice: { ...s.voice, tier,
               ...(voiceTouched && voiceId ? { voice_id: voiceId } : {}) } } }}
             onSaved={(c) => setChannelId(c.id)}
+            onDeleted={() => setChannelId("")}
           />
 
           <section className="flex flex-col gap-3">
@@ -185,7 +201,19 @@ export function Faceless() {
                 </p>
               </>
             ) : (
-              <TopicPicker theme={theme} channelId={channelId} topic={topic} onTopic={setTopic} notes={s.notes} />
+              <>
+                <TopicPicker theme={theme} channelId={channelId} topic={topic} onTopic={setTopic} notes={s.notes} />
+                <Field label="Notes for the writer" hint="Standing guidance: who it's for, the tone, what to leave out. A channel keeps them for every episode.">
+                  <textarea
+                    value={s.notes}
+                    onChange={(e) => patch({ notes: e.target.value })}
+                    maxLength={1000}
+                    rows={2}
+                    aria-label="Notes for the writer"
+                    className="resize-y rounded-[var(--radius-control)] border border-line-soft bg-bay px-3 py-2 text-sm leading-relaxed outline-none focus:border-tungsten/60"
+                  />
+                </Field>
+              </>
             )}
           </section>
 
@@ -236,16 +264,14 @@ export function Faceless() {
           <AspectPicker value={s.aspect_ratio} options={["16:9", "9:16"]}
                         onChange={(v) => patch({ aspect_ratio: v as EpisodeSettings["aspect_ratio"] })} />
         </Field>
-        {!song && <Field label="Narrator" hint={voiceTouched ? undefined : "The theme's voice. Pick another to keep it."}>
-          <Select
-            value={voiceId ?? ""}
-            options={catalog.voices.map((v) => ({ value: v.id, label: v.label }))}
-            onChange={(v) => { setVoiceTouched(true); patch({ voice: { ...s.voice, voice_id: v } }); }}
-          />
+        {!song && <div className="space-y-2">
+          <VoicePicker label="Narrator" value={voiceId}
+                       hint={voiceTouched ? undefined : "The theme's voice. Pick another to keep it."}
+                       onChange={(v) => { setVoiceTouched(true); patch({ voice: { ...s.voice, voice_id: v } }); }} />
           <Segmented label="Voice quality" value={tier} options={["standard", "turbo"] as const}
                      render={(v) => (v === "standard" ? "v4" : "v4 Turbo, half price")}
                      onChange={(v) => patch({ voice: { ...s.voice, tier: v } })} />
-        </Field>}
+        </div>}
         {!song && (
           <Field label="Star" hint="A saved character, drawn from its pictures so it looks the same in every shot it's in.">
             <Select
@@ -405,16 +431,19 @@ function TopicPicker({ theme, channelId, topic, onTopic, notes }: {
   );
 }
 
-function ChannelBar({ channels, channel, onPick, current, onSaved }: {
+function ChannelBar({ channels, channel, onPick, current, onSaved, onDeleted }: {
   channels: Channel[];
   channel: Channel | undefined;
   onPick: (id: string) => void;
   current: { theme: string; style: string; notes: string; defaults: EpisodeSettings };
   onSaved: (c: Channel) => void;
+  onDeleted: () => void;
 }) {
   const save = useSaveChannel();
+  const remove = useDeleteChannel();
   const { data: episodes } = useChannelEpisodes(channel?.id);
-  const [naming, setNaming] = useState(false);
+  const [naming, setNaming] = useState<"new" | "rename" | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [name, setName] = useState("");
   // notes live on the channel itself; everything else is an episode default
   const defaults = Object.fromEntries(Object.entries(current.defaults).filter(([k]) => k !== "notes"));
@@ -424,10 +453,21 @@ function ChannelBar({ channels, channel, onPick, current, onSaved }: {
       const c = await save.mutateAsync({ id, name: id ? channel!.name : name.trim(), theme: current.theme,
                                          style: current.style, notes: current.notes, defaults });
       onSaved(c);
-      setNaming(false);
+      setNaming(null);
       toast(id ? `Saved these settings to ${c.name}` : `Channel ${c.name} created`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not save the channel");
+    }
+  }
+
+  async function rename(c: Channel) {
+    try {
+      // only its name: what's on screen now isn't saved with it
+      await save.mutateAsync({ id: c.id, name: name.trim(), theme: c.theme, style: c.style, notes: c.notes,
+                               defaults: c.defaults as Partial<EpisodeSettings> });
+      setNaming(null);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not rename the channel");
     }
   }
 
@@ -452,13 +492,19 @@ function ChannelBar({ channels, channel, onPick, current, onSaved }: {
               Save settings to channel
             </Button>
           )}
-          <Button size="sm" tone="quiet" onClick={() => { setName(""); setNaming(true); }}>New channel</Button>
+          {channel && (
+            <>
+              <Button size="sm" tone="ghost" onClick={() => { setName(channel.name); setNaming("rename"); }}>Rename</Button>
+              <Button size="sm" tone="ghost" onClick={() => setDeleting(true)}>Delete</Button>
+            </>
+          )}
+          <Button size="sm" tone="quiet" onClick={() => { setName(""); setNaming("new"); }}>New channel</Button>
         </div>
       </div>
       {channel && (
         <p className="text-2xs text-faint">
           {channel.episodes === 0 ? "No episodes yet." : `${channel.episodes} episode${channel.episodes === 1 ? "" : "s"}.`}{" "}
-          Theme, style, voice and settings below come from the channel.
+          Theme, style, voice, notes and settings below come from the channel.
         </p>
       )}
       {episodes && episodes.length > 0 && (
@@ -474,26 +520,52 @@ function ChannelBar({ channels, channel, onPick, current, onSaved }: {
         </ul>
       )}
       <Dialog
-        open={naming}
-        onClose={() => setNaming(false)}
-        title="New channel"
+        open={naming !== null}
+        onClose={() => setNaming(null)}
+        title={naming === "rename" ? "Rename the channel" : "New channel"}
         footer={(
           <>
-            <Button tone="ghost" onClick={() => setNaming(false)}>Cancel</Button>
-            <Button tone="primary" onClick={() => void store()} disabled={!name.trim() || save.isPending}>Create channel</Button>
+            <Button tone="ghost" onClick={() => setNaming(null)}>Cancel</Button>
+            <Button tone="primary" onClick={() => void (naming === "rename" && channel ? rename(channel) : store())}
+                    disabled={!name.trim() || save.isPending}>
+              {naming === "rename" ? "Rename" : "Create channel"}
+            </Button>
           </>
         )}
       >
-        <p className="mb-3">A channel remembers the theme, style, voice and settings you have now, so every episode matches.</p>
+        {naming === "new" && (
+          <p className="mb-3">A channel remembers the theme, style, voice, notes and settings you have now, so every episode matches.</p>
+        )}
         <input
           value={name}
           onChange={(e) => setName(e.target.value)}
           placeholder="Channel name"
           aria-label="Channel name"
+          maxLength={120}
           autoFocus
           className="h-10 w-full rounded-[var(--radius-control)] border border-line-soft bg-bay px-3 text-sm text-chalk outline-none focus:border-tungsten/60"
         />
       </Dialog>
+      {channel && (
+        <Dialog
+          open={deleting}
+          onClose={() => setDeleting(false)}
+          title={`Delete ${channel.name}?`}
+          footer={(
+            <>
+              <Button tone="ghost" onClick={() => setDeleting(false)}>Keep it</Button>
+              <Button tone="danger" disabled={remove.isPending} onClick={() => remove.mutate(channel.id, {
+                onSuccess: () => { setDeleting(false); onDeleted(); toast(`Deleted ${channel.name}`); },
+                onError: (err) => toast.error(err instanceof Error ? err.message : "Couldn't delete the channel"),
+              })}>
+                Delete the channel
+              </Button>
+            </>
+          )}
+        >
+          <p>Its saved settings and notes go. Its episodes stay in Runs, and their files in your library.</p>
+        </Dialog>
+      )}
     </section>
   );
 }

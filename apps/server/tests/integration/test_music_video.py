@@ -47,7 +47,7 @@ async def test_a_song_and_a_star_become_a_captioned_music_video(client, in_memor
     song, star = await a_song(client, tmp_path), await upload(client, PICTURE, "image/png")
     inp = {"song": song["id"], "character_image": star["id"], "idea": "a night drive", "resolution": "720p"}
     est = (await client.post("/pipelines/estimate", json={"recipe": "music_video", "input": inp})).json()
-    assert est["generations"] == 1 + 24 + 24  # transcript, then a three-minute song's pictures and clips
+    assert est["generations"] == 1 + 4 + 4  # transcript, then the 20 s song's pictures and clips (it's measured)
 
     run = await start(client, "music_video", **inp)
     await drain(in_memory_queue)
@@ -121,9 +121,9 @@ def test_the_estimate_counts_the_shots_a_short_clip_model_is_cut_into():
 async def test_models_that_cant_do_their_part_are_refused(client, tmp_path):
     song = await a_song(client, tmp_path, seconds=4.0)
     r = await client.post("/pipelines", json={"recipe": "music_video", "input": {
-        "song": song["id"], "transcribe_model": "eleven-v4", "video_model": "nano-banana-2"}})
+        "song": song["id"], "transcribe_model": "eleven-v4", "video_model": "nano-banana-3"}})
     assert r.status_code == 422
-    assert "can't hear the lyrics" in r.text and "Nano Banana 2 can't animate a picture" in r.text
+    assert "can't hear the lyrics" in r.text and "Nano Banana 3 can't animate a picture" in r.text
 
 
 async def test_a_saved_character_stars_in_the_music_video(client, in_memory_queue, tmp_path):
@@ -140,6 +140,14 @@ async def test_a_saved_character_stars_in_the_music_video(client, in_memory_queu
         frame = await s.get(Generation, uuid.UUID(steps["frame[s01]"]["generation_id"]))
     assert frame and [m["asset_id"] for m in frame.request["media"]] == [star["images"][0]["asset"]["id"]]
     assert "Maya Lind" in frame.request["compiled_prompt"]
+
+
+async def test_a_star_without_a_picture_is_refused_before_anything_is_paid_for(client):
+    bare = (await client.post("/elements", json={"kind": "character", "name": "Bare"})).json()
+    for start_from in ({"brief": "a drive", "minutes": 0.5}, {"song": str(uuid.uuid4())}):
+        r = await client.post("/pipelines/estimate", json={"recipe": "music_video", "input": {
+            **start_from, "character": bare["slug"]}})
+        assert r.status_code == 422 and "has no pictures yet" in r.text
 
 
 async def test_a_brief_becomes_a_sung_song_and_its_music_video(client, in_memory_queue):

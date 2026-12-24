@@ -18,7 +18,7 @@ from studio.media.ffmpeg import probe
 from studio.storage.local import get_storage
 
 ROOT = Path(__file__).resolve().parents[4]
-CLIP = ROOT / "fixtures" / "videos" / "clip_3s_720p.mp4"  # Kling O3 Edit takes 720p and up
+CLIP = ROOT / "fixtures" / "videos" / "clip_3s_720p.mp4"  # Kling 4.0 takes 720p and up
 CLICK = [[0.5, 0.5, 1]]  # the click that made the mask; the tracker needs it as well as the mask
 
 
@@ -59,24 +59,24 @@ async def test_swap_with_two_models_keeps_the_background_and_waits_for_a_pick(cl
     video, mask = await selected_object(client, in_memory_queue)
     run = await start(client, "object_swap", video_asset_id=video["id"], mask_asset_id=mask["id"], frame_index=24,
                       points=[[0.4, 0.6, 1]], prompt="Replace the mug with a small potted cactus",
-                      models=[{"model_id": "kling-o3-edit"}, {"model_id": "runway-aleph-2"}])
+                      models=[{"model_id": "kling-4.0"}, {"model_id": "runway-aleph-2"}])
     assert run["estimate_usd"] == 0
     await drain(in_memory_queue)
     waiting = await get(client, run["id"])
     steps = {s["key"]: s for s in waiting["steps"]}
     assert waiting["status"] == "waiting", waiting["error"]
-    assert set(steps) == {"track", "edit[1:kling-o3-edit]", "keep[1:kling-o3-edit]", "edit[2:runway-aleph-2]",
+    assert set(steps) == {"track", "edit[1:kling-4.0]", "keep[1:kling-4.0]", "edit[2:runway-aleph-2]",
                           "keep[2:runway-aleph-2]", "pick"}
     matte_id = steps["track"]["output"]["asset_id"]
 
     async with session_scope() as s:
         track = await s.get(Generation, uuid.UUID(steps["track"]["generation_id"]))
-        edit = await s.get(Generation, uuid.UUID(steps["edit[1:kling-o3-edit]"]["generation_id"]))
+        edit = await s.get(Generation, uuid.UUID(steps["edit[1:kling-4.0]"]["generation_id"]))
         matte = await s.get(Asset, uuid.UUID(matte_id))
     assert track.request["params"]["frame_index"] == 24 and matte.kind.value == "mask_video"
     assert track.request["params"]["points"] == [[0.4, 0.6, 1]]  # the tracker starts from the clicks too
     assert edit.request["prompt"].startswith("Replace the mug with a small potted cactus. Change only that object.")
-    assert [m["role"] for m in edit.request["media"]] == ["input_video"]  # Kling O3 takes no mask
+    assert [m["role"] for m in edit.request["media"]] == ["input_video"]  # Kling takes no mask
 
     choice = steps["pick"]["options"][1]["value"]
     assert choice == steps["keep[2:runway-aleph-2]"]["output"]["asset_id"]
@@ -102,10 +102,10 @@ async def test_remove_with_one_model_and_a_mask_review(client, in_memory_queue):
     video, mask = await selected_object(client, in_memory_queue)
     run = await start(client, "object_swap", video_asset_id=video["id"], mask_asset_id=mask["id"], action="remove", points=CLICK,
                       prompt="the mug", review_mask=True, keep_background=False,
-                      models=[{"model_id": "seedance-2.5"}])
+                      models=[{"model_id": "seedance-2.6"}])
     await drain(in_memory_queue)
     steps = {s["key"]: s for s in (await get(client, run["id"]))["steps"]}
-    assert steps["mask"]["status"] == "waiting" and "edit[1:seedance-2.5]" not in steps
+    assert steps["mask"]["status"] == "waiting" and "edit[1:seedance-2.6]" not in steps
     await client.post(f"/pipelines/{run['id']}/checkpoints/mask", json={"choice": "approve"})
     await drain(in_memory_queue)
     done = await get(client, run["id"])
@@ -117,9 +117,22 @@ async def test_remove_with_one_model_and_a_mask_review(client, in_memory_queue):
     assert gen.mode == "video_edit" and gen.request["prompt"].startswith("Remove the mug from the video")
 
 
+def test_no_edit_is_paid_for_before_the_track_works():
+    """Tracking costs half a cent and an edit dollars: every edit waits for the track, even one that takes no matte."""
+    from studio.pipelines.recipes import get_recipe
+    from studio.registry.loader import get_registry
+
+    recipe = get_recipe("object_swap")
+    inp = recipe.Input.model_validate({"video_asset_id": str(uuid.uuid4()), "mask_asset_id": str(uuid.uuid4()),
+                                       "points": CLICK, "prompt": "a cactus",
+                                       "models": [{"model_id": "kling-4.0"}, {"model_id": "runway-aleph-2"}]})
+    edits = [s for s in recipe.plan(inp, {}, get_registry()) if s.key.startswith("edit[")]
+    assert edits and all("track" in s.depends_on for s in edits)
+
+
 async def test_swap_validation(client):
     body = {"video_asset_id": str(uuid.uuid4()), "mask_asset_id": str(uuid.uuid4()),
-            "models": [{"model_id": "veo-3.1"}, {"model_id": "kling-o3-edit"}, {"model_id": "kling-o3-edit"}]}
+            "models": [{"model_id": "veo-3.1"}, {"model_id": "kling-4.0"}, {"model_id": "kling-4.0"}]}
     r = await client.post("/pipelines/estimate", json={"recipe": "object_swap", "input": body})
     assert r.status_code == 422
     for problem in ("say what the object should become", "Veo 3.1 can't replace objects in a clip",
@@ -131,32 +144,32 @@ async def test_a_run_where_every_model_fails_is_a_failed_run(client, in_memory_q
     video, mask = await selected_object(client, in_memory_queue)
     run = await start(client, "object_swap", video_asset_id=video["id"], mask_asset_id=mask["id"], points=CLICK,
                       prompt="Make it gold [[mock:fail=invalid_request]]",
-                      models=[{"model_id": "kling-o3-edit"}, {"model_id": "runway-aleph-2"}])
+                      models=[{"model_id": "kling-4.0"}, {"model_id": "runway-aleph-2"}])
     await drain(in_memory_queue)
     done = await get(client, run["id"])
     assert done["status"] == "failed" and done["error"].startswith("No model produced a take.")
-    assert "kling-o3-edit:" in done["error"] and "runway-aleph-2:" in done["error"]
+    assert "kling-4.0:" in done["error"] and "runway-aleph-2:" in done["error"]
 
 
 async def test_too_long_a_clip_is_refused_before_anything_runs(client, in_memory_queue, tmp_path):
     from studio.media.mock_media import make_video
 
     clip = tmp_path / "long.mp4"
-    await make_video(clip, tmp_path / "w", model_id="m", mode="x", prompt="long", duration=16, resolution="360p",
+    await make_video(clip, tmp_path / "w", model_id="m", mode="x", prompt="long", duration=31, resolution="360p",
                      aspect="16:9")
     video = (await client.post("/uploads", files={"file": ("long.mp4", clip.read_bytes(), "video/mp4")})).json()
     _, mask = await selected_object(client, in_memory_queue)
     r = await client.post("/pipelines/estimate", json={"recipe": "object_swap", "input": {
         "video_asset_id": video["id"], "mask_asset_id": mask["id"], "prompt": "a cactus", "points": CLICK,
-        "models": [{"model_id": "kling-o3-edit"}]}})
-    assert r.status_code == 422 and "at most 15 s" in r.text
+        "models": [{"model_id": "kling-4.0"}]}})
+    assert r.status_code == 422 and "at most 30 s" in r.text
 
 
 async def test_a_region_edit_of_a_cinema_take_becomes_a_take_of_its_shot(client, in_memory_queue):
     video, mask = await selected_object(client, in_memory_queue)
     project = (await client.post("/projects", json={"title": "Harbour", "document": {}})).json()
     run = await start(client, "object_swap", video_asset_id=video["id"], mask_asset_id=mask["id"], frame_index=24,
-                      points=CLICK, prompt="Make the mug a brass lantern", models=[{"model_id": "kling-o3-edit"}],
+                      points=CLICK, prompt="Make the mug a brass lantern", models=[{"model_id": "kling-4.0"}],
                       project_id=project["id"], shot_key="sone")
     await drain(in_memory_queue)
     done = await get(client, run["id"])

@@ -9,7 +9,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from studio.director.compiler import ShotDirection
-from studio.director.library import CameraMove, EmotionItem, LookItem
+from studio.director.library import CameraMove, EmotionItem, LookItem, StyleCategory, StyleItem
 from studio.registry.schema import (
     DurationSpec,
     MediaSlot,
@@ -34,6 +34,8 @@ class ModeSummary(ApiModel):
     id: str
     label: str
     ops: list[str]
+    animates: bool = Field(False, description="Animates a start frame with nothing else but a prompt: what stories, "
+                                              "films and sequences need")
 
 
 class ModelSummary(ApiModel):
@@ -47,11 +49,16 @@ class ModelSummary(ApiModel):
     status: str
     license_tier: str
     tags: list[str]
+    replaces: list[str] = Field([], description="Ids of removed models that now run on this one, for saved work")
     modes: list[ModeSummary]
     from_price_usd: float | None = Field(None, description="Cheapest live estimate with default params")
     runnable: bool = Field(description="At least one route can run right now (mock counts)")
     runs_on: Literal["local", "cloud_gpu", "hosted"] = Field(
         "hosted", description="Where it runs: this computer, your own cloud GPU endpoint, or a hosted API")
+    voices: bool = Field(False, description="Speaks dialogue in a character's own voice, from a recording of it")
+    local_ready: bool = Field(False, description="This computer's engine can run it now, for free (a default to pick)")
+    lora_base: str | None = Field(None, description="The trained identities it's about: the LoRA base it loads for a "
+                                                    "mentioned character, or a trainer's, the one it trains for")
 
 
 class RouteSummary(ApiModel):
@@ -113,6 +120,7 @@ class GenerationCreate(ApiModel):
     media: list[MediaInput] = []
     route_policy: str = "cheapest_healthy"
     confirm_cost_usd: float | None = Field(None, description="Echo the estimate to confirm an expensive run")
+    max_cost_usd: float | None = Field(None, ge=0, description="The most this take may cost on any route it ends up on")
     group_id: uuid.UUID | None = None
     parent_generation_id: uuid.UUID | None = None
     direction: ShotDirection | None = Field(None, description="Camera moves and cinema look, compiled into the prompt")
@@ -164,6 +172,8 @@ class DirectorLibraryOut(ApiModel):
     genres: list[LookItem]
     pacing: list[LookItem]
     emotions: list[EmotionItem]
+    styles: list[StyleItem] = Field(description="Picture styles by category (photo, illustration, 3d, painting, retro), "
+                                                "then label")
 
 
 class CompileIn(ApiModel):
@@ -359,6 +369,7 @@ class BalanceOut(ApiModel):
     status: Literal["ok", "unavailable", "no_api", "error"] = Field(
         description="ok: read now; unavailable: the key can't read it; no_api: see the billing page; error: unreachable")
     link: str = Field(description="The provider's billing page")
+    setting: str = Field(description="The key it reads with, as in /keys (codex_bin for Codex, which has none)")
     amount: float | None = None
     unit: Literal["usd", "credits"] | None = None
     usd: float | None = Field(None, description="The amount in dollars, when credits have a known price")
@@ -375,6 +386,14 @@ class SpendGroup(ApiModel):
     checked_usd: float = Field(0.0, description="How much of `usd` was checked against the provider's bill")
 
 
+class RouteBillOut(ApiModel):
+    route_id: str
+    count: int = Field(description="Takes corrected from a bill")
+    charged_usd: float = Field(description="What the studio estimated for them")
+    billed_usd: float
+    ratio: float | None = Field(description="Billed per dollar estimated (none: nothing was estimated)")
+
+
 class SpendBreakdownOut(ApiModel):
     period: Literal["today", "month", "all"]
     total_usd: float
@@ -383,6 +402,8 @@ class SpendBreakdownOut(ApiModel):
                                                 "as it ran, or is still an estimate)")
     features: list[SpendGroup] = Field(description="By studio feature, most spent first")
     models: list[SpendGroup] = Field(description="By model (Claude by its model), most spent first")
+    routes: list[RouteBillOut] = Field([], description="Each route's estimates against its bills (fal with an "
+                                                       "admin key and our RunPod endpoints have bills)")
 
 
 class SpendHistoryOut(ApiModel):
@@ -404,6 +425,7 @@ class BudgetUpdate(ApiModel):
 class LocalEngineOut(ApiModel):
     configured: bool
     online: bool
+    busy: bool = False  # up, but too taken with a job to answer the status check in time
     url: str | None
     gpu: str | None = None
     vram_total_gb: float | None = None
@@ -514,7 +536,7 @@ class TemplateRenderIn(ApiModel):
 class EnhanceIn(ApiModel):
     model_id: str
     mode: str
-    prompt: str = Field(min_length=1, max_length=4000)
+    prompt: str = Field(min_length=1, max_length=50_000, description="Up to the model's own limit")
     direction: ShotDirection | None = None
 
 
@@ -527,9 +549,24 @@ class EnhanceOut(ApiModel):
     cost_usd: float
 
 
+class DescribeStyleIn(ApiModel):
+    asset_ids: list[uuid.UUID] = Field(min_length=1, max_length=4, description="Pictures or clips (a clip gives its "
+                                                                               "middle frame), in order")
+
+
+class DescribeStyleOut(ApiModel):
+    name: str = Field(description="One to three words")
+    category: StyleCategory
+    summary: str = Field(description="One short line for the gallery")
+    look: str = Field(description="The look in prompt words (a style Element's description), at most 200 characters")
+    model: str
+    mock: bool = Field(description="LLM_MODE=mock: a canned answer, nothing was billed")
+    cost_usd: float
+
+
 class ClaudeCallOut(ApiModel):
-    model: str = Field(description="e.g. claude-sonnet-5-5")
-    name: str = Field(description="e.g. Claude Sonnet 5.5")
+    model: str = Field(description="e.g. claude-sonnet-5-6")
+    name: str = Field(description="e.g. Claude Sonnet 5.6")
     usd: float = Field(description="A typical call at live rates")
 
 

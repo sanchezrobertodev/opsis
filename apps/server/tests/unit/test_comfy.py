@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import struct
 from pathlib import Path
 
@@ -14,7 +15,7 @@ from studio.domain.enums import ErrorClass
 from studio.providers import comfy_events
 from studio.providers.base import ProviderError, ProviderOutput, ResolvedMedia
 from studio.providers.comfy_local import ComfyLocalAdapter
-from studio.providers.comfy_workflows import load_template
+from studio.providers.comfy_workflows import load_template, workflow_dirs
 from studio.registry.loader import load_registry
 from studio.registry.mapping import build_payload
 from studio.registry.routing import RoutingEnv, candidates, cheapest_live_estimate
@@ -163,7 +164,8 @@ class FakeComfy:
         self.interrupted = False
 
     def handler(self, request: httpx.Request) -> httpx.Response:
-        path = request.url.path
+        assert request.url.path.startswith("/api/")  # ComfyUI 0.50 deprecates the bare paths
+        path = request.url.path.removeprefix("/api")
         if path == "/upload/image":
             self.uploads.append("x")
             return httpx.Response(200, json={"name": "abc.png", "subfolder": "opsis", "type": "input"})
@@ -211,8 +213,10 @@ class FakeComfy:
 def fake(monkeypatch):
     fake = FakeComfy()
 
+    real = ComfyLocalAdapter._client
+
     def client(self, timeout: float = 30.0):
-        return httpx.AsyncClient(base_url="http://comfy.test", transport=httpx.MockTransport(fake.handler))
+        return httpx.AsyncClient(base_url=real(self).base_url, transport=httpx.MockTransport(fake.handler))
 
     async def no_socket(self):  # tests feed the listener's events themselves
         return None
@@ -225,6 +229,21 @@ def fake(monkeypatch):
 
 def adapter() -> ComfyLocalAdapter:
     return ComfyLocalAdapter(base_url="http://comfy.test", workflows_dir=WORKFLOWS)
+
+
+async def test_graphs_in_your_folder_run_and_replace_built_ins(fake, tmp_path, monkeypatch):
+    for suffix in (".json", ".map.yaml"):
+        shutil.copy(WORKFLOWS / f"wan22_ti2v_5b{suffix}", tmp_path / f"my_wan{suffix}")
+        shutil.copy(WORKFLOWS / f"flux2_klein_4b{suffix}", tmp_path / f"flux2_klein_4b{suffix}")
+    mine = tmp_path / "flux2_klein_4b.map.yaml"
+    mine.write_text(mine.read_text(encoding="utf-8").replace("description: ", "description: mine, "), encoding="utf-8")
+    monkeypatch.setattr(get_settings(), "user_workflows_dir", tmp_path)
+    a = ComfyLocalAdapter(base_url="http://comfy.test")  # your folder first, then the built-ins
+    res = await a.submit(ROUTE, "my_wan", {"prompt": "a fox"}, client_ref="0123456789")
+    assert "a fox" in json.dumps(fake.prompts[res.job_id]["prompt"])
+    assert load_template(workflow_dirs(), "flux2_klein_4b").map.description.startswith("mine, ")
+    assert load_template(workflow_dirs(), "wan22_ti2v_5b").map.description == \
+        load_template(WORKFLOWS, "wan22_ti2v_5b").map.description
 
 
 async def test_full_job_lifecycle(fake, tmp_path):
@@ -549,6 +568,33 @@ def test_ltx_payloads_fill_their_wan_core_templates():
     assert (graph["9"]["inputs"]["width"], graph["9"]["inputs"]["height"]) == (960, 544)  # 1920 x 1088 after x2
 
 
+def test_vace_depth_on_wan_core_keeps_an_opening_frame_or_plays_the_whole_depth():
+    """3D blocking's depth pass: an opening frame replaces the depth's first frame and a one-frame mask keeps it;
+    without one, the depth plays from frame 0 and nothing is masked."""
+    spec = REG.models["wan-vace-depth"]
+    route = spec.route("wan-vace-depth@wan_core")
+    depth = MediaRef("control_video", "d", "video", duration_ms=4000, fps=24, width=1280, height=720)
+    start, ref = MediaRef("start_image", "s", "image"), MediaRef("image_references", "r", "image")
+
+    req = normalize(spec, "depth_video", "a rooftop at night", {"resolution": "720p"}, [depth, start, ref])
+    endpoint, payload, _ = build_payload(spec, route, req, {"control_video": ["depth.mp4"], "start_image": ["s.png"],
+                                                             "image_references": ["r.png"]})
+    graph, warnings = load_template(WORKFLOWS, endpoint).render(payload)
+    vace = graph["18"]["inputs"]
+    assert warnings == [] and (vace["width"], vace["height"], vace["length"]) == (1280, 720, 65)  # 4 s at 16 fps
+    assert vace["control_video"] == ["15", 0] and vace["control_masks"] == ["16", 0]
+    assert graph["15"]["inputs"] == {"image1": ["14", 0], "image2": ["12", 0]} and graph["12"]["inputs"]["batch_index"] == 1
+    assert graph["8"]["inputs"]["file"] == "depth.mp4" and graph["13"]["inputs"]["image"] == "s.png"
+    assert vace["reference_image"] == ["17", 0] and graph["17"]["inputs"]["image"] == "r.png"
+
+    req = normalize(spec, "depth_video", "a rooftop at night", {"resolution": "480p"}, [depth])
+    endpoint, payload, _ = build_payload(spec, route, req, {"control_video": ["depth.mp4"]})
+    graph, warnings = load_template(WORKFLOWS, endpoint).render(payload)
+    vace = graph["18"]["inputs"]
+    assert warnings == [] and vace["control_video"] == ["12", 0] and graph["12"]["inputs"]["batch_index"] == 0
+    assert "control_masks" not in vace and "reference_image" not in vace and "15" not in graph and "17" not in graph
+
+
 def test_ltx_fal_fallback_rounds_up_to_its_lengths_and_skips_square():
     spec = REG.models["ltx-2.5"]
     route = spec.route("ltx-2.5@fal")
@@ -651,13 +697,72 @@ async def test_a_small_gpu_or_missing_files_keep_a_local_route_out(monkeypatch):
     monkeypatch.setattr(local_status, "comfy_stats", big)
     monkeypatch.setattr(a, "_object_info", info)
     why = await a.unavailable(route, "t2v")
-    assert why.startswith("ComfyUI is missing ltx-2.5-22b-distilled") and "--group ltx" in why
+    assert why.startswith("ComfyUI is missing ltx-2.5-22b-distilled") and why.endswith("setup_local.py --model ltx-2.5")
     monkeypatch.setattr(a, "_object_info", lambda classes: _done({c: {"input": {"required": {}}} for c in classes}))
     assert await a.unavailable(route, "t2v") is None
 
 
 async def _done(value):
     return value
+
+
+async def test_a_missing_node_pack_is_named(monkeypatch):
+    from studio.providers import local_status
+
+    route = REG.models["qwen3-tts"].route("qwen3-tts@comfy_local")
+    a = adapter()
+
+    async def stats(_url):
+        return {"devices": [{"vram_total": 12 * 2**30}]}
+
+    monkeypatch.setattr(local_status, "comfy_stats", stats)
+    monkeypatch.setattr(a, "_object_info", lambda classes: _done({"SaveAudio": {"input": {"required": {}}}}))
+    why = await a.unavailable(route, "tts")
+    assert why == ("ComfyUI lacks the ComfyUI-Qwen-TTS node pack; install it "
+                   "(https://github.com/flybirdxx/ComfyUI-Qwen-TTS), or run setup_local.py --model qwen3-tts")
+
+
+def test_infinitetalk_runs_as_many_passes_as_the_speech_needs():
+    from types import SimpleNamespace
+
+    from studio.providers.comfy_workflows import load_template, registry_workflow_dirs
+    from studio.providers.transforms.comfy import infinitetalk_passes
+
+    spec = REG.models["infinitetalk"]
+    route = spec.route("infinitetalk@comfy_local")
+    template = load_template(registry_workflow_dirs(), "local_infinitetalk")
+    for seconds, frames, passes in ((2, 51, 0), (3.5, 89, 1), (7, 176, 2), (11.8, 296, 3)):
+        req = SimpleNamespace(media=[
+            SimpleNamespace(role="character_image", width=1280, height=720, duration_ms=None),
+            SimpleNamespace(role="input_audio", width=None, height=None, duration_ms=seconds * 1000)])
+        payload: dict = {}
+        infinitetalk_passes(spec=spec, route=route, req=req, payload=payload)
+        assert payload["frames"] == frames and [payload.get(f"extend_{k}") for k in (1, 2, 3)] == (
+            [9] * passes + [None] * (3 - passes))
+        graph, _ = template.render(payload)
+        last = graph["60"]["inputs"]["image"][0]  # the clip comes from the last pass that ran
+        assert last == {0: "25", 1: "37", 2: "47", 3: "57"}[passes]
+
+
+async def test_a_comfyui_too_busy_to_answer_reads_as_running(monkeypatch):
+    import respx
+
+    from studio.providers import local_status
+
+    url, stats = "http://comfy.test", {"devices": [{"name": "cuda:0 GPU"}]}
+    monkeypatch.setattr(local_status, "_cache", {})
+    with respx.mock:
+        route = respx.get(f"{url}/api/system_stats")
+        route.mock(return_value=httpx.Response(200, json=stats))
+        assert await local_status.comfy_stats(url) == stats
+        local_status._cache[url] = (0.0, stats)  # stale, so it asks again
+        route.mock(side_effect=httpx.ReadTimeout("rendering"))
+        assert await local_status.comfy_stats(url) == {**stats, "busy": True}
+        local_status._cache.clear()
+        assert await local_status.comfy_stats(url) == {"busy": True}  # busy since before we first asked
+        local_status._cache.clear()
+        route.mock(side_effect=httpx.ConnectError("refused"))
+        assert await local_status.comfy_stats(url) is None
 
 
 async def test_local_runs_re_time_clips_and_take_a_fresh_seed(fake, monkeypatch, tmp_path):
@@ -754,3 +859,39 @@ def test_choices_endpoint_says_when_comfyui_is_off(monkeypatch):
     off = client.get("/local-engine/choices", params={"field": "LoraLoaderModelOnly.lora_name"}).json()
     assert not off["available"] and "Is it running?" in off["message"]
     assert client.get("/local-engine/choices", params={"field": "../etc"}).status_code == 422
+
+
+def test_local_infinitetalk_takes_at_most_its_passes_of_speech():
+    from types import SimpleNamespace
+
+    from studio.registry.routing import NormalizedRequest, _constraint_violation
+
+    route = REG.models["infinitetalk"].route("infinitetalk@comfy_local")
+    for seconds, why in ((11.8, None), (12.5, "takes at most 11.8 s of input_audio (12.5 s given)")):
+        media = [SimpleNamespace(role="input_audio", duration_ms=seconds * 1000)]
+        req = NormalizedRequest("infinitetalk", "avatar", "hi", None, {"resolution": "480p"}, media)
+        assert _constraint_violation(route, req) == why
+
+
+
+def test_infinitetalk_dub_keeps_the_clip_shape_and_runs_as_long_as_the_longer_input():
+    from types import SimpleNamespace
+
+    from studio.providers.comfy_workflows import load_template, registry_workflow_dirs
+    from studio.providers.transforms.comfy import CLIP_PIXELS, infinitetalk_dub
+
+    spec = REG.models["infinitetalk-dub"]
+    route = spec.route("infinitetalk-dub@comfy_local")
+    template = load_template(registry_workflow_dirs(), "local_infinitetalk_dub")
+    for clip_s, speech_s, frames in ((3, 5, 125), (6, 2.2, 150)):
+        req = SimpleNamespace(media=[
+            SimpleNamespace(role="input_video", width=720, height=1280, duration_ms=clip_s * 1000),
+            SimpleNamespace(role="input_audio", width=None, height=None, duration_ms=speech_s * 1000)])
+        payload: dict = {}
+        infinitetalk_dub(spec=spec, route=route, req=req, payload=payload)
+        w, h = payload["width"], payload["height"]
+        assert w % 16 == 0 and h % 16 == 0 and w * h <= CLIP_PIXELS["480p"] and abs(w / h - 9 / 16) < 0.03
+        assert payload["frames"] == frames and payload["seconds"] == frames / 25
+        graph, _ = template.render(payload)
+        assert graph["23"]["inputs"]["num_frames"] == graph["26"]["inputs"]["length"] == frames
+        assert graph["19"]["inputs"]["duration"] == graph["21"]["inputs"]["duration"] == frames / 25

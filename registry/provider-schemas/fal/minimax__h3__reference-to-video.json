@@ -59,6 +59,9 @@
   },
   "sync_mode": {
    "type": "boolean"
+  },
+  "target_audio_url": {
+   "type": "null|string"
   }
  },
  "required": [

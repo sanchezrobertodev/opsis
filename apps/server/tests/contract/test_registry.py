@@ -1,4 +1,6 @@
-"""Contract tests generated from the real registry: every model, route and example must be coherent."""
+"""Contract tests generated from the real registry: every model, route and example must be coherent.
+
+Your own models in data/registry/ (`USER_REGISTRY_DIR`) are checked too: `-k <id>` picks one."""
 
 from __future__ import annotations
 
@@ -11,7 +13,7 @@ from studio.registry.pricing import estimate
 from studio.registry.validate import MediaRef, normalize
 from studio.registry.virtual import resolve as resolve_virtual
 
-REG = load_registry(get_settings().resolve_registry_dir())
+REG = load_registry(get_settings().resolve_registry_dir(), get_settings().user_registry_dir)
 EXAMPLES = [(spec, ex) for spec in REG.models.values() for ex in spec.examples]
 LIVE_ROUTES = [(spec, r) for spec in REG.models.values() for r in spec.routes if r.provider != MOCK_PROVIDER]
 
@@ -68,8 +70,8 @@ def test_every_model_has_a_smoke_example():
 
 
 def test_every_choice_a_model_offers_has_a_route_that_takes_it():
-    """A choice no route accepts can only fail with "no route can run" (Kling 3.0 listed 720p; its route renders
-    1080p only), so the model must not offer it."""
+    """A choice no route accepts can only fail with "no route can run" (Kling 3.0 once listed 720p while its route
+    rendered 1080p only), so the model must not offer it."""
     unroutable = []
     for spec in REG.models.values():
         routes = [r for r in spec.routes if r.provider != MOCK_PROVIDER]

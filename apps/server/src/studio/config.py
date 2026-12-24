@@ -50,7 +50,6 @@ class Settings(BaseSettings):
     anthropic_api_key: str = Field(default="", repr=False)
     runpod_api_key: str = Field(default="", repr=False)
     elevenlabs_api_key: str = Field(default="", repr=False)
-    reactor_api_key: str = Field(default="", repr=False)
     pika_api_key: str = Field(default="", repr=False)
     topview_api_key: str = Field(default="", repr=False)
     worldlabs_api_key: str = Field(default="", repr=False)
@@ -60,11 +59,13 @@ class Settings(BaseSettings):
     access_token: str = Field(default="", repr=False)
     # Our own RunPod serverless endpoint running infra/runpod/wan-core (empty turns its routes off)
     runpod_wan_core_endpoint: str = ""
+    # Model ids its volume has the files for, comma-separated (e.g. "ltx-2.5,wan-vace"). Empty: all of them
+    runpod_wan_core_models: str = ""
 
     # Claude (prompt enhancement, scripts, shot plans). `mock` returns canned results and never bills.
     llm_mode: Literal["mock", "live"] = "mock"
-    llm_fast_model: str = "claude-sonnet-5-5"  # interactive: enhance, vision review
-    llm_smart_model: str = "claude-opus-5-5"  # scripts, shot plans
+    llm_fast_model: str = "claude-sonnet-5-6"  # interactive: enhance, vision review
+    llm_smart_model: str = "claude-opus-5-6"  # scripts, shot plans
 
     # How backups reach the Postgres tools (ops/backups.py). Unset: `docker compose exec` into the dev container.
     # Empty: run pg_dump/psql here, with PGHOST/PGPASSWORD set (infra/server's pod). Else a command prefix.
@@ -78,7 +79,17 @@ class Settings(BaseSettings):
     # Local ComfyUI. Empty disables the local route.
     comfyui_url: str = ""
     comfyui_workflows_dir: Path = REPO_ROOT / "workflows" / "comfy"
-    # Optional shared YAML read by the local ComfyUI launcher; enables Settings > Model storage.
+    # Your own models, providers, presets and templates (laid out like registry/) and ComfyUI graphs (like
+    # workflows/comfy/), loaded alongside the built-ins; one with a built-in's id or name replaces it. data/ is
+    # yours: a git pull never touches it and the server mounts it, so they need no rebuild.
+    user_registry_dir: Path = REPO_ROOT / "data" / "registry"
+    user_workflows_dir: Path = REPO_ROOT / "data" / "workflows" / "comfy"
+
+    @field_validator("user_registry_dir", "user_workflows_dir")
+    @classmethod
+    def _from_repo_root(cls, v: Path) -> Path:
+        return v if v.is_absolute() else REPO_ROOT / v
+    # Optional shared YAML read by the local ComfyUI launcher; enables Settings > Local models > Local model storage.
     comfyui_model_paths_config: Path | None = None
 
     @field_validator("access_token")

@@ -1,11 +1,16 @@
 [Unit]
 Description=Opsis database backup (pg_dump, 14 days kept)
+OnFailure=opsis-alert@%N.service
 Requires=opsis-worker.service
 After=opsis-worker.service
 
 [Service]
 Type=oneshot
+TimeoutStartSec=1h
 # Runs in the worker container, which has the Postgres 18 client and data/ mounted
 ExecStart=/usr/bin/podman exec opsis-worker python scripts/backup_db.py
+# restores the new dump into a scratch copy and compares it with the live database, so a dump that can't be
+# restored fails the unit (and alerts) the night it's made
+ExecStart=/usr/bin/podman exec opsis-worker python scripts/restore_db.py --check
 StandardOutput=append:@APP_DIR@/data/logs/backup.log
 StandardError=append:@APP_DIR@/data/logs/backup.log

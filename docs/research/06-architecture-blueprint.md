@@ -1,5 +1,9 @@
 # Architecture blueprint (design pass, 2026-10-06)
 
+> **History.** This is the design written before the first line of code, kept as a record. Commands, ports, tools
+> and names here are not current (the API is on 8400 and starts with `python -m studio.api`; see `CLAUDE.md` and the
+> README). For what the code does now, read `CLAUDE.md`; for what shipped when, `docs/PLAN.md`.
+
 This is the detailed design behind `docs/PLAN.md`. Where the two differ, **PLAN.md wins**. Storage was decided as
 **local disk + per-provider uploads** (not R2): sections that mention R2 describe the later `R2Storage` option.
 
@@ -522,9 +526,9 @@ and action first, then camera, look, audio, extras).
 
 | Task | Model | Effort |
 |---|---|---|
-| Prompt enhance | `claude-sonnet-5-5` | low |
-| Scripts, shot plans, faceless briefs | `claude-opus-5-5` | high, streamed |
-| Take review, LoRA captions | `claude-sonnet-5-5` with vision | — |
+| Prompt enhance | `claude-sonnet-5-6` | low |
+| Scripts, shot plans, faceless briefs | `claude-opus-5-6` | high, streamed |
+| Take review, LoRA captions | `claude-sonnet-5-6` with vision | — |
 
 - Use structured outputs with Pydantic models.
 - Put dialect guides and vocabularies in a byte-stable cached system prefix.

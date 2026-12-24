@@ -1,57 +1,68 @@
 # yaml-language-server: $schema=../../schema/model.schema.json
-# Field names and prices verified 2026-10-07 against fal's OpenAPI and model page (fal-ai/wan-vace-14b/depth).
 id: wan-vace-depth
 name: Wan VACE depth
 family: wan
 vendor: alibaba
 description: >-
   A video that follows a depth video's shapes and motion (a 3D blocking render, white near the camera), styled by
-  the prompt and up to three reference pictures. Hosted Wan 2.1 VACE 14B.
+  the prompt and a reference picture. Wan 2.1 VACE 14B on your own RunPod endpoint or ComfyUI, up to 5 s. Its
+  speed-up file (CausVid) is licensed for non-commercial use only.
 output_type: video
 status: active
-license_tier: commercial_api
+license_tier: open_restricted   # Wan 2.1 VACE is Apache 2.0, its CausVid LoRA CC BY-NC 4.0 (non-commercial)
 tags: [depth, control, vace, 3d-blocking]
 prompt: {max_chars: 2000, dialect: wan}
 
 parameters:
   - {name: resolution, type: enum, options: ["480p", "580p", "720p"], default: "720p", ui: segmented}
-  - {name: aspect_ratio, label: Aspect, type: enum, options: [auto, "16:9", "1:1", "9:16"], default: auto,
-     help: "auto follows the depth video."}
 
 modes:
   - id: depth_video
     label: Depth video to video
     ops: [depth_to_video]
     medias:
-      - {role: control_video, kinds: [video], label: Depth video, required: true, max_duration_s: 10}
-      - {role: image_references, kinds: [image], label: Reference pictures, max: 3}
+      - {role: control_video, kinds: [video], label: Depth video, required: true, max_duration_s: 5}
+      - {role: image_references, kinds: [image], label: Reference picture, max: 1}
       - {role: start_image, kinds: [image], label: First frame}
 
 elements: {strategy: refs_native, ref_role: image_references}
 
 routes:
-  - id: wan-vace-depth@fal
-    provider: fal
+  # On our wan-core endpoint, which holds the VACE weights for Object swap: 81 frames at 16 fps, sized like the depth;
+  # an opening frame replaces its first frame.
+  - &wan_core
+    id: wan-vace-depth@wan_core
+    provider: runpod_wan_core
     modes:
-      # the depth video is used as given (rendered depth, not estimated), at its own length and frame rate
-      depth_video: {endpoint: fal-ai/wan-vace-14b/depth,
-                    fixed: {preprocess: false, match_input_num_frames: true, match_input_frames_per_second: true}}
+      depth_video: {endpoint: runpod_wan21_vace_depth}
+    # width/height from the depth's aspect at the resolution's pixel budget; length from its duration at 16 fps
+    transform: studio.providers.transforms.comfy:vace_depth
     map:
-      params: {resolution: resolution, aspect_ratio: aspect_ratio}
-      media: {control_video: video_url, image_references: "ref_image_urls[]", start_image: first_frame_url}
+      params: {resolution: {to: null}}
+      media: {control_video: input_video, image_references: image_references, start_image: start_image}
+    # Billed per GPU second on an RTX PRO 6000 ($3.69/h): run time as wan-vace's masked edit (same weights, steps and
+    # sizes), plus the 60 s idle tail and ~100 s loading on a cold worker, as there: a ceiling, corrected to RunPod's
+    # bill.
     pricing:
-      # fal bills video seconds counted at 16 frames per second
-      basis: per_output_second
-      quantity: input_video_frames / 16
-      rates:
-        - {when: {resolution: "480p"}, usd: 0.04}
-        - {when: {resolution: "580p"}, usd: 0.06}
-        - {when: {resolution: "720p"}, usd: 0.08}
-      verified: 2026-10-07
-      source: https://fal.ai/models/fal-ai/wan-vace-14b/depth
-    timeout_s: 1800
-    output: {path: video.url, kind: video}
-    notes: The Wan 2.2 version (fal-ai/wan-22-vace-fun-a14b/depth) takes the same fields at $0.05-0.10 per second.
+      basis: per_gpu_second
+      quantity: "(60 if resolution == '480p' else 100 if resolution == '580p' else 160) * min(control_video_seconds * 16 + 1, 81) / 81 + 60 + 100"
+      rates: [{usd: 0.001025}]
+      verified: 2026-12-23
+      # live 2026-12-10: 3 s of depth + an opening frame at 480p, cold worker, network volume: 160 s, $0.188 billed
+      source: RunPod serverless RTX PRO 6000 $3.69/h (GPU catalog); run time from wan-vace's and one live take
+    eta: "(60 if resolution == '480p' else 100 if resolution == '580p' else 160) * min(control_video_seconds * 16 + 1, 81) / 81 + 100"
+    timeout_s: 3600
+    output: {path: output.outputs, kind: video}
+    media_fps: {control_video: 16}
+
+  # The same graph on your own ComfyUI, free and picked first once it has the model files and enough GPU memory.
+  - <<: *wan_core
+    id: wan-vace-depth@comfy_local
+    provider: comfy_local
+    min_vram_gb: 24
+    pricing: {basis: per_request, rates: [{usd: 0}], verified: 2026-12-10, source: your own GPU}
+    eta: "2 * ((60 if resolution == '480p' else 100 if resolution == '580p' else 160) * min(control_video_seconds * 16 + 1, 81) / 81)"
+    output: {path: outputs, kind: video}
 
 examples:
   - name: depth_smoke

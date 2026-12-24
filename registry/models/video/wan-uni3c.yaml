@@ -46,15 +46,15 @@ routes:
         camera_strength: camera_strength
         seed: seed
       media: {start_image: start_image, video_references: video_references}
-    # Billed per GPU second on an RTX PRO 6000 ($3.49/h): Wan 2.2 Fast's run time plus some for the ControlNet, the
+    # Billed per GPU second on an RTX PRO 6000 ($3.69/h): Wan 2.2 Fast's run time plus some for the ControlNet, the
     # 60 s idle tail and ~90 s loading on a cold worker (a 480p 4 s take ran 119 s cold on 0.2.0): a ceiling, corrected
     # to the bill.
     pricing:
       basis: per_gpu_second
       quantity: "((15 + 6 * duration) if quality == '480p' else (30 + 15 * duration)) + 60 + 90"
-      rates: [{usd: 0.000969}]
-      verified: 2026-10-08
-      source: RunPod serverless RTX PRO 6000 $3.49/h (get-gpu-type); run time estimated, not yet benchmarked
+      rates: [{usd: 0.001025}]
+      verified: 2026-12-10
+      source: RunPod serverless RTX PRO 6000 $3.69/h (get-gpu-type); run time estimated, not yet benchmarked
     eta: "((15 + 6 * duration) if quality == '480p' else (30 + 15 * duration)) + 90"
     timeout_s: 3600
     output: {path: output.outputs, kind: video}

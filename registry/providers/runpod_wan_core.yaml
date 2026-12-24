@@ -5,6 +5,8 @@ adapter: runpod_comfy
 # Both must be set: the RunPod key and the endpoint id printed when the endpoint was created.
 key_setting: [runpod_api_key, runpod_wan_core_endpoint]
 endpoint_setting: runpod_wan_core_endpoint
+# When its volume holds only some of the models, the ids it has: the others are hidden unless your own GPU runs them.
+models_setting: runpod_wan_core_models
 billing_account: runpod     # bills the RunPod account: the cost panel shows its balance
 concurrency: 2             # matches the endpoint's max workers
 poll_min_seconds: 4
@@ -15,11 +17,12 @@ notes: >-
   Inputs are hosted through fal storage, so set FAL_KEY too (small images go inline without it).
 # A worker stays billed this long after its last job (the endpoint's idle timeout): added to each take's run time.
 idle_seconds: 60
-# Serverless flex prices, USD per hour (get-gpu-type, 2026-10-06). The worker reports which GPU it ran on.
+# Serverless flex prices, USD per hour (https://www.runpod.io/pricing). The worker reports which GPU it ran on.
+gpu_verified: 2026-12-10
 gpu_usd_per_hour:
-  RTX PRO 6000: 3.49
-  H100: 4.79
-  L40S: 1.75
+  RTX PRO 6000: 3.69
+  H100: 5.89
+  L40S: 1.89
   A40: 1.22
 # Videos and audio must be web links; they're hosted through fal storage, so these routes need FAL_KEY.
 # Images under 6 MB go inline without it.

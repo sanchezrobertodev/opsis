@@ -2,7 +2,7 @@
 
 Plans first and spends nothing unless --confirm-spend is given; never exceeds --cap (USD, estimated).
 
-    uv run python scripts/smoke_live.py --routes veo-3.1@fal,kling-3.0@fal --cap 3            # dry run
+    uv run python scripts/smoke_live.py --routes veo-3.1@fal,kling-4.0@fal --cap 3            # dry run
     uv run python scripts/smoke_live.py --routes veo-3.1@fal --cap 3 --confirm-spend         # spends
 
 The API and worker must be running with PROVIDER_MODE=mixed and the routes in LIVE_ROUTE_ALLOWLIST
@@ -28,7 +28,7 @@ sys.path.insert(0, str(ROOT / "apps" / "server" / "src"))
 from studio.config import get_settings  # noqa: E402
 from studio.registry.loader import MOCK_PROVIDER, load_registry  # noqa: E402
 
-TERMINAL = {"succeeded", "failed", "canceled"}
+TERMINAL = {"succeeded", "failed", "canceled", "unknown"}  # unknown waits for a person: no use polling it
 RETRY_WAITS = (5, 15, 30, 60)  # a restarting API (a code change under --reload) can be away for a minute
 
 
@@ -49,7 +49,8 @@ def call(api: httpx.Client, method: str, url: str, *, replay: bool = True, **kw)
 
 
 def plan(routes_filter: set[str] | None):
-    reg = load_registry(get_settings().resolve_registry_dir())
+    settings = get_settings()
+    reg = load_registry(settings.resolve_registry_dir(), settings.user_registry_dir)
     items = []
     for spec in reg.models.values():
         for route in spec.routes:
@@ -155,7 +156,8 @@ def main() -> int:
     for route_id, body, usd in runs:
         started = time.monotonic()
         key = f"smoke-{route_id}-{datetime.now(UTC):%Y%m%d%H%M}"  # fixed before any retry
-        r = call(api, "POST", "/generations", json={**body, "confirm_cost_usd": usd}, headers={"Idempotency-Key": key})
+        r = call(api, "POST", "/generations", json={**body, "confirm_cost_usd": usd, "max_cost_usd": usd},
+                 headers={"Idempotency-Key": key})
         if r.status_code != 201:
             report.append({"route": route_id, "status": "rejected", "detail": r.json()})
             save()

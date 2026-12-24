@@ -1,10 +1,10 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { Check, Circle, LoaderCircle, Minus, X } from "lucide-react";
+import { Box, Check, Circle, LoaderCircle, Minus, X } from "lucide-react";
 import Link from "next/link";
 import { toast } from "sonner";
-import { api, type Asset, mediaUrl, unwrap } from "@/lib/api";
+import { api, ApiError, type Asset, ASSET_KIND, mediaUrl, pictureOf, unwrap } from "@/lib/api";
 import { cn, usd } from "@/lib/cn";
 import { useRegistry, useResolveUnknown } from "@/lib/queries";
 import {
@@ -17,7 +17,8 @@ import {
   useRun,
 } from "@/lib/runs";
 import { PlanBlocks, ScriptReview } from "@/components/faceless/ScriptReview";
-import { Button } from "@/components/ui/controls";
+import { CheckAgain } from "@/components/takes/CheckAgain";
+import { Button, LoadFailed } from "@/components/ui/controls";
 import { type Quote, quotePrice, quoteText } from "./RunQuote";
 import { statusTone, WHEN } from "./Runs";
 import { OpensFullSize } from "@/components/ui/PictureViewer";
@@ -28,6 +29,7 @@ const OUTPUT_TEXT: Record<string, string> = {
   keyframe: "The animated shot; its opening frame is in the library too.",
   object_swap: "The take you kept. The other takes and the tracked mask are in the library too.",
   faceless: "The finished episode. The clean master, the captions file and the thumbnail are in the library too.",
+  character_figure: "The 3D figure, with its skeleton when it could be rigged.",
 };
 
 const KIND_TEXT: Record<string, string> = {
@@ -38,11 +40,12 @@ const KIND_TEXT: Record<string, string> = {
 };
 
 export function RunDetail({ id }: { id: string }) {
-  const { data: run, isLoading, error } = useRun(id);
+  const { data: run, isLoading, error, refetch } = useRun(id);
   if (isLoading) return null;
-  if (error || !run) {
-    return <div className="p-6 text-sm text-muted">This run doesn&rsquo;t exist or was removed.</div>;
+  if (!run && !(error instanceof ApiError && error.status === 404)) {
+    return <div className="p-6"><LoadFailed what="this run" error={error} retry={refetch} /></div>;
   }
+  if (!run) return <div className="p-6 text-sm text-muted">This run doesn&rsquo;t exist or was removed.</div>;
   return (
     <div className="grid h-full grid-cols-1 lg:grid-cols-[1fr_380px]">
       <div className="min-h-0 overflow-y-auto p-6 scrollbar-quiet">
@@ -169,12 +172,12 @@ function Media({ asset, className }: { asset: Asset; className?: string }) {
 
 /** A step's result, small: a picture where there is one, a player for sound, else its name. */
 function StepAsset({ asset }: { asset: Asset }) {
-  const picture = asset.thumb_url ?? asset.poster_url ?? (asset.kind === "image" || asset.kind === "mask" ? asset.url : null);
+  const picture = pictureOf(asset);
   if (picture) {
     const still = asset.kind === "image" || asset.kind === "mask";
     const img = (
       // eslint-disable-next-line @next/next/no-img-element
-      <img src={mediaUrl(picture)} alt={still ? "" : asset.title ?? ""} className="size-full object-cover" />
+      <img src={picture} alt={still ? "" : asset.title ?? ""} className="size-full object-cover" />
     );
     return (
       <span className="h-16 w-28 overflow-hidden rounded-[var(--radius-frame)] bg-bay">
@@ -187,18 +190,36 @@ function StepAsset({ asset }: { asset: Asset }) {
   }
   return (
     <span className="flex h-16 w-28 items-center justify-center rounded-[var(--radius-frame)] bg-bay px-2 text-center text-2xs text-muted">
-      {asset.title ?? asset.kind}
+      {asset.title ?? ASSET_KIND[asset.kind] ?? asset.kind}
     </span>
   );
 }
 
 function Output({ run }: { run: Run }) {
-  if (!run.output_asset) return null;
+  const out = run.output_asset;
+  if (!out) return null;
+  // a GLB (a character's 3D figure): its library picture once one is drawn, and where to use it
+  const model = out.kind === "model3d";
   return (
     <section className="max-w-3xl">
-      <Media asset={run.output_asset} className="w-full rounded-[var(--radius-frame)]" />
+      {model ? (
+        <span className="grid aspect-video w-full max-w-sm place-items-center overflow-hidden rounded-[var(--radius-frame)] bg-bay">
+          {out.thumb_url
+            // eslint-disable-next-line @next/next/no-img-element
+            ? <img src={mediaUrl(out.thumb_url)} alt="" className="size-full object-cover" />
+            : <Box className="size-8 text-faint" aria-hidden />}
+        </span>
+      ) : (
+        <Media asset={out} className="w-full rounded-[var(--radius-frame)]" />
+      )}
       <p className="mt-2 text-xs text-muted">
         {OUTPUT_TEXT[run.recipe] ?? "The result."}{" "}
+        {model && (
+          <>
+            <Link href="/jutsu3d" className="text-chalk underline">Open 3D blocking</Link>, then in a scene Add a model,
+            Your models, to place it.{" "}
+          </>
+        )}
         <Link href="/library" className="text-chalk underline">
           Open the library
         </Link>{" "}
@@ -256,11 +277,13 @@ function StepRow({ run, step }: { run: Run; step: Step }) {
             ) : (
               <>
                 The provider hasn&rsquo;t confirmed this take stopped (its answer couldn&rsquo;t be read, or it ran out
-                of time), so it&rsquo;s held rather than tried again: a second try could be paid twice. If the provider
-                shows it failed or stopped, mark it failed and the run goes on without it.
+                of time), so it&rsquo;s held rather than tried again: a second try could be paid twice. Check again to
+                fetch a finished result; if the provider shows it failed or stopped, mark it failed and the run goes on
+                without it.
               </>
             )}
           </p>
+          {!step.held && <CheckAgain id={step.generation_id} />}
           <Button type="button" size="sm" disabled={resolve.isPending}
                   onClick={() => resolve.mutate(step.generation_id!, {
                     onError: (e) => toast.error(e instanceof Error ? e.message : "Couldn't mark it failed") })}>
@@ -298,9 +321,11 @@ function StepRow({ run, step }: { run: Run; step: Step }) {
               const asset = o.asset as Asset | null | undefined;
               return (
                 <li key={String(o.value)} className="flex flex-col gap-2">
-                  {asset && <Media asset={asset} className="aspect-video w-full rounded-[var(--radius-frame)] object-cover" />}
+                  {/* each at its own shape, uncropped: square or tall pictures as much as wide clips */}
+                  {asset && <Media asset={asset} className="w-full rounded-[var(--radius-frame)]" />}
                   <Button
                     size="sm"
+                    className="mt-auto"
                     onClick={() => answer.mutate({ id: run.id, key: step.key, choice: String(o.value) })}
                     disabled={answer.isPending}
                   >

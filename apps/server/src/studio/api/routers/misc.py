@@ -26,6 +26,7 @@ from studio.api.schemas import (
     HealthOut,
     LocalEngineOut,
     ReconcileOut,
+    RouteBillOut,
     SpendBreakdown,
     SpendBreakdownOut,
     SpendEntryOut,
@@ -34,8 +35,10 @@ from studio.api.schemas import (
 )
 from studio.api.sse import hub
 from studio.budget import guard, modes
+from studio.budget.balances import PROVIDERS
 from studio.budget.balances import balances as read_balances
 from studio.budget.features import LABELS, claude_name, feature_of
+from studio.budget.reconcile import by_route
 from studio.budget.reconcile import reconcile as reconcile_bills
 from studio.config import get_settings
 from studio.db.models import (
@@ -61,8 +64,10 @@ REPLAY_LIMIT = 500
 
 
 @router.get("/media/{key:path}", tags=["media"], include_in_schema=False)
-async def media(key: str, user: User = Depends(current_user)) -> FileResponse:
+async def media(key: str, user: User = Depends(current_user),
+                session: AsyncSession = Depends(get_session)) -> FileResponse:
     """Serve stored media with HTTP Range support (video seeking). Keys are scoped to the owner."""
+    await session.close()  # the user is known: don't hold a DB connection while a long clip streams
     storage = get_storage()
     try:
         path = storage.path_for(key)
@@ -226,7 +231,7 @@ async def spend_history(
 async def provider_balances(refresh: bool = Query(False, description="Read again now, not from the last minute"),
                             user: User = Depends(current_user)) -> list[BalanceOut]:
     """What's left on each provider account with a key set (read from providers that report it; free)."""
-    return [BalanceOut(**vars(b)) for b in await read_balances(refresh=refresh)]
+    return [BalanceOut(**vars(b), setting=PROVIDERS[b.provider][2]) for b in await read_balances(refresh=refresh)]
 
 
 @router.post("/budget/reconcile", response_model=list[ReconcileOut], tags=["budget"])
@@ -309,7 +314,9 @@ async def spend_breakdown(period: str = Query("month", pattern="^(today|month|al
     return SpendBreakdownOut(period=period, total_usd=round(total, 6),  # type: ignore[arg-type]
                              estimated_usd=round(est_total, 6), checked_usd=round(ok_total, 6),
                              features=out(features, lambda k: LABELS.get(k, k)),
-                             models=out(models, lambda k: names.get(k, k)))
+                             models=out(models, lambda k: names.get(k, k)),
+                             routes=[RouteBillOut(**vars(b), ratio=b.ratio)
+                                     for b in await by_route(session, since, user.id)])
 
 
 @router.get("/health", response_model=HealthOut, tags=["health"])
@@ -330,7 +337,7 @@ async def health(request: Request, session: AsyncSession = Depends(get_session))
     device = ((stats or {}).get("devices") or [{}])[0]
     gib = 1024**3
     local = LocalEngineOut(
-        configured=bool(url), online=stats is not None, url=url or None,
+        configured=bool(url), online=stats is not None, busy=bool((stats or {}).get("busy")), url=url or None,
         gpu=device.get("name"),
         vram_total_gb=round(device["vram_total"] / gib, 1) if device.get("vram_total") else None,
         vram_free_gb=round(device["vram_free"] / gib, 1) if device.get("vram_free") else None,

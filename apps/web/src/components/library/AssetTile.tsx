@@ -2,22 +2,11 @@
 
 import { AudioLines, Star } from "lucide-react";
 import { useState } from "react";
-import { type Asset, mediaUrl } from "@/lib/api";
+import { type Asset, ASSET_KIND, mediaUrl, pictureOf } from "@/lib/api";
 import { cn, seconds } from "@/lib/cn";
 import { SelectMark } from "@/components/ui/Selection";
 import { GLASS_CARD, Lit } from "@/components/ui/Glass";
 import { Waveform } from "./Waveform";
-
-const KIND_LABEL: Record<string, string> = {
-  audio: "Audio",
-  video: "Video",
-  image: "Image",
-  mask: "Mask",
-  mask_video: "Mask clip",
-  model3d: "3D model",
-  splat: "3D world",
-  subtitle: "Transcript",
-};
 
 /** What made a sound, by the mode that made it (uploads have none). */
 const SOUND_LABEL: Record<string, string> = {
@@ -45,7 +34,7 @@ export function AssetTile({
   const canScrub = asset.kind === "video" && asset.filmstrip_url && frames > 1;
   const aspect = asset.width && asset.height ? `${asset.width} / ${asset.height}` : "16 / 9";
   const sound = asset.kind === "audio";
-  const picture = asset.thumb_url ?? (asset.kind === "image" ? asset.url : null);
+  const picture = pictureOf(asset);
   const mode = (asset.metadata as { mode?: string } | null)?.mode;
 
   return (
@@ -64,7 +53,7 @@ export function AssetTile({
                     selected && "ring-2 ring-tungsten ring-offset-2 ring-offset-bay")}
       aria-label={`${asset.kind} ${asset.title ?? ""}`.trim()}
     >
-      <Lit picture={picture && !missing ? mediaUrl(picture) : undefined}>
+      <Lit picture={missing ? undefined : picture}>
         <div className="relative overflow-hidden rounded-[var(--radius-frame)] bg-raised" style={{ aspectRatio: aspect }}>
         {canScrub && frame !== null ? (
           <span
@@ -81,7 +70,7 @@ export function AssetTile({
         ) : picture ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
-            src={mediaUrl(picture)}
+            src={picture}
             alt=""
             loading="lazy"
             onError={() => setMissing(true)}
@@ -96,9 +85,9 @@ export function AssetTile({
             <Waveform src={mediaUrl(asset.url)!} className="absolute inset-x-3 top-[24%] bottom-[34%]" />
           </span>
         ) : (
-          // masks and older files have no picture; only a file still being read is "processing"
+          // mask clips and older files have no picture; only a file still being read is "processing"
           <span className="absolute inset-0 grid place-items-center text-xs text-faint">
-            {asset.status === "processing" || asset.status === "pending_upload" ? "Processing…" : KIND_LABEL[asset.kind] ?? asset.kind}
+            {asset.status === "processing" || asset.status === "pending_upload" ? "Processing…" : ASSET_KIND[asset.kind] ?? asset.kind}
           </span>
         )}
 

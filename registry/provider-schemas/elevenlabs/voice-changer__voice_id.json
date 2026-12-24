@@ -1,0 +1,79 @@
+{
+ "endpoint": "voice-changer/{voice_id}",
+ "variant": null,
+ "input": {
+  "accent_strength": {
+   "type": "number",
+   "default": 0.0,
+   "minimum": 0.0,
+   "maximum": 1.0
+  },
+  "audio": {
+   "type": "string"
+  },
+  "cadence_strength": {
+   "type": "number",
+   "default": 0.0,
+   "minimum": 0.0,
+   "maximum": 1.0
+  },
+  "file_format": {
+   "type": "null|string",
+   "enum": [
+    "pcm_s16le_16",
+    "other"
+   ],
+   "default": "other"
+  },
+  "melody_strength": {
+   "type": "null|number",
+   "minimum": 0.0,
+   "maximum": 1.0
+  },
+  "model_id": {
+   "type": "string",
+   "default": "eleven_english_sts_v2"
+  },
+  "pitch_shift_semitones": {
+   "type": "number",
+   "default": 0.0,
+   "minimum": -24.0,
+   "maximum": 24.0
+  },
+  "remove_background_noise": {
+   "type": "boolean"
+  },
+  "seed": {
+   "type": "integer|null"
+  },
+  "target_accent": {
+   "type": "null|string",
+   "enum": [
+    "american",
+    "british",
+    "australian",
+    "canadian",
+    "indian",
+    "nigerian",
+    "scottish",
+    "south_african"
+   ]
+  },
+  "voice_changer_mode": {
+   "type": "string",
+   "enum": [
+    "speech",
+    "singing"
+   ],
+   "default": "speech"
+  },
+  "voice_settings": {
+   "type": "null|string"
+  }
+ },
+ "required": [
+  "audio"
+ ],
+ "output": [],
+ "deprecated": false
+}

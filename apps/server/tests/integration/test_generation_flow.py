@@ -104,7 +104,7 @@ async def test_text_to_video_end_to_end(client, in_memory_queue):
 
 
 async def test_idempotency_key_returns_same_generation(client, in_memory_queue):
-    body = {"model_id": "nano-banana-2", "mode": "t2i", "prompt": "idem"}
+    body = {"model_id": "nano-banana-3", "mode": "t2i", "prompt": "idem"}
     a = await client.post("/generations", json=body, headers={"Idempotency-Key": "k-1"})
     b = await client.post("/generations", json=body, headers={"Idempotency-Key": "k-1"})
     assert a.json()["id"] == b.json()["id"]
@@ -123,20 +123,20 @@ async def test_validation_errors_are_422(client):
 
 
 async def test_moderation_failure_is_terminal(client):
-    out = await create(client, model_id="kling-3.0", mode="t2v", prompt="x [[mock:fail=moderation]]")
+    out = await create(client, model_id="kling-4.0", mode="t2v", prompt="x [[mock:fail=moderation]]")
     gen = await drive(uuid.UUID(out["id"]))
     assert gen.status == GenStatus.failed and gen.error_code.value == "moderation"
 
 
 async def test_route_unavailable_fails_over_then_fails(client):
-    out = await create(client, model_id="kling-3.0", mode="t2v", prompt="x [[mock:fail=route_unavailable]]")
+    out = await create(client, model_id="kling-4.0", mode="t2v", prompt="x [[mock:fail=route_unavailable]]")
     gen = await drive(uuid.UUID(out["id"]))
     assert gen.status == GenStatus.failed and gen.error_code.value == "route_unavailable"
-    assert gen.routing["tried"] == ["kling-3.0@mock"]
+    assert gen.routing["tried"] == ["kling-4.0@mock"]
 
 
 async def test_ambiguous_submit_goes_unknown_and_user_resolves(client, in_memory_queue):
-    out = await create(client, model_id="kling-3.0", mode="t2v", prompt="x [[mock:ambiguous]]")
+    out = await create(client, model_id="kling-4.0", mode="t2v", prompt="x [[mock:ambiguous]]")
     gen = await drive(uuid.UUID(out["id"]))
     assert gen.status == GenStatus.unknown
     # never resubmitted automatically
@@ -147,7 +147,7 @@ async def test_ambiguous_submit_goes_unknown_and_user_resolves(client, in_memory
 
 
 async def test_cancel_before_submit_stops_worker(client):
-    out = await create(client, model_id="seedance-2.5", mode="t2v", prompt="cancel me")
+    out = await create(client, model_id="seedance-2.6", mode="t2v", prompt="cancel me")
     r = await client.post(f"/generations/{out['id']}/cancel")
     assert r.json()["status"] == "canceled"
     await run_submit(uuid.UUID(out["id"]))
@@ -174,7 +174,7 @@ async def test_upload_then_image_to_video_records_lineage(client):
 
 
 async def test_multi_image_output_and_library_listing(client):
-    out = await create(client, model_id="nano-banana-2", mode="t2i", prompt="two", params={"num_images": 2})
+    out = await create(client, model_id="nano-banana-3", mode="t2i", prompt="two", params={"num_images": 2})
     gen = await drive(uuid.UUID(out["id"]))
     assert gen.status == GenStatus.succeeded
     page = (await client.get("/assets", params={"kind": "image", "source": "generation"})).json()
@@ -230,8 +230,33 @@ async def test_reaper_marks_stuck_submit_unknown(db, in_memory_queue):
     assert (await status_of(crashed)).status == GenStatus.unknown
 
 
+async def test_a_take_a_cap_stops_at_submit_ends_with_the_reason(client, monkeypatch):
+    """Over a cap by the time it's sent: it ends saying why, instead of waiting "paused" for nothing to resume it."""
+    async def over(*args, **kwargs):
+        raise guard.BudgetBlocked("daily cap $5.00 would be exceeded")
+
+    out = await create(client, model_id="veo-3.1", mode="t2v", prompt="capped")
+    monkeypatch.setattr(guard, "reserve", over)
+    await run_submit(uuid.UUID(out["id"]))
+    gen = await status_of(uuid.UUID(out["id"]))
+    assert gen.status == GenStatus.failed and gen.error_message == "stopped by your spending limit: daily cap $5.00 would be exceeded"
+    assert await latest_attempt(gen.id) is None  # nothing was sent or held
+
+
+async def test_the_reaper_ends_takes_a_cap_left_paused(db, in_memory_queue):
+    """Takes stopped before 0.5 sat in blocked_budget, which nothing leaves: the reaper ends them with the reason."""
+    async with session_scope() as s:
+        gen = Generation(id=uuid7(), user_id=OWNER, model_id="veo-3.1", mode="t2v", output_type="video",
+                         status=GenStatus.blocked_budget, status_reason="daily cap $5.00 would be exceeded",
+                         request={}, routing={})
+        s.add(gen)
+    assert (await reap(datetime.now(UTC)))["capped"] >= 1
+    gen = await status_of(gen.id)
+    assert gen.status == GenStatus.canceled and gen.error_message.endswith("daily cap $5.00 would be exceeded")
+
+
 async def test_files_land_under_media_root(client):
-    out = await create(client, model_id="nano-banana-2", mode="t2i", prompt="disk")
+    out = await create(client, model_id="nano-banana-3", mode="t2i", prompt="disk")
     await drive(uuid.UUID(out["id"]))
     async with session_scope() as s:
         asset = (await s.execute(select(Asset).where(Asset.generation_id == uuid.UUID(out["id"])))).scalar_one()
@@ -240,7 +265,7 @@ async def test_files_land_under_media_root(client):
 
 
 async def test_director_compiles_into_the_provider_prompt(client):
-    out = await create(client, model_id="kling-3.0", mode="t2v", prompt="a lighthouse at night",
+    out = await create(client, model_id="kling-4.0", mode="t2v", prompt="a lighthouse at night",
                        direction={"camera_moves": [{"id": "crane_up"}], "lighting": "blue_hour"})
     assert out["request"]["prompt"] == "a lighthouse at night"
     assert out["request"]["compiled_prompt"].startswith("a lighthouse at night, camera: crane shot")
@@ -253,7 +278,7 @@ async def test_director_compiles_into_the_provider_prompt(client):
 
 
 async def test_bad_direction_is_a_validation_error(client):
-    r = await client.post("/generations", json={"model_id": "kling-3.0", "mode": "t2v", "prompt": "x",
+    r = await client.post("/generations", json={"model_id": "kling-4.0", "mode": "t2v", "prompt": "x",
                                                 "direction": {"camera_moves": [{"id": "a"}] * 4}})
     assert r.status_code == 422
 
@@ -271,7 +296,7 @@ def test_a_reported_cost_is_read_the_same_way_everywhere():
 
 
 async def test_deleting_a_take_removes_its_files_and_keeps_what_others_use(client):
-    out = await create(client, model_id="nano-banana-2", mode="t2i", prompt="tidy up", params={"num_images": 2})
+    out = await create(client, model_id="nano-banana-3", mode="t2i", prompt="tidy up", params={"num_images": 2})
     gen_id = uuid.UUID(out["id"])
     assert (await client.delete(f"/generations/{out['id']}")).status_code == 409  # still queued
     await drive(gen_id)
@@ -309,7 +334,7 @@ async def test_deleting_a_take_removes_its_files_and_keeps_what_others_use(clien
 
 
 async def test_a_take_whose_last_file_is_deleted_leaves_history(client):
-    out = await create(client, model_id="nano-banana-2", mode="t2i", prompt="two of them", params={"num_images": 2})
+    out = await create(client, model_id="nano-banana-3", mode="t2i", prompt="two of them", params={"num_images": 2})
     await drive(uuid.UUID(out["id"]))
     async with session_scope() as s:
         first, second = (await s.execute(select(Asset.id).where(Asset.generation_id == uuid.UUID(out["id"]))
@@ -327,7 +352,7 @@ async def test_a_take_whose_last_file_is_deleted_leaves_history(client):
 async def test_what_a_running_runs_take_made_is_kept_until_the_run_ends(client):
     from studio.db.models import PipelineRun, RunStatus
 
-    out = await create(client, model_id="nano-banana-2", mode="t2i", prompt="for the run")
+    out = await create(client, model_id="nano-banana-3", mode="t2i", prompt="for the run")
     gen = await drive(uuid.UUID(out["id"]))
     async with session_scope() as s:  # the take finished; its step hasn't taken the output in yet
         run = PipelineRun(user_id=gen.user_id, recipe="sequence", title="still going", status=RunStatus.running)

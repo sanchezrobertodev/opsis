@@ -1,12 +1,13 @@
 "use client";
 
 import { History, MessageSquareText } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 import { ApiError } from "@/lib/api";
 import { cn, usd } from "@/lib/cn";
 import { type CinemaDoc, useProject, useRestoreRevision, useRevisions, useProjectRunsActive, useRunsActive, useSaveProject, useTakes } from "@/lib/cinema";
 import { type RunCreate, useStartRun } from "@/lib/runs";
+import { useAutosave } from "@/lib/hooks";
 import { useSignedIn } from "@/components/shell/SignIn";
 import { Button, Dialog, Segmented } from "@/components/ui/controls";
 import { WHEN } from "@/components/runs/Runs";
@@ -29,6 +30,7 @@ export function CinemaEditor({ id }: { id: string }) {
   const [edited, setEdited] = useState<{ doc: CinemaDoc; title: string } | null>(null);
   const [tab, setTab] = useState<Tab>("storyboard");
   const [runIds, setRunIds] = useState<string[]>([]);
+  const [refused, setRefused] = useState<typeof edited>(null);  // what the server wouldn't take: sent again once it changes
   const [history, setHistory] = useState(false);
   const [director, setDirector] = useState(false);
   const { active: mine, runs } = useRunsActive(runIds);
@@ -39,27 +41,25 @@ export function CinemaEditor({ id }: { id: string }) {
   const doc = edited?.doc ?? (project?.document as CinemaDoc | undefined);
   const title = edited?.title ?? project?.title ?? "";
 
-  // save a moment after the last edit; a newer edit waits for the save in flight
-  const signedIn = useSignedIn();
-  useEffect(() => {
-    if (!edited || !project || save.isPending || !signedIn) return;
-    const timer = setTimeout(() => {
-      save.mutate({ version: project.version, document: edited.doc, title: edited.title || project.title }, {
-        onSuccess: () => setEdited((cur) => (cur && cur.doc === edited.doc && cur.title === edited.title ? null : cur)),
-        onError: (err) => {
-          if (err instanceof ApiError && err.status === 401) return; // the sign-in shows; the edits wait for it
-          if (err instanceof ApiError && err.status === 409) {
-            toast.error("This film was saved somewhere else. Reloaded the latest version.");
-            setEdited(null);
-            void refetch();
-          } else {
-            toast.error(err instanceof Error ? err.message : "Couldn't save the film");
-          }
-        },
-      });
-    }, SAVE_AFTER_MS);
-    return () => clearTimeout(timer);
-  }, [edited, project, save, refetch, signedIn]);
+  const signedIn = useSignedIn(); // a refused save waits for the sign-in, then goes again
+  // save a moment after the last edit, and at once on leaving; a newer edit waits for the save in flight
+  useAutosave(Boolean(edited && project), save.isPending || refused === edited || !signedIn, edited, () => {
+    if (!edited || !project) return;
+    save.mutate({ version: project.version, document: edited.doc, title: edited.title || project.title }, {
+      onSuccess: () => setEdited((cur) => (cur && cur.doc === edited.doc && cur.title === edited.title ? null : cur)),
+      onError: (err) => {
+        if (err instanceof ApiError && err.status === 401) return; // the sign-in shows; the edits wait for it
+        if (err instanceof ApiError && err.status === 409) {
+          toast.error("This film was saved somewhere else. Reloaded the latest version.");
+          setEdited(null);
+          void refetch();
+        } else {
+          if (err instanceof ApiError && err.status === 422) setRefused(edited);
+          toast.error(err instanceof Error ? `Couldn't save the film: ${err.message}` : "Couldn't save the film");
+        }
+      },
+    });
+  }, SAVE_AFTER_MS);
 
   if (isLoading) return null;
   if (!project || !doc) return <div className="p-6 text-sm text-muted">This film doesn&rsquo;t exist or was removed.</div>;
@@ -86,7 +86,8 @@ export function CinemaEditor({ id }: { id: string }) {
     }
   };
 
-  const status = save.isPending ? "Saving…" : edited ? "Unsaved changes" : `Saved, version ${project.version}`;
+  const status = save.isPending ? "Saving…" : !edited ? `Saved, version ${project.version}`
+    : refused === edited ? "Not saved" : "Unsaved changes";
   return (
     <div className="flex h-full flex-col">
       <div className="flex flex-wrap items-center gap-3 border-b border-line-soft px-6 py-3">
@@ -94,6 +95,7 @@ export function CinemaEditor({ id }: { id: string }) {
           value={title}
           onChange={(e) => setEdited({ doc: edited?.doc ?? doc, title: e.target.value })}
           aria-label="Film title"
+          maxLength={200}
           className="type-title min-w-64 flex-1 bg-transparent text-lg outline-none focus:text-chalk"
         />
         <span className={cn("tabular text-2xs", edited ? "text-tungsten" : "text-faint")} aria-live="polite">{status}</span>
@@ -138,7 +140,7 @@ export function HistoryDialog({ id, open, onClose, onRestored }: { id: string; o
   const restore = useRestoreRevision(id);
   return (
     <Dialog open={open} onClose={onClose} title="History" wide>
-      <p className="mb-3">Every save is kept. Restoring makes an older version current again, as a new version.</p>
+      <p className="mb-3">Your edits are kept as a version every 10 minutes or so. Restoring makes an older version current again, as a new version.</p>
       <ul className="flex max-h-[60vh] flex-col gap-1 overflow-y-auto">
         {revisions?.map((r, i) => (
           <li key={r.version} className="flex items-center gap-3 rounded-[4px] px-2 py-1.5 hover:bg-raised">
@@ -147,7 +149,10 @@ export function HistoryDialog({ id, open, onClose, onRestored }: { id: string; o
             <span className="tabular text-2xs text-faint">{r.shots ? `${r.shots} shots, ` : ""}{WHEN.format(new Date(r.created_at))}</span>
             {i > 0 && (
               <Button size="sm" tone="ghost" disabled={restore.isPending}
-                      onClick={() => restore.mutate(r.version, { onSuccess: () => { onRestored(); onClose(); toast(`Restored version ${r.version}`); } })}>
+                      onClick={() => restore.mutate(r.version, {
+                        onSuccess: () => { onRestored(); onClose(); toast(`Restored version ${r.version}`); },
+                        onError: (e) => toast.error(e instanceof Error ? e.message : "Couldn't restore that version"),
+                      })}>
                 Restore
               </Button>
             )}

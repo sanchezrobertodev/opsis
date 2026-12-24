@@ -43,7 +43,8 @@ modes:
   - {id: loop, label: Loop, ops: [loop], prompt: none,
      medias: [{role: input_video, kinds: [video], label: Clip, required: true}]}
   - {id: interpolate, label: Smooth motion, ops: [interpolate], prompt: none,
-     medias: [{role: input_video, kinds: [video], label: Clip, required: true}]}
+     # longer 1080p clips outrun ffmpeg's 10-minute limit (motion builds every in-between frame)
+     medias: [{role: input_video, kinds: [video], label: Clip, required: true, max_duration_s: 30}]}
   - {id: upscale, label: Basic upscale, ops: [upscale], prompt: none,
      medias: [{role: input_video, kinds: [video], label: Clip, required: true}]}
   - {id: stabilize, label: Stabilize, ops: [stabilize], prompt: none,

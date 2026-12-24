@@ -10,7 +10,7 @@ vendor: lightricks
 description: >-
   Lightricks' open 22B audio-video model on your own RunPod endpoint or GPU: text, a start frame, or a first and
   last frame to video at 720p or 1080p, with sound and spoken lines made in the same pass. Distilled, so a warm 5 s 720p clip
-  takes well under a minute; the first clip after a pause also loads the model (about a minute and a half more).
+  takes well under a minute; the first clip after a pause also loads the model (up to three and a half minutes more).
 output_type: video
 status: active
 license_tier: open_restricted   # LTX-2.x Community License: free, commercial use included, under $10M yearly revenue
@@ -52,6 +52,8 @@ modes:
       - {role: start_image, kinds: [image], label: First frame, required: true}
       - {role: end_image, kinds: [image], label: Last frame, required: true}
 
+elements: {strategy: keyframe_first}  # no reference pictures: a mentioned character gets a drawn start frame
+
 routes:
   - &wan_core
     id: ltx-2.5@wan_core
@@ -70,24 +72,27 @@ routes:
         resolution: {to: null}
         aspect_ratio: {to: null}
       media: {start_image: start_image, end_image: end_image}
-    # Billed per GPU second on an RTX PRO 6000 ($3.49/h), then corrected to RunPod's bill (studio/budget/reconcile.py).
+    # Billed per GPU second on an RTX PRO 6000 ($3.69/h), then corrected to RunPod's bill (studio/budget/reconcile.py).
     pricing:
       basis: per_gpu_second
-      # the run time (eta) + 60 s idle tail + ~90 s loading ~39 GB of weights on a cold worker (like Wan 14B's 37 GB).
-      # A ceiling for caps: a warm take costs less, and the hourly reconcile books what RunPod billed.
-      # Live 2026-10-11 (wan-core 0.4.0): t2v 720p 2 s ran 72 s from a cold worker, $0.128 vs $0.163 here.
+      # the run time + 60 s idle tail + ~200 s copying 40 GB of weights from a Global Volume to a cold worker.
+      # A ceiling for caps: a warm take or a network volume costs less, and the hourly reconcile books what RunPod
+      # billed. Live from a cold worker, t2v 720p 2 s (wan-core 0.4.0): 217 s, $0.285 from a Global Volume
+      # (2026-12-23); 72 s, $0.128 from a network volume (2026-10-11). Downloading them, with HF_TOKEN on the endpoint,
+      # should take about a minute, as wan-vace's do (not measured).
       quantity: >-
         ((10 + (6 if mode == 'flf2v' else 4) * duration) if resolution == '720p'
-        else (20 + (15 if mode == 'flf2v' else 10) * duration)) + 60 + 90
-      rates: [{usd: 0.000969}]
-      verified: 2026-10-10
+        else (20 + (15 if mode == 'flf2v' else 10) * duration)) + 60 + 200
+      rates: [{usd: 0.001025}]
+      verified: 2026-12-10
       source: >-
-        RunPod serverless RTX PRO 6000 $3.49/h (get-gpu-type); run time estimated for the distilled 8+3-step graph
-        (unbenchmarked)
-    # two-stage graphs: 8 steps at half size + 3 at full; first-and-last-frame runs 8 steps at full size
+        RunPod serverless RTX PRO 6000 $3.69/h (get-gpu-type); loading measured, run time estimated for the distilled
+        8+3-step graph
+    # two-stage graphs: 8 steps at half size + 3 at full; first-and-last-frame runs 8 steps at full size. A cold worker's
+    # loading counts, as in the price.
     eta: >-
-      (10 + (6 if mode == 'flf2v' else 4) * duration) if resolution == '720p'
-      else (20 + (15 if mode == 'flf2v' else 10) * duration)
+      ((10 + (6 if mode == 'flf2v' else 4) * duration) if resolution == '720p'
+      else (20 + (15 if mode == 'flf2v' else 10) * duration)) + 200
     timeout_s: 3600
     output: {path: output.outputs, kind: video}
 
@@ -124,7 +129,7 @@ routes:
       rates:
         - {usd: 0.09}
         - {when: {resolution: "1080p"}, usd: 0.13}
-      verified: 2026-10-10
+      verified: 2026-12-23
       source: >-
         fal.ai/models/lightricks/ltx-2.5/text-to-video/fast ($0.09/s 720p, $0.13/s 1080p, audio included; the pricing
         API reports $0.01 units)

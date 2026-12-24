@@ -19,6 +19,9 @@ from studio.registry.validate import NormalizedRequest
 ProviderMode = Literal["mock", "mixed", "live"]
 
 
+BREAKER_OPEN = "circuit breaker open"  # the reason a resting route gives; a take waits for it
+
+
 @dataclass
 class RouteHealth:
     breaker_open_until: datetime | None = None
@@ -43,7 +46,7 @@ class RoutingEnv:
     has_adapter: Callable[[str], bool]  # adapter key -> implemented?
     health: dict[str, RouteHealth] = field(default_factory=dict)
     reachable: Callable[[str], bool] = lambda _provider: True  # local engines, the Codex runner: is it up?
-    # local engines that are up: why one can't run this route's mode (missing model files, too little GPU memory)
+    # why an engine of yours that's up can't run this route's mode (missing model files, too little GPU memory)
     blocked: Callable[[Route, str], str | None] = lambda _route, _mode: None
     setting_set: Callable[[str], bool] = lambda _name: True  # is this Settings field filled in?
     now: datetime = field(default_factory=lambda: datetime.now(UTC))
@@ -59,7 +62,7 @@ class Candidate:
     provider_kind: str | None = None
     eta_seconds: float | None = None
     account: str | None = None  # the billing account (ProviderSpec.billing_account, else the provider id)
-    reachable: bool = True  # its provider is up (local engines, the Codex runner)
+    reachable: bool = True  # its provider is up (local engines, the Codex runner) and has the model's files
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -79,11 +82,19 @@ class Candidate:
 
 def _constraint_violation(route: Route, req: NormalizedRequest) -> str | None:
     for name, rule in route.constraints.items():
+        if name == "prompt":  # counted in UTF-16 units, as Runway counts them
+            chars = len((req.prompt or "").encode("utf-16-le")) // 2
+            if "max_chars" in rule and chars > rule["max_chars"]:
+                return f"takes prompts of at most {rule['max_chars']} characters ({chars} given)"
+            continue
         if name.startswith("media."):
             role = name.removeprefix("media.")
             count = sum(1 for m in req.media if m.role == role)
             if "max" in rule and count > rule["max"]:
                 return f"accepts at most {rule['max']} {role}"
+            seconds = sum(m.duration_ms or 0 for m in req.media if m.role == role) / 1000
+            if "max_seconds" in rule and seconds > rule["max_seconds"] + 0.05:
+                return f"takes at most {rule['max_seconds']:g} s of {role} ({seconds:.1f} s given)"
             continue
         value = req.params.get(name)
         if value is None:
@@ -107,7 +118,7 @@ def _mode_gate(
         # A real local engine runs this model; never swap its output for a test pattern.
         return "this model runs on the local engine"
     if env.provider_mode == "mock":
-        return None if is_mock else "PROVIDER_MODE=mock (live routes disabled)"
+        return None if is_mock else "mock mode is on"  # .env or the Settings switch
     if env.provider_mode == "live":
         return "mock routes are off in live mode" if is_mock else None
     # mixed: allowlisted live routes run live; everything else stays mocked.
@@ -165,7 +176,7 @@ def candidates(
                 reason = f"pricing error: {exc}"
         if reason is None and not route.enabled:
             reason = "disabled in registry"
-        if reason is None and route.sunset and env.now.date() >= route.sunset:
+        if reason is None and route.sunset and route.retired(env.now.date()):
             reason = f"retired by the provider on {route.sunset.isoformat()}"
         if reason is None and provider is None:
             reason = f"unknown provider {route.provider}"
@@ -183,13 +194,13 @@ def candidates(
                           f"{provider.hosting_setting.upper()} so they can be hosted")
         if reason is None and not env.reachable(route.provider):
             reason = (f"{provider.name} isn't running. Start it, then try again." if kind == "local"
-                      else f"{provider.name} isn't ready; see Settings > Provider balances")
-        if reason is None and kind == "local":
+                      else f"{provider.name} isn't ready; see Settings > Providers")
+        if reason is None:
             reason = env.blocked(route, req.mode)
         if reason is None:
             health = env.health.get(route.id)
             if health and health.breaker_open(env.now):
-                reason = "circuit breaker open"
+                reason = BREAKER_OPEN
         if reason is None:
             reason = _constraint_violation(route, req)
         if reason is None:
@@ -201,14 +212,12 @@ def candidates(
         out.append(Candidate(route=route, estimate=est, eligible=reason is None, reason=reason,
                              provider_name=provider.name if provider else None, provider_kind=kind,
                              account=(provider.billing_account or provider.id) if provider else None,
-                             reachable=env.reachable(route.provider),
+                             reachable=env.reachable(route.provider) and env.blocked(route, req.mode) is None,
                              eta_seconds=eta_seconds(route.eta, req.params, req.media, req.mode) if est else None))
 
     def sort_key(c: Candidate) -> tuple:
         h = env.health.get(c.route.id) or RouteHealth()
         usd = float(c.estimate.usd) if c.estimate else float("inf")
-        if policy == "fastest":
-            return (not c.eligible, h.p50_latency_ms or 10**9, usd)
         return (not c.eligible, usd, h.failure_rate, h.p50_latency_ms or 10**9)
 
     out.sort(key=sort_key)
@@ -225,8 +234,8 @@ def candidates(
 def cheapest_live_estimate(cands: list[Candidate]) -> Candidate | None:
     """What this would cost on the cheapest real route, regardless of keys/adapters. Shown next to mock runs."""
     # estimate is None when the route lacks the requested mode, so this keeps only comparable routes; a free local
-    # route that can't run here (no model files), or a free one whose runner is down, isn't a price this machine
-    # would pay
+    # route that can't run here (no model files), an endpoint of yours without them, or a free one whose runner is down,
+    # isn't a price this machine would pay
     live = [c for c in cands if c.route.provider != MOCK_PROVIDER and c.estimate is not None and c.route.enabled
             and c.reachable and (c.provider_kind != "local" or c.eligible)]
     return min(live, key=lambda c: c.estimate.usd) if live else None

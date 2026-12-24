@@ -87,16 +87,16 @@ def _download(f: dict[str, Any], dest: Path) -> str:
     size = part.stat().st_size
     if f.get("bytes") and size != f["bytes"]:
         raise RuntimeError(f"{f['name']}: got {size} bytes, expected {f['bytes']}")
-    part.rename(path)
+    part.replace(path)  # over a file of the wrong size too (rename refuses that on Windows)
     mb_s = size / 1e6 / max(time.monotonic() - started, 0.001)
     return f"got {path.name} ({size / 1e9:.1f} GB at {mb_s:.0f} MB/s)"
 
 
-def fetch_all(manifest: Path, dest: Path, groups: list[str] | None = None, local: bool = False) -> dict[str, Any]:
-    files = load(manifest, groups, local)
+def fetch(jobs: list[tuple[dict[str, Any], Path]]) -> tuple[list[str], list[str]]:
+    """(manifest entry, models folder) pairs, a few at a time: what was got or skipped, and what failed."""
     done, failed = [], []
     with ThreadPoolExecutor(PARALLEL) as pool:
-        futures = {pool.submit(_download, f, dest): f for f in files}
+        futures = {pool.submit(_download, f, dest): f for f, dest in jobs}
         for fut in as_completed(futures):
             try:
                 msg = fut.result()
@@ -105,6 +105,11 @@ def fetch_all(manifest: Path, dest: Path, groups: list[str] | None = None, local
                 msg = f"FAILED {exc}"
                 failed.append(msg)
             print(f"fetch_models | {msg}", flush=True)
+    return done, failed
+
+
+def fetch_all(manifest: Path, dest: Path, groups: list[str] | None = None, local: bool = False) -> dict[str, Any]:
+    done, failed = fetch([(f, dest) for f in load(manifest, groups, local)])
     return {"done": done, "failed": failed, **status(manifest, dest, groups, local)}
 
 

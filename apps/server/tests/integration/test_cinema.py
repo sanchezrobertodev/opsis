@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import uuid
 from decimal import Decimal
+from pathlib import Path
 
 import httpx
 import pytest
@@ -14,7 +15,8 @@ from studio.api.main import app as api
 from studio.db.models import Generation, GenerationAttempt, SpendLedger
 from studio.db.session import session_scope
 from studio.domain.enums import AttemptStatus, LedgerEntry
-from studio.media.ffmpeg import probe
+from studio.media.ffmpeg import ffmpeg, probe
+from studio.registry.loader import get_registry
 from studio.storage.local import get_storage
 
 
@@ -55,6 +57,42 @@ async def test_saves_are_versioned_and_revisions_restore(client):
     assert listed[0]["id"] == p["id"] and listed[0]["shots"] == 0
     assert (await client.delete(f"/projects/{p['id']}")).status_code == 204
     assert (await client.get(f"/projects/{p['id']}")).status_code == 404
+
+
+async def test_autosaves_minutes_apart_are_one_version(client):
+    """Each pause in editing saves the whole film: a copy per pause would pile up, so autosaves within 10 minutes of
+    the last one replace it. A named save, or one after 10 minutes, starts a new version."""
+    from datetime import timedelta
+
+    from sqlalchemy import select
+
+    from studio.db.models import ProjectRevision
+    from studio.db.session import session_scope
+
+    p = await new_project(client)
+    pid, doc = p["id"], p["document"]
+
+    async def save(version: int, action: str, note: str = "") -> None:
+        body = {"version": version, "note": note,
+                "document": {**doc, "scenes": [{"heading": "INT. ROOM", "shots": [{"action": action}]}]}}
+        assert (await client.put(f"/projects/{pid}", json=body)).status_code == 200
+
+    await save(1, "a")
+    await save(2, "b")
+    await save(3, "c")
+    revs = (await client.get(f"/projects/{pid}/revisions")).json()
+    assert [(r["version"], r["note"]) for r in revs] == [(4, ""), (1, "Created")]
+    restored = (await client.post(f"/projects/{pid}/revisions/4/restore")).json()  # holds the latest autosave
+    assert restored["document"]["scenes"][0]["shots"][0]["action"] == "c"
+
+    await save(5, "d", note="Cut the scene")
+    await save(6, "e")
+    async with session_scope() as s:  # the autosave from 6 is older than the step
+        rev = (await s.execute(select(ProjectRevision).where(ProjectRevision.project_id == uuid.UUID(pid),
+                                                            ProjectRevision.version == 7))).scalar_one()
+        rev.created_at -= timedelta(minutes=11)
+    await save(7, "f")
+    assert [r["version"] for r in (await client.get(f"/projects/{pid}/revisions")).json()] == [8, 7, 6, 5, 4, 1]
 
 
 async def test_plan_proposes_scenes_without_saving(client):
@@ -108,7 +146,7 @@ async def test_frames_takes_chaining_and_the_cut(client, in_memory_queue):
     hero = done["output"]["frames"]
     assert {k: len(v) for k, v in hero.items()} == {"sabc": 4, "sdef": 4}
 
-    takes_in = {"project_id": pid, "model_id": "kling-3.0", "takes": 2, "shots": [
+    takes_in = {"project_id": pid, "model_id": "kling-4.0", "takes": 2, "shots": [
         {"key": "sabc", "prompt": "A lighthouse at dusk, waves", "start_asset_id": hero["sabc"][2], "duration": 5},
         {"key": "sdef", "prompt": "The lamp turns on", "continue_from": "sabc", "duration": 5}]}
     run = await start(client, "cinema_takes", **takes_in)
@@ -153,12 +191,27 @@ async def test_frames_takes_chaining_and_the_cut(client, in_memory_queue):
     assert info.has_audio and info.duration_ms / 1000 == pytest.approx(4.0 + 3.0 - 0.5, abs=0.3)
 
 
+async def test_a_film_saved_with_a_removed_model_is_filmed_on_its_successor(client, in_memory_queue, monkeypatch):
+    monkeypatch.setattr(get_registry().models["veo-3.1"], "replaces", ["veo-2"])
+    pid = (await new_project(client))["id"]
+    run = await start(client, "cinema_takes", project_id=pid, model_id="veo-2", takes=1,
+                      params={"resolution": "480p", "aspect_ratio": "9:16"},  # Veo 3.1 makes no 480p
+                      shots=[{"key": "sabc", "prompt": "A lighthouse at dusk", "duration": 8}])
+    await drain(in_memory_queue)
+    done = await get(client, run["id"])
+    assert done["status"] == "succeeded", done["error"]
+    async with session_scope() as s:
+        take = await s.get(Generation, uuid.UUID(done["steps"][0]["generation_id"]))
+    assert (take.model_id, take.request["params"]["resolution"]) == ("veo-3.1", "720p")
+    assert take.request["params"]["aspect_ratio"] == "9:16"
+
+
 async def test_takes_need_an_owned_project(client, in_memory_queue):
-    r = await client.post("/generations", json={"model_id": "kling-3.0", "mode": "t2v", "prompt": "x",
+    r = await client.post("/generations", json={"model_id": "kling-4.0", "mode": "t2v", "prompt": "x",
                                                 "project_id": str(uuid.uuid4()), "shot_key": "sabc"})
     assert r.status_code == 422 and "project" in r.text
     bad = await client.post("/pipelines/estimate", json={"recipe": "cinema_takes", "input": {
-        "project_id": str(uuid.uuid4()), "model_id": "kling-3.0", "shots": [
+        "project_id": str(uuid.uuid4()), "model_id": "kling-4.0", "shots": [
             {"key": "sabc", "prompt": "x", "continue_from": "sdef"}, {"key": "sdef", "prompt": "y"}]}})
     assert bad.status_code == 422 and "must come before it" in bad.text
 
@@ -200,13 +253,13 @@ async def test_cinema_studio_runs_on_its_engine(client, in_memory_queue):
     assert done["status"] == "succeeded", done["error"]
     async with session_scope() as s:
         gen = await s.get(Generation, uuid.UUID(done["steps"][0]["generation_id"]))
-    assert (gen.model_id, gen.mode, gen.shot_key) == ("kling-3.0", "t2v", "saaa")
+    assert (gen.model_id, gen.mode, gen.shot_key) == ("kling-4.0", "t2v", "saaa")
     assert gen.request["via"]["model_id"] == "cinema-studio" and gen.request["direction"] == {"palette": "sepia"}
     assert "sepia monochrome" in gen.compiled["prompt"]
 
-    bad = await client.post("/registry/estimate", json={"model_id": "cinema-studio", "mode": "omni_reference",
+    bad = await client.post("/registry/estimate", json={"model_id": "cinema-studio", "mode": "video_extension",
                                                         "params": {"engine": "kling"}})
-    assert bad.status_code == 422 and "Seedance 2.5 or Veo 3.1 can" in bad.text
+    assert bad.status_code == 422 and "Seedance 2.6 or Seedance 2.6 Flash can" in bad.text
 
 
 async def made_by(client, pid: str, shot: str) -> dict[str, dict]:
@@ -230,7 +283,7 @@ async def test_a_scene_in_one_multi_shot_take_becomes_a_take_per_shot(client, in
              {"key": "stwo", "prompt": "Close on the keeper's hand on the brass key", "duration": 3,
               "direction": {"shot_size": "close_up"}},
              {"key": "sthree", "prompt": "The lamp flares and the beam sweeps the sea", "duration": 5}]
-    run = await start(client, "cinema_scene", project_id=pid, model_id="kling-3.0", scene_key="cone",
+    run = await start(client, "cinema_scene", project_id=pid, model_id="kling-4.0", scene_key="cone",
                       start_asset_id=hero, shots=shots)
     await drain(in_memory_queue)
     done = await get(client, run["id"])
@@ -256,9 +309,9 @@ async def test_a_scene_in_one_multi_shot_take_becomes_a_take_per_shot(client, in
     assert lengths == {"sone": 4, "stwo": 3, "sthree": 5}
 
     too_long = await client.post("/pipelines", json={"recipe": "cinema_scene", "input": {
-        "project_id": pid, "model_id": "kling-3.0", "scene_key": "cone",
-        "shots": [{**s, "duration": 6} for s in shots]}})
-    assert too_long.status_code == 422 and "at most 15 s in one take" in too_long.text
+        "project_id": pid, "model_id": "kling-4.0", "scene_key": "cone",
+        "shots": [{**s, "duration": 11} for s in shots]}})
+    assert too_long.status_code == 422 and "at most 30 s in one take" in too_long.text
     no_multi = await client.post("/pipelines", json={"recipe": "cinema_scene", "input": {
         "project_id": pid, "model_id": "veo-3.1", "scene_key": "cone", "shots": shots}})
     assert no_multi.status_code == 422 and "can't film several shots in one take" in no_multi.text
@@ -267,18 +320,18 @@ async def test_a_scene_in_one_multi_shot_take_becomes_a_take_per_shot(client, in
 async def test_extend_a_take_forward_and_backward_and_edit_it(client, in_memory_queue):
     p = await new_project(client)
     pid = p["id"]
-    run = await start(client, "cinema_takes", project_id=pid, model_id="kling-3.0", takes=1,
+    run = await start(client, "cinema_takes", project_id=pid, model_id="kling-4.0", takes=1,
                       shots=[{"key": "sone", "prompt": "The keeper climbs the stairs", "duration": 5}])
     await drain(in_memory_queue)
     take = (await get(client, run["id"]))["output"]["takes"]["sone"][0]
 
     after = await start(client, "cinema_extend", project_id=pid, shot_key="sone", take_asset_id=take, side="after",
-                        prompt="He reaches the lamp room", model_id="kling-3.0", duration=4)
+                        prompt="He reaches the lamp room", model_id="kling-4.0", duration=4)
     before = await start(client, "cinema_extend", project_id=pid, shot_key="sone", take_asset_id=take,
                          side="before", prompt="He unlocks the door at the foot of the stairs",
                          model_id="cinema-studio", params={"engine": "kling"}, duration=3)
     edit = await start(client, "cinema_edit", project_id=pid, shot_key="sone", take_asset_id=take,
-                       model_id="kling-o3-edit", prompt="Make it snow outside the windows")
+                       model_id="kling-4.0", prompt="Make it snow outside the windows")
     await drain(in_memory_queue)
     for r in (after, before, edit):
         done = await get(client, r["id"])
@@ -304,7 +357,7 @@ async def film_two_takes(client, queue, pid: str) -> tuple[str, str]:
     """Two takes of shot sone, oldest first."""
     takes = []
     for _ in range(2):
-        run = await start(client, "cinema_takes", project_id=pid, model_id="kling-3.0", takes=1,
+        run = await start(client, "cinema_takes", project_id=pid, model_id="kling-4.0", takes=1,
                           shots=[{"key": "sone", "prompt": "Waves hit the rocks", "duration": 5}])
         await drain(queue)
         takes.append((await get(client, run["id"]))["output"]["takes"]["sone"][0])
@@ -335,8 +388,8 @@ async def test_restoring_a_version_unpicks_what_was_deleted_since(client, in_mem
     assert (await client.put(f"/projects/{pid}", json={"version": 1, "document": doc})).status_code == 200
     r = await client.delete(f"/assets/{old}")
     assert r.status_code == 409 and "the film" in r.json()["detail"].lower()  # the film still plays it
-    doc["scenes"][0]["shots"][0]["take_asset_id"] = None
-    assert (await client.put(f"/projects/{pid}", json={"version": 2, "document": doc})).status_code == 200
+    doc["scenes"][0]["shots"][0]["take_asset_id"] = None  # named, so it doesn't fold into the autosave before it
+    assert (await client.put(f"/projects/{pid}", json={"version": 2, "document": doc, "note": "unpicked"})).status_code == 200
     assert (await client.delete(f"/assets/{old}")).status_code == 204
 
     r = await client.post(f"/projects/{pid}/revisions/2/restore")
@@ -349,13 +402,14 @@ async def test_restoring_a_version_unpicks_what_was_deleted_since(client, in_mem
     assert (await client.put(f"/projects/{pid}", json={"version": 4, "document": r.json()["document"]})).status_code == 200
 
 
-DIALOGUE = [{"who": "Nova", "text": "It goes dark tonight.", "voice_id": "XrExE9yKIg1WjnnlVkGX"},
-            {"who": "Kai", "text": "Then we light it by hand.", "voice_id": "nPczCjzI2devNBz1zQrb"}]
+DIALOGUE = [{"who": "Nova", "text": "It goes dark tonight.", "voice_id": "QtY3JBOUKEB5xzrRfOKc"},
+            {"who": "Kai", "text": "Then we light it by hand.", "voice_id": "8dEUmyPMdDdK91vboYih"}]
 
 
 async def test_dialogue_is_spoken_by_models_that_voice_it(client, in_memory_queue):
     p = await new_project(client)
-    run = await start(client, "cinema_takes", project_id=p["id"], model_id="kling-3.0", takes=1, shots=[
+    run = await start(client, "cinema_takes", project_id=p["id"], model_id="seedance-2.6-flash", takes=1,
+                      params={"generate_audio": False}, dialogue_voices="model", shots=[
         {"key": "sone", "prompt": "Nova turns from the window", "duration": 5, "direction": {"dialogue": DIALOGUE}}])
     await drain(in_memory_queue)
     done = await get(client, run["id"])
@@ -365,7 +419,153 @@ async def test_dialogue_is_spoken_by_models_that_voice_it(client, in_memory_queu
         gen = await s.get(Generation, uuid.UUID(done["steps"][0]["generation_id"]))
     assert 'Nova says: "It goes dark tonight."' in gen.compiled["prompt"]
     assert 'Kai says: "Then we light it by hand."' in gen.compiled["prompt"]
-    assert gen.request["params"]["generate_audio"] is True  # Kling speaks only with its sound on
+    assert gen.request["params"]["generate_audio"] is True  # lines need the sound the film had turned off
+
+
+ROOT = Path(__file__).resolve().parents[4]
+
+
+async def upload(client, path: Path, mime: str) -> str:
+    r = await client.post("/uploads", files={"file": (path.name, path.read_bytes(), mime)})
+    assert r.status_code == 201, r.text
+    return r.json()["id"]
+
+
+async def character(client, name: str, sample: str | None = None, voice_id: str | None = "QtY3JBOUKEB5xzrRfOKc",
+                    picture: bool = True) -> str:
+    """A new character's @handle; the name gets a random ending, since the test database keeps every test's."""
+    images = [{"asset_id": await upload(client, ROOT / "fixtures" / "images" / "person.jpg", "image/jpeg"),
+               "view": "front"}] if picture else []
+    voice = {"model_id": "eleven-v4", "params": {"voice_id": voice_id} if voice_id else {},
+             **({"sample_asset_id": sample} if sample else {})}
+    r = await client.post("/elements", json={"kind": "character", "name": f"{name} {uuid.uuid4().hex[:6]}",
+                                             "voice": voice, "images": images})
+    assert r.status_code == 201, r.text
+    return r.json()["handle"]
+
+
+async def test_characters_keep_their_voices_on_models_that_speak_their_own(client, in_memory_queue):
+    """Kling speaks, but not in a character's voice: by default the take is filmed without the lines, and they're
+    voiced and lip-synced onto it."""
+    p = await new_project(client)
+    run = await start(client, "cinema_takes", project_id=p["id"], model_id="kling-4.0", takes=1, shots=[
+        {"key": "sone", "prompt": "Nova turns from the window", "duration": 5, "direction": {"dialogue": DIALOGUE}}])
+    await drain(in_memory_queue)
+    done = await get(client, run["id"])
+    assert done["status"] == "succeeded", done["error"]
+    steps = {s["key"]: s for s in done["steps"]}
+    assert set(steps) == {"take[sone:1]", "line[sone:1]", "line[sone:2]", "track[sone]", "lip[sone:1]"}
+    async with session_scope() as s:
+        take = await s.get(Generation, uuid.UUID(steps["take[sone:1]"]["generation_id"]))
+    assert "says:" not in take.compiled["prompt"]  # it says nothing of its own
+    assert take.request["params"].get("generate_audio") is not True
+
+
+async def test_h3_speaks_in_the_characters_voice_sample(client, in_memory_queue):
+    speech = await upload(client, ROOT / "fixtures" / "audio" / "line.mp3", "audio/mpeg")  # 5.5 s
+    nova = await character(client, "Nova", sample=speech)
+    kai = await character(client, "Kai", voice_id="8dEUmyPMdDdK91vboYih")  # no recording of Kai's voice
+    p = await new_project(client)
+    shots = [{"key": "sone", "prompt": f"{nova} turns from the window", "duration": 5,
+              "direction": {"dialogue": [{"who": nova, "text": "It goes dark tonight."}]}},
+             {"key": "stwo", "prompt": f"{kai} in the doorway", "duration": 5,
+              "direction": {"dialogue": [{"who": kai, "text": "Then we light it by hand."}]}}]
+    run = await start(client, "cinema_takes", project_id=p["id"], model_id="minimax-h3", takes=1, shots=shots)
+    await drain(in_memory_queue)
+    done = await get(client, run["id"])
+    assert done["status"] == "succeeded", done["error"]
+    steps = {s["key"]: s for s in done["steps"]}
+    # Nova's shot: H3's reference mode, her recording as reference audio, the line in the prompt
+    assert not {"line[sone:1]", "lip[sone:1]"} & set(steps)
+    async with session_scope() as s:
+        nova = await s.get(Generation, uuid.UUID(steps["take[sone:1]"]["generation_id"]))
+        kai = await s.get(Generation, uuid.UUID(steps["take[stwo:1]"]["generation_id"]))
+        line = await s.get(Generation, uuid.UUID(steps["line[stwo:1]"]["generation_id"]))
+    assert nova.request["mode"] == "reference"
+    assert {"role": "audio_references", "asset_id": speech} in [
+        {"role": m["role"], "asset_id": m["asset_id"]} for m in nova.request["media"]]
+    assert "Audio 1" in nova.compiled["prompt"] and "It goes dark tonight." in nova.compiled["prompt"]
+    # Kai's: no recording, so filmed without the line, then voiced in his saved voice and lip-synced
+    assert {"line[stwo:1]", "track[stwo]", "lip[stwo:1]"} <= set(steps)
+    assert "Then we light it" not in kai.compiled["prompt"]
+    assert line.request["params"]["voice_id"] == "8dEUmyPMdDdK91vboYih"
+
+    # the same film with the model's own voices: H3 speaks both lines itself, in text to video
+    run = await start(client, "cinema_takes", project_id=p["id"], model_id="minimax-h3", takes=1,
+                      dialogue_voices="model", shots=shots)
+    await drain(in_memory_queue)
+    done = await get(client, run["id"])
+    assert sorted(s["key"] for s in done["steps"]) == ["take[sone:1]", "take[stwo:1]"]
+
+
+async def test_speakers_sharing_a_voice_share_its_recording(client, in_memory_queue):
+    speech = await upload(client, ROOT / "fixtures" / "audio" / "line.mp3", "audio/mpeg")
+    nova, kai = [await character(client, name, sample=speech) for name in ("Nova", "Kai")]
+    p = await new_project(client)
+    run = await start(client, "cinema_takes", project_id=p["id"], model_id="minimax-h3", takes=1, shots=[
+        {"key": "sone", "prompt": f"{nova} and {kai} at the window", "duration": 5, "direction": {"dialogue": [
+            {"who": nova, "text": "It goes dark tonight."}, {"who": kai, "text": "Then we light it."}]}}])
+    await drain(in_memory_queue)
+    done = await get(client, run["id"])
+    assert done["status"] == "succeeded", done["error"]
+    assert [s["key"] for s in done["steps"]] == ["take[sone:1]"]
+    async with session_scope() as s:
+        gen = await s.get(Generation, uuid.UUID(done["steps"][0]["generation_id"]))
+    assert [m["asset_id"] for m in gen.request["media"] if m["role"] == "audio_references"] == [speech]
+    assert "voice Audio 1" in gen.compiled["prompt"] and "Audio 2" not in gen.compiled["prompt"]
+
+
+async def test_the_speakers_voices_go_first_and_recordings_already_given_count(client, in_memory_queue, tmp_path):
+    speech = await upload(client, ROOT / "fixtures" / "audio" / "line.mp3", "audio/mpeg")  # 5.5 s
+    tone = tmp_path / "tone.mp3"
+    await ffmpeg("-f", "lavfi", "-i", "sine=frequency=220:duration=12", "-c:a", "libmp3lame", str(tone))
+    long = await upload(client, tone, "audio/mpeg")
+    alice, bob = await character(client, "Alice", sample=long), await character(client, "Bob", sample=speech)
+    # Alice is mentioned first but only Bob speaks: his recording goes in, hers would leave his no room in H3's 15 s
+    p = await new_project(client)
+    run = await start(client, "cinema_takes", project_id=p["id"], model_id="minimax-h3", takes=1, shots=[
+        {"key": "sone", "prompt": f"{alice} watches {bob}", "duration": 5,
+         "direction": {"dialogue": [{"who": bob, "text": "It goes dark tonight."}]}}])
+    await drain(in_memory_queue)
+    done = await get(client, run["id"])
+    assert done["status"] == "succeeded", done["error"]
+    assert [s["key"] for s in done["steps"]] == ["take[sone:1]"]
+    async with session_scope() as s:
+        gen = await s.get(Generation, uuid.UUID(done["steps"][0]["generation_id"]))
+    assert [m["asset_id"] for m in gen.request["media"] if m["role"] == "audio_references"] == [speech]
+    # 12 s of reference audio already on the request leave no room for Bob's 5.5 s
+    r = await client.post("/director/compile", json={"model_id": "minimax-h3", "mode": "reference",
+                                                       "prompt": f"{bob} at the window",
+                                                       "media": [{"role": "audio_references", "asset_id": long}]})
+    assert r.status_code == 200, r.text
+    assert "voice Audio" not in r.json()["prompt"] and any("can't take here" in w for w in r.json()["warnings"])
+
+
+async def test_a_voice_that_is_only_a_recording_is_kept_or_refused(client, in_memory_queue):
+    speech = await upload(client, ROOT / "fixtures" / "audio" / "line.mp3", "audio/mpeg")
+    nova = await character(client, "Nova", sample=speech, voice_id=None)
+    p = await new_project(client)
+    shots = [{"key": "sone", "prompt": f"{nova} turns", "duration": 5,
+              "direction": {"dialogue": [{"who": nova, "text": "It goes dark tonight."}]}}]
+    # Kling can't take the recording, and Eleven v4 can't speak from one
+    r = await client.post("/pipelines/estimate", json={"recipe": "cinema_takes", "input": {
+        "project_id": p["id"], "model_id": "kling-4.0", "shots": shots}})
+    assert r.status_code == 422 and "only a voice sample" in r.text, r.text
+    for model, extra in (("minimax-h3", {}), ("kling-4.0", {"dialogue_voices": "model"})):
+        r = await client.post("/pipelines/estimate", json={"recipe": "cinema_takes", "input": {
+            "project_id": p["id"], "model_id": model, "shots": shots, **extra}})
+        assert r.status_code == 200, (model, r.text)
+
+
+async def test_a_voice_sample_is_a_short_recording(client, tmp_path):
+    picture = await upload(client, ROOT / "fixtures" / "images" / "person.jpg", "image/jpeg")
+    beep = tmp_path / "beep.mp3"
+    await ffmpeg("-f", "lavfi", "-i", "sine=frequency=440:duration=1", "-c:a", "libmp3lame", str(beep))
+    short = await upload(client, beep, "audio/mpeg")
+    for sample, why in ((picture, "a recording"), (short, "2 to 30 s"), (str(uuid.uuid4()), "not found")):
+        r = await client.post("/elements", json={"kind": "character", "name": "Nova", "voice": {
+            "model_id": "eleven-v4", "params": {}, "sample_asset_id": sample}})
+        assert r.status_code in (404, 422) and why in r.text, r.text
 
 
 async def test_dialogue_is_voiced_and_lip_synced_on_models_that_dont(client, in_memory_queue):
@@ -387,7 +587,7 @@ async def test_dialogue_is_voiced_and_lip_synced_on_models_that_dont(client, in_
     async with session_scope() as s:
         take = await s.get(Generation, uuid.UUID(steps["take[sone:1]"]["generation_id"]))
         line = await s.get(Generation, uuid.UUID(steps["line[sone:2]"]["generation_id"]))
-    assert "says:" not in take.compiled["prompt"] and line.request["params"]["voice_id"] == "nPczCjzI2devNBz1zQrb"
+    assert "says:" not in take.compiled["prompt"] and line.request["params"]["voice_id"] == "8dEUmyPMdDdK91vboYih"
 
     raw = steps["take[sone:1]"]["output"]["asset_id"]
     synced = steps["lip[sone:1]"]["output"]["asset_id"]
@@ -424,7 +624,7 @@ async def test_dialogue_is_voiced_and_lip_synced_on_models_that_dont(client, in_
     assert dialogue["asset"]["id"] == track and dialogue["lip_synced"] is True
     # a part joined before it moves the speech later: the shot keeps it in its own sound and offers no track
     run = await start(client, "cinema_extend", project_id=pid, shot_key="sone", take_asset_id=synced, side="before",
-                      prompt="She climbs the last stairs", model_id="kling-3.0", duration=5)
+                      prompt="She climbs the last stairs", model_id="kling-4.0", duration=5)
     await drain(in_memory_queue)
     led = await get(client, run["id"])
     assert led["status"] == "succeeded", led["error"]
@@ -448,6 +648,9 @@ async def test_the_estimate_and_the_spend_split_by_shot(client, in_memory_queue)
     lone = (await client.post("/pipelines/estimate", json={"recipe": "cinema_takes", "input": {
         **body, "shots": [{**body["shots"][0], "direction": {}}]}})).json()
     assert live["sone"] > lone["live_by_key"]["sone"]  # its lines are voiced and the takes lip-synced
+    feature = (await client.post("/pipelines/estimate", json={"recipe": "cinema_takes", "input": {
+        **body, "takes": 1, "shots": [{"key": f"shot{n}", "prompt": "Waves", "duration": 5} for n in range(60)]}})).json()
+    assert len(feature["by_key"]) == 60  # a whole film is priced at once, shot by shot
 
     run = await start(client, "cinema_takes", **{**body, "takes": 1})
     await drain(in_memory_queue)
@@ -490,7 +693,13 @@ async def test_old_free_text_dialogue_becomes_lines(client):
 
 async def test_a_scene_with_dialogue_turns_the_sound_on(client, in_memory_queue):
     p = await new_project(client)
-    run = await start(client, "cinema_scene", project_id=p["id"], model_id="kling-3.0", scene_key="cone", shots=[
+    scene = [{"key": "sone", "prompt": "Nova at the window", "duration": 4, "direction": {"dialogue": DIALOGUE[:1]}},
+             {"key": "stwo", "prompt": "Kai in the doorway", "duration": 4}]
+    r = await client.post("/pipelines", json={"recipe": "cinema_scene", "input": {
+        "project_id": p["id"], "model_id": "seedance-2.6-flash", "scene_key": "cone", "shots": scene}})
+    assert r.status_code == 422 and "one by one" in r.text, r.text  # a multi-shot take would lose Nova's voice
+    run = await start(client, "cinema_scene", project_id=p["id"], model_id="seedance-2.6-flash", scene_key="cone",
+                      params={"generate_audio": False}, dialogue_voices="model", shots=[
         {"key": "sone", "prompt": "Nova at the window", "duration": 4, "direction": {"dialogue": DIALOGUE[:1]}},
         {"key": "stwo", "prompt": "Kai in the doorway", "duration": 4,
          "direction": {"dialogue": [*DIALOGUE[1:], {"who": "Kai", "text": " "}]}}])  # a blank line is skipped
@@ -499,7 +708,7 @@ async def test_a_scene_with_dialogue_turns_the_sound_on(client, in_memory_queue)
     assert done["status"] == "succeeded", done["error"]
     async with session_scope() as s:
         gen = await s.get(Generation, uuid.UUID(done["steps"][0]["generation_id"]))
-    assert gen.request["params"]["generate_audio"] is True  # Kling is silent unless asked
+    assert gen.request["params"]["generate_audio"] is True  # lines need the sound the film had turned off
     assert 'Kai says: "Then we light it by hand."' in gen.request["params"]["shots"][1]["prompt"]
 
 
@@ -508,7 +717,7 @@ async def test_a_malformed_direction_is_a_request_error(client):
     for direction, why in (({"dialogue": ["hello"]}, "list of lines"), ({"framing": "wide"}, "Extra inputs"),
                            ({"dialogue": [{"who": "Kai", "text": "x" * 600}]}, "at most 500")):
         r = await client.post("/pipelines/estimate", json={"recipe": "cinema_takes", "input": {
-            "project_id": p["id"], "model_id": "kling-3.0",
+            "project_id": p["id"], "model_id": "kling-4.0",
             "shots": [{"key": "sone", "prompt": "x", "direction": direction}]}})
         assert r.status_code == 422 and why in r.text, r.text
 
@@ -543,7 +752,7 @@ async def test_a_three_by_three_grid_and_closing_frames(client, in_memory_queue)
     doc = {"scenes": [{"id": "cone", "shots": [{"id": "sabc", "action": "A pier at dawn", "hero_asset_id": opening,
                                                 "end_asset_id": closing}]}]}
     assert (await client.put(f"/projects/{pid}", json={"version": 1, "document": doc})).status_code == 200
-    takes = await start(client, "cinema_takes", project_id=pid, model_id="kling-3.0", takes=1, shots=[
+    takes = await start(client, "cinema_takes", project_id=pid, model_id="kling-4.0", takes=1, shots=[
         {"key": "sabc", "prompt": "A pier at dawn", "start_asset_id": opening, "end_asset_id": closing, "duration": 5}])
     await drain(in_memory_queue)
     filmed = await get(client, takes["id"])
@@ -557,14 +766,14 @@ async def test_a_closing_frame_needs_an_opening_one_and_a_model_that_takes_both(
     p = await new_project(client)
     shot = {"key": "sabc", "prompt": "x", "end_asset_id": str(uuid.uuid4())}
     r = await client.post("/pipelines/estimate", json={"recipe": "cinema_takes", "input": {
-        "project_id": p["id"], "model_id": "kling-3.0", "shots": [shot]}})
+        "project_id": p["id"], "model_id": "kling-4.0", "shots": [shot]}})
     assert r.status_code == 422 and "needs an opening frame too" in r.text
     r = await client.post("/pipelines/estimate", json={"recipe": "cinema_takes", "input": {
         "project_id": p["id"], "model_id": "wan-2.2-14b", "shots": [{**shot, "start_asset_id": str(uuid.uuid4())}]}})
     assert r.status_code == 422 and "can't end on a picked frame" in r.text
 
 
-@pytest.mark.parametrize(("engine", "base"), [("seedance", "seedance-2.5/i2v"), ("kling", "kling-3.0/i2v"),
+@pytest.mark.parametrize(("engine", "base"), [("seedance", "seedance-2.6/i2v"), ("kling", "kling-4.0/i2v"),
                                                ("veo", "veo-3.1/flf2v")])
 async def test_a_closing_frame_runs_on_each_engines_own_mode(client, engine, base):
     p = await new_project(client)

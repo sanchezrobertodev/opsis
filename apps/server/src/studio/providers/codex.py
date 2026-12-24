@@ -120,7 +120,8 @@ class CodexAdapter(BackgroundJobAdapter):
             refs=(f" Use the {len(refs)} attached pictures as references, in order (Image 1 is the first)." if refs else ""),
             prompt=payload.get("prompt", ""))
         cmd = [*self.command(), "exec", "--json", "--skip-git-repo-check", "-s", "read-only", *NO_TOOLS,
-               "-C", str(workdir), "-o", str(workdir / "answer.txt"), *(a for r in refs for a in ("-i", r)), ask]
+               "-C", str(workdir), "-o", str(workdir / "answer.txt"), *(a for r in refs for a in ("-i", r)),
+               "--", ask]  # --image takes several files: without "--" it swallows the prompt
         session = None
         try:
             code = await anyio.to_thread.run_sync(self._exec, cmd, workdir)
@@ -190,6 +191,15 @@ def codex_env() -> dict[str, str]:
         for k, v in os.environ.items()
         if k.upper() not in studio and not k.upper().startswith("PG") and not k.upper().endswith(SECRETS)
     }
+
+
+def check_login(binary: list[str]) -> str:
+    """`chatgpt`, `api_key`, `signed_out`, or `error` when the program doesn't run."""
+    try:
+        done = subprocess.run([*binary, "login", "status"], capture_output=True, text=True, timeout=15, env=codex_env())
+    except (OSError, subprocess.TimeoutExpired):
+        return "error"
+    return login_state(done.stdout + done.stderr)
 
 
 def login_state(said: str) -> str:

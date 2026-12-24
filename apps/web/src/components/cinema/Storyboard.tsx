@@ -18,12 +18,13 @@ import {
   type Shot, splitShot, type Take, useProjectSpend,
 } from "@/lib/cinema";
 import { clipSeconds } from "@/lib/cut";
-import { useElements } from "@/lib/elements";
 import { useDebounced } from "@/lib/hooks";
 import { useModel, useRegistry, useRemove } from "@/lib/queries";
 import { useEstimateRun } from "@/lib/runs";
 import type { RunCreate } from "@/lib/runs";
+import { modelFor } from "@/lib/studioKinds";
 import { type Direction, DirectorPanel, mentionSlugs } from "@/components/create/DirectorPanel";
+import { modelOptions } from "@/components/create/ModelPicker";
 import { AspectPicker, Button, Field, Segmented, Select, Slider } from "@/components/ui/controls";
 import { ConfirmDelete, reportRemoval, SelectButton, SelectionBar, SelectMark, useSelection } from "@/components/ui/Selection";
 import type { Launch } from "./Editor";
@@ -39,7 +40,7 @@ function clean(d: Direction | undefined): Record<string, unknown> {
     v !== null && v !== undefined && v !== "" && !(Array.isArray(v) && v.length === 0)));
 }
 
-/** The project's look with the shot's own choices on top (mirrors cinema/document.py:merged_direction). */
+/** The project's look with the shot's own choices on top. */
 export function mergedDirection(settings: CinemaSettings, shot: Shot): Record<string, unknown> {
   return { camera_moves: [], ...clean(settings.direction), ...clean(shot.direction) };
 }
@@ -55,36 +56,30 @@ export function endsOnAFrame(model: { modes: { medias: { role: string }[] }[] } 
                                          && m.medias.some((s) => s.role === "end_image")));
 }
 
-/** A shot's lines as the takes run gets them: in its direction, each with its speaker's voice. */
-function withDialogue(direction: Record<string, unknown>, shot: Shot, voices: Record<string, string>) {
+/** A shot's lines as the takes run gets them, in its direction; the studio adds each @speaker's saved voice. */
+function withDialogue(direction: Record<string, unknown>, shot: Shot) {
   const lines = (shot.lines ?? []).filter((l) => l.text.trim() && l.who.trim());
   if (!lines.length) return direction;
-  return { ...direction, dialogue: lines.map((l) => ({
-    who: l.who, text: l.text, voice_id: l.voice_id || voices[l.who.replace(/^@/, "").toLowerCase()] || null })) };
+  return { ...direction, dialogue: lines.map((l) => ({ who: l.who, text: l.text, voice_id: l.voice_id || null })) };
 }
 
-/** Voice ids of saved characters, by slug. */
-export function useCastVoices(): Record<string, string> {
-  const { data: elements } = useElements();
-  return Object.fromEntries((elements ?? []).flatMap((e) => {
-    const id = (e.voice as { params?: { voice_id?: string } } | null)?.params?.voice_id;
-    return id ? [[e.slug, id]] : [];
-  }));
+/** How the film's dialogue is voiced, as the takes and scene runs take it. */
+function dialogueInput(doc: CinemaDoc) {
+  return { dialogue_voices: doc.settings.dialogue_voices ?? "characters" };
 }
 
 /**
  * The takes-run shots for these shot ids: hero frames, or chaining from the shot before; a picked closing frame
  * goes along when the shot starts on a frame and the model can end on one (`endFrames`).
  */
-export function takeShots(doc: CinemaDoc, ids: string[], voices: Record<string, string> = {},
-                          endFrames = false): TakeShot[] {
+export function takeShots(doc: CinemaDoc, ids: string[], endFrames = false): TakeShot[] {
   const order = allShots(doc).map((x) => x.shot);
   const batch = new Set(ids);
   return order.flatMap((shot, i): TakeShot[] => {
     if (!batch.has(shot.id) || !shot.action.trim()) return [];
     const prev = order[i - 1];
     const base = { key: shot.id, prompt: shot.action.trim(), duration: shot.duration,
-                   direction: withDialogue(mergedDirection(doc.settings, shot), shot, voices) };
+                   direction: withDialogue(mergedDirection(doc.settings, shot), shot) };
     const end = endFrames && shot.end_asset_id ? { end_asset_id: shot.end_asset_id } : {};
     if (shot.continuity === "continue" && prev) {
       if (batch.has(prev.id) && prev.action.trim()) return [{ ...base, ...end, continue_from: prev.id }];
@@ -100,6 +95,7 @@ function takesRun(projectId: string, doc: CinemaDoc, shots: TakeShot[]): RunCrea
   return { recipe: "cinema_takes", input: {
     project_id: projectId, model_id: doc.settings.model_id, takes: doc.settings.takes_per_shot,
     lipsync_model_id: doc.settings.lipsync_model_id ?? "sync-lipsync-3",
+    voice_model: doc.settings.voice_model ?? "eleven-v4", ...dialogueInput(doc),
     params: { ...doc.settings.model_params, aspect_ratio: doc.settings.aspect_ratio, resolution: doc.settings.resolution },
     shots } };
 }
@@ -142,7 +138,6 @@ export function Storyboard({ projectId, doc, update, takes, launch, busy }: {
   const current = shots.find((x) => x.shot.id === selected);
   const { data: filmModel } = useModel(doc.settings.model_id);
   const { data: imageModel } = useModel(doc.settings.image_model_id);
-  const voices = useCastVoices();
   const multiShot = Boolean(filmModel?.modes.some((m) => m.ops.includes("multi_shot")));
   const assets = new Map<string, Asset>(takes.flatMap((t) => (t.asset ? [[t.asset.id, t.asset as Asset]] : [])));
   const byShot = (key: string) => takes.filter((t) => t.shot_key === key);
@@ -152,7 +147,7 @@ export function Storyboard({ projectId, doc, update, takes, launch, busy }: {
   const described = shots.filter((x) => x.shot.action.trim()).map((x) => x.shot.id);
   // the wording doesn't change a take's price, so typing doesn't ask again (a frame's does: @mentions draw from refs)
   const filmCost = useByShot(described.length ? takesRun(projectId, doc,
-    takeShots(doc, described, voices, endFrames).map((s) => ({ ...s, prompt: "x" }))) : null);
+    takeShots(doc, described, endFrames).map((s) => ({ ...s, prompt: "x" }))) : null);
   const frameCost = useByShot(described.length ? framesRun(described, "start") : null);
   const [dragging, setDragging] = useState<string | null>(null);
   const [overScene, setOverScene] = useState<string | null>(null);
@@ -195,10 +190,24 @@ export function Storyboard({ projectId, doc, update, takes, launch, busy }: {
     setSelected(shot.id);
   };
 
-  const noFrames = shots.filter((x) => x.shot.action.trim() && !x.shot.hero_asset_id && x.shot.continuity === "cut");
+  // shots sent to a run that's still going: until their takes show up they'd read as waiting, at the same price
+  const [sent, setSent] = useState<Record<"image" | "video", string[]>>({ image: [], video: [] });
+  const [starting, setStarting] = useState(false);
+  const going = (id: string, kind: "image" | "video") => (busy && sent[kind].includes(id))
+    || byShot(id).some((t) => t.output_type === kind && isActive(t.status));
+  async function send(kind: "image" | "video", ids: string[], go: () => Promise<string | null>) {
+    setStarting(true);
+    try {
+      if (await go()) setSent((s) => ({ ...s, [kind]: [...(busy ? s[kind] : []), ...ids] }));
+    } finally {
+      setStarting(false);
+    }
+  }
+  const noFrames = shots.filter((x) => x.shot.action.trim() && !x.shot.hero_asset_id && x.shot.continuity === "cut"
+    && !going(x.shot.id, "image"));
   // a shot with finished takes waits for a pick, not for more filming
   const unfilmed = shots.filter((x) => x.shot.action.trim() && !x.shot.take_asset_id
-    && !byShot(x.shot.id).some((t) => t.output_type === "video" && t.asset));
+    && !byShot(x.shot.id).some((t) => t.output_type === "video" && t.asset) && !going(x.shot.id, "video"));
   function framesRun(ids: string[], which: "start" | "end"): RunCreate {
     return { recipe: "cinema_frames", input: {
       project_id: projectId, image_model_id: doc.settings.image_model_id, aspect_ratio: doc.settings.aspect_ratio,
@@ -212,13 +221,13 @@ export function Storyboard({ projectId, doc, update, takes, launch, busy }: {
   // a whole scene in one multi-shot call; each shot then gets its piece as a take
   const sceneShots = (scene: Scene) => scene.shots.filter((s) => s.action.trim());
   const sceneRun = (scene: Scene): RunCreate => ({ recipe: "cinema_scene", input: {
-    project_id: projectId, model_id: doc.settings.model_id, scene_key: scene.id, takes: 1,
+    project_id: projectId, model_id: doc.settings.model_id, scene_key: scene.id, takes: 1, ...dialogueInput(doc),
     params: { ...doc.settings.model_params, aspect_ratio: doc.settings.aspect_ratio, resolution: doc.settings.resolution },
     start_asset_id: scene.shots[0]?.hero_asset_id ?? null,
     shots: sceneShots(scene).map((s) => ({ key: s.id, prompt: s.action.trim(), duration: s.duration ?? 5,
-                                          direction: withDialogue(mergedDirection(doc.settings, s), s, voices) })) } });
+                                          direction: withDialogue(mergedDirection(doc.settings, s), s) })) } });
   const filmFor = (ids: string[]) =>
-    launch(confirmed(takesRun(projectId, doc, takeShots(doc, ids, voices, endFrames)), filmCost.sum(ids)), "Filming");
+    launch(confirmed(takesRun(projectId, doc, takeShots(doc, ids, endFrames)), filmCost.sum(ids)), "Filming");
   const noFramesCost = frameCost.sum(noFrames.map((x) => x.shot.id));
   const unfilmedCost = filmCost.sum(unfilmed.map((x) => x.shot.id));
   const models = <ModelsLine image={imageModel?.name} film={filmModel?.name} doc={doc}
@@ -228,11 +237,13 @@ export function Storyboard({ projectId, doc, update, takes, launch, busy }: {
     <div className="grid h-full grid-cols-1 lg:grid-cols-[minmax(0,1fr)_380px]">
       <div className="min-h-0 overflow-y-auto p-6 scrollbar-quiet">
         <div className="mb-5 flex flex-wrap items-center gap-2">
-          <Button size="sm" onClick={() => void framesFor(noFrames.map((x) => x.shot.id))} disabled={!noFrames.length}>
+          <Button size="sm" disabled={!noFrames.length || starting}
+                  onClick={() => { const ids = noFrames.map((x) => x.shot.id); void send("image", ids, () => framesFor(ids)); }}>
             <ImageIcon className="size-4" aria-hidden />
             Hero frames for {noFrames.length} shot{noFrames.length === 1 ? "" : "s"}{priced(noFramesCost)}
           </Button>
-          <Button size="sm" tone="primary" onClick={() => void filmFor(unfilmed.map((x) => x.shot.id))} disabled={!unfilmed.length}>
+          <Button size="sm" tone="primary" disabled={!unfilmed.length || starting}
+                  onClick={() => { const ids = unfilmed.map((x) => x.shot.id); void send("video", ids, () => filmFor(ids)); }}>
             <Film className="size-4" aria-hidden />
             Film {unfilmed.length} unfilmed shot{unfilmed.length === 1 ? "" : "s"}{priced(unfilmedCost)}
           </Button>
@@ -254,15 +265,17 @@ export function Storyboard({ projectId, doc, update, takes, launch, busy }: {
             <section key={scene.id} aria-label={scene.heading || "Untitled scene"} className="flex flex-col gap-3">
               <div className="flex flex-wrap items-baseline gap-3">
                 <input value={scene.heading} onChange={(e) => patchScene(scene.id, { heading: e.target.value })}
-                       placeholder="INT. / EXT. PLACE - TIME" aria-label="Scene heading"
+                       placeholder="INT. / EXT. PLACE - TIME" aria-label="Scene heading" maxLength={200}
                        className="type-title min-w-56 flex-1 bg-transparent text-base outline-none placeholder:text-faint" />
                 <input value={scene.summary} onChange={(e) => patchScene(scene.id, { summary: e.target.value })}
-                       placeholder="What this scene is for" aria-label="Scene summary"
+                       placeholder="What this scene is for" aria-label="Scene summary" maxLength={1000}
                        className="min-w-56 flex-[2] bg-transparent text-xs text-muted outline-none placeholder:text-faint" />
                 {multiShot && sceneShots(scene).length >= 2 && (
                   <FilmScene body={sceneRun(scene)} model={filmModel?.name}
                              seconds={sceneShots(scene).reduce((t, s) => t + (s.duration ?? 5), 0)}
-                             onFilm={(body) => void launch(body, "Filming the scene")} />
+                             sending={starting}
+                             onFilm={(body) => void send("video", sceneShots(scene).map((s) => s.id),
+                                                         () => launch(body, "Filming the scene"))} />
                 )}
               </div>
               <SceneShots sceneId={scene.id} ids={scene.shots.map((s) => s.id)} highlight={Boolean(dragging) && overScene === scene.id}>
@@ -295,8 +308,9 @@ export function Storyboard({ projectId, doc, update, takes, launch, busy }: {
           <ShotInspector key={current.shot.id} projectId={projectId} launch={launch} doc={doc} number={current.index}
                          scene={current.scene} shot={current.shot}
                          takes={byShot(current.shot.id)} patch={(p) => patchShot(current.shot.id, p)} update={update}
-                         onFrames={(which) => void framesFor([current.shot.id], which)}
-                         onFilm={() => void filmFor([current.shot.id])} endFrames={endFrames}
+                         onFrames={(which) => void send("image", [current.shot.id], () => framesFor([current.shot.id], which))}
+                         onFilm={() => void send("video", [current.shot.id], () => filmFor([current.shot.id]))}
+                         sending={starting} endFrames={endFrames}
                          frameCost={frameCost.one(current.shot.id)} filmCost={filmCost.one(current.shot.id)} models={models}
                          onRemoved={() => setSelected(null)} onAdded={setSelected}
                          take={current.shot.take_asset_id ? assets.get(current.shot.take_asset_id) : undefined} />
@@ -503,12 +517,12 @@ function ModelsLine({ image, film, doc, live, onChange }: {
 }
 
 /** A scene's shots in one multi-shot call, priced before it starts. */
-function FilmScene({ body, model, seconds, onFilm }: {
-  body: RunCreate; model?: string; seconds: number; onFilm: (body: RunCreate) => void;
+function FilmScene({ body, model, seconds, sending, onFilm }: {
+  body: RunCreate; model?: string; seconds: number; sending: boolean; onFilm: (body: RunCreate) => void;
 }) {
   const quote = useRunQuote(body);
   return (
-    <Button size="sm" tone="ghost" onClick={() => onFilm({ ...body, confirm_cost_usd: quote.charged })}
+    <Button size="sm" tone="ghost" onClick={() => onFilm({ ...body, confirm_cost_usd: quote.charged })} disabled={sending}
             title={`Renders the scene's shots in one call on ${model ?? "the film's model"}, then gives each shot its piece `
               + `as a take. ${quoteText(quote, ["take", "takes"])}.`}>
       <Clapperboard className="size-4" aria-hidden />
@@ -518,11 +532,11 @@ function FilmScene({ body, model, seconds, onFilm }: {
 }
 
 function ShotInspector({ projectId, launch, doc, number, scene, shot, takes, patch, update, onFrames, onFilm, onRemoved,
-                        onAdded, take, endFrames, frameCost, filmCost, models }: {
+                        onAdded, take, endFrames, frameCost, filmCost, models, sending }: {
   projectId: string; launch: Launch; doc: CinemaDoc; number: number; scene: Scene; shot: Shot; takes: Take[];
   patch: (p: Partial<Shot>) => void; update: Update; onFrames: (which: "start" | "end") => void; onFilm: () => void;
   onRemoved: () => void; onAdded: (id: string) => void; take?: Asset; endFrames: boolean;
-  frameCost?: ShotEstimate; filmCost?: ShotEstimate; models: ReactNode;
+  frameCost?: ShotEstimate; filmCost?: ShotEstimate; models: ReactNode; sending: boolean;
 }) {
   const [splitting, setSplitting] = useState(false);
   const { data: model } = useModel(doc.settings.model_id);
@@ -579,7 +593,7 @@ function ShotInspector({ projectId, launch, doc, number, scene, shot, takes, pat
                     }} />
       )}
       <Field label="What happens" htmlFor="shot-action" hint="Present tense, what the camera sees. @mention saved characters.">
-        <textarea id="shot-action" value={shot.action} onChange={(e) => patch({ action: e.target.value })} rows={4}
+        <textarea id="shot-action" value={shot.action} maxLength={2000} onChange={(e) => patch({ action: e.target.value })} rows={4}
                   className="resize-y rounded-[var(--radius-control)] border border-line-soft bg-bay px-3 py-2 text-sm leading-relaxed outline-none focus:border-tungsten/60" />
       </Field>
       <div className="grid grid-cols-2 gap-3">
@@ -602,7 +616,7 @@ function ShotInspector({ projectId, launch, doc, number, scene, shot, takes, pat
         <section className="flex flex-col gap-2">
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-xs text-muted">Opening frame</h3>
-            <Button size="sm" onClick={() => onFrames("start")} disabled={!shot.action.trim()}>
+            <Button size="sm" onClick={() => onFrames("start")} disabled={!shot.action.trim() || sending}>
               <ImageIcon className="size-4" aria-hidden />
               Make {doc.settings.hero_frames}{priced(frameCost)}
             </Button>
@@ -615,7 +629,7 @@ function ShotInspector({ projectId, launch, doc, number, scene, shot, takes, pat
       <section className="flex flex-col gap-2" aria-label="Closing frame">
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-xs text-muted">Closing frame</h3>
-          <Button size="sm" onClick={() => onFrames("end")} disabled={!shot.action.trim() || !endFrames}>
+          <Button size="sm" onClick={() => onFrames("end")} disabled={!shot.action.trim() || !endFrames || sending}>
             <ImageIcon className="size-4" aria-hidden />
             Make {doc.settings.hero_frames}{priced(frameCost)}
           </Button>
@@ -623,7 +637,7 @@ function ShotInspector({ projectId, launch, doc, number, scene, shot, takes, pat
         {!endFrames ? (
           <p className="text-2xs text-faint">
             The film&rsquo;s model can&rsquo;t end on a picked frame{shot.end_asset_id ? ", so the picked one is left out" : ""}.
-            Cinema Studio, Kling 3.0, Seedance 2.5 and Veo 3.1 can.
+            Cinema Studio can, on any engine.
           </p>
         ) : (
           <TakeGrid takes={closing} picked={shot.end_asset_id ?? null} columns={columns} alt="Closing frame option"
@@ -635,7 +649,7 @@ function ShotInspector({ projectId, launch, doc, number, scene, shot, takes, pat
       <section className="flex flex-col gap-2">
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-xs text-muted">Takes</h3>
-          <Button size="sm" tone="primary" onClick={onFilm} disabled={!canFilm}>
+          <Button size="sm" tone="primary" onClick={onFilm} disabled={!canFilm || sending}>
             <Film className="size-4" aria-hidden />
             Film {doc.settings.takes_per_shot}{priced(filmCost)}
           </Button>
@@ -665,7 +679,7 @@ function DialogueEditor({ shot, cast, onChange }: { shot: Shot; cast: string[]; 
   const speakers = [...cast.map((c) => `@${c}`), "Narrator"];
   const set = (i: number, p: Partial<Line>) => onChange(lines.map((l, j) => (j === i ? { ...l, ...p } : l)));
   return (
-    <Field label="Dialogue" hint="Veo, Seedance and Kling say the lines themselves; on other models each line is voiced in its speaker's voice and the take is lip-synced to it.">
+    <Field label="Dialogue" hint="Each line is spoken in its speaker's voice (Film settings say how); a character's voice comes from their page.">
       {lines.length > 0 && (
         <ol className="flex flex-col gap-2">
           {lines.map((l, i) => (
@@ -771,8 +785,13 @@ function TakeGrid({ takes, picked, onPick, empty, video, columns = 2, alt = "Ope
                 </div>
               )
             ) : (
-              <span className="grid aspect-video w-full place-items-center rounded-[var(--radius-frame)] bg-bay text-2xs text-faint">
-                {isActive(t.status) ? <LoaderCircle className="size-4 animate-spin text-tungsten" aria-label="Rendering" /> : (t.error ?? t.status)}
+              <span className="relative grid aspect-video w-full place-items-center overflow-hidden rounded-[var(--radius-frame)] bg-bay text-2xs text-faint">
+                {isActive(t.status) && t.preview_url && (
+                  // the sampler's latest frame (local ComfyUI), dimmed under the spinner
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={mediaUrl(t.preview_url)} alt="" aria-hidden className="absolute inset-0 size-full object-cover opacity-60" />
+                )}
+                {isActive(t.status) ? <LoaderCircle className="relative size-4 animate-spin text-tungsten" aria-label="Rendering" /> : (t.error ?? t.status)}
               </span>
             )}
             {video && (
@@ -807,18 +826,26 @@ function FilmSettings({ doc, update }: { doc: CinemaDoc; update: Update }) {
   const s = doc.settings;
   const set = (p: Partial<CinemaSettings>) => update((d) => ({ ...d, settings: { ...d.settings, ...p } }));
   const { data: model } = useModel(s.model_id);
-  const video = (registry?.models ?? []).filter((m) => m.output_type === "video" && m.modes.some((x) => x.ops.includes("i2v")))
+  const video = (registry?.models ?? []).filter((m) => m.output_type === "video" && m.modes.some((x) => x.animates))
     .sort((a, b) => Number(b.kind === "virtual") - Number(a.kind === "virtual"));
   const image = (registry?.models ?? []).filter((m) => m.output_type === "image" && m.modes.some((x) => x.ops.includes("t2i")));
-  const lipsyncers = (registry?.models ?? []).filter((m) => m.modes.some((x) => x.ops.includes("lipsync") && !x.ops.includes("avatar")));
+  const lipsyncers = (registry?.models ?? []).filter((m) => m.modes.some((x) => x.ops.includes("lipsync")));
+  // a model that only makes a picture speak remakes the take from its first frame
+  const remakes = (id: string) => !lipsyncers.find((m) => m.id === id)?.modes
+    .some((x) => x.ops.includes("lipsync") && !x.ops.includes("avatar"));
+  const speakers = (registry?.models ?? []).filter((m) => m.modes.some((x) => x.ops.includes("tts")));
+  const withVoices = (registry?.models ?? []).filter((m) => m.voices).map((m) => m.name);
+  const voices = s.dialogue_voices ?? "characters";
   const virtual = model?.id === s.model_id ? model.virtual : null;
+  const current = (id: string) => modelFor(registry?.models ?? [], id)?.id ?? id;  // a removed model's successor
   const engineParam = virtual?.engine_param ?? "engine";
   const engine = String(s.model_params?.[engineParam] ?? virtual?.engines[0]?.id ?? "");
+  const resolution = model?.parameters.find((p) => p.name === "resolution");
   return (
     <div className="flex flex-col gap-5">
       <h2 className="type-title text-base">Film settings</h2>
       <Field label="Filmed on" htmlFor="film-model">
-        <Select id="film-model" value={s.model_id} onChange={(v) => set({ model_id: v, model_params: {} })}
+        <Select id="film-model" value={current(s.model_id)} onChange={(v) => set({ model_id: v, model_params: {} })}
                 options={video.map((m) => ({ value: m.id, label: m.name }))} />
       </Field>
       {virtual && (
@@ -828,21 +855,41 @@ function FilmSettings({ doc, update }: { doc: CinemaDoc; update: Update }) {
                      onChange={(id) => set({ model_params: { ...s.model_params, [engineParam]: id } })} />
         </Field>
       )}
-      <Field label="Dialogue on other models" htmlFor="lipsync-model"
-             hint="Models that don't speak get each line voiced and the take lip-synced with this.">
-        <Select id="lipsync-model" value={s.lipsync_model_id ?? "sync-lipsync-3"} onChange={(v) => set({ lipsync_model_id: v })}
-                options={lipsyncers.map((m) => ({ value: m.id, label: m.name }))} />
+      <Field label="Dialogue voices"
+             hint={voices === "characters"
+               ? `Every character keeps their own voice. ${withVoices.length ? `${withVoices.join(" and ")} speak with a character's voice sample; other` : "Other"} models film without the lines, then each line is voiced and the take lip-synced to it.`
+               : "Models that speak say the lines in voices of their own; the rest are voiced and lip-synced as below."}>
+        <Segmented label="Dialogue voices" value={voices} options={["characters", "model"] as const}
+                   render={(v) => (v === "characters" ? "Characters' voices" : "Model's own voices")}
+                   onChange={(v) => set({ dialogue_voices: v })} />
+      </Field>
+      <Field label="Lines voiced with" htmlFor="voice-model"
+             hint={speakers.find((m) => m.id === (s.voice_model ?? "eleven-v4"))?.runs_on === "local"
+               ? "Speaks each line the take doesn't say, in its speaker's voice sample (set on their page), else its default voice."
+               : "Speaks each line in its speaker's voice when the take doesn't say it."}>
+        <Select id="voice-model" value={current(s.voice_model ?? "eleven-v4")} onChange={(v) => set({ voice_model: v })}
+                options={modelOptions(speakers)} />
+      </Field>
+      <Field label="Lip-synced with" htmlFor="lipsync-model"
+             hint={registry && remakes(s.lipsync_model_id ?? "sync-lipsync-3")
+               ? "Redraws each take from its first frame, speaking its voiced lines: the take's own motion is lost."
+               : "Moves the mouths in each take to its voiced lines."}>
+        <Select id="lipsync-model" value={current(s.lipsync_model_id ?? "sync-lipsync-3")} onChange={(v) => set({ lipsync_model_id: v })}
+                options={modelOptions(lipsyncers).map((o) => (remakes(o.value) ? { ...o, label: `${o.label} · redraws the take` } : o))} />
       </Field>
       <Field label="Opening frames on" htmlFor="frame-model">
-        <Select id="frame-model" value={s.image_model_id} onChange={(v) => set({ image_model_id: v })}
+        <Select id="frame-model" value={current(s.image_model_id)} onChange={(v) => set({ image_model_id: v })}
                 options={image.map((m) => ({ value: m.id, label: m.name }))} />
       </Field>
       <Field label="Aspect">
         <AspectPicker value={s.aspect_ratio} options={["16:9", "9:16", "1:1", "21:9"]} onChange={(v) => set({ aspect_ratio: v })} />
       </Field>
-      <Field label="Resolution">
-        <Segmented label="Resolution" value={s.resolution} options={["480p", "720p", "1080p"] as const} onChange={(v) => set({ resolution: v })} />
-      </Field>
+      {resolution?.type === "enum" && (
+        <Field label="Resolution">
+          <Segmented label="Resolution" value={s.resolution} options={resolution.options.map(String)}
+                     render={(v) => resolution.labels?.[v] ?? v} onChange={(v) => set({ resolution: v })} />
+        </Field>
+      )}
       <Field label="Takes per shot">
         <Slider value={s.takes_per_shot} min={1} max={4} step={1} onChange={(v) => set({ takes_per_shot: v })} />
       </Field>

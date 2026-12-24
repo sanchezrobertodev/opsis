@@ -28,6 +28,7 @@ from studio.media.ops import encode_args
 log = logging.getLogger(__name__)
 
 FPS = 24
+SAMPLES_PER_FRAME = 48000 // FPS  # the parts' sound is 48 kHz (normalize_clip, render_card)
 MIN_FRAMES = 5  # the shortest item (about 0.2 s)
 MIN_SECONDS = 0.2
 LOUDNESS = "loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,aformat=channel_layouts=stereo"
@@ -239,8 +240,11 @@ def join_graph(lengths: list[float], transitions: list[str], fade: float) -> tup
     # bases differ (a concat's output and a part), and from ffmpeg 7 on also any whose rate is unknown, which both
     # setpts and concat leave behind.
     rate = f"fps={FPS}"
-    chains = [f"[{i}:v]setpts=PTS-STARTPTS,{rate}[p{i}v];[{i}:a]asetpts=PTS-STARTPTS[p{i}a]"
-              for i in range(len(lengths))]
+    # each part's sound padded or cut to exactly its frames (48 kHz: 2,000 samples a frame), or every join drifts the
+    # picture a few ms from the dialogue track, which is laid on the film's own timeline
+    chains = [f"[{i}:v]setpts=PTS-STARTPTS,{rate}[p{i}v];[{i}:a]asetpts=PTS-STARTPTS,"
+              f"apad=whole_len={seg.frames * SAMPLES_PER_FRAME},atrim=end_sample={seg.frames * SAMPLES_PER_FRAME}[p{i}a]"
+              for i, seg in enumerate(p.segments)]
     v, a = "p0v", "p0a"
     for i, seg in enumerate(p.segments[1:], 1):
         nv, na = f"v{i}", f"a{i}"

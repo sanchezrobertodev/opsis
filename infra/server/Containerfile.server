@@ -10,8 +10,10 @@ ENV PYTHONUNBUFFERED=1 \
 
 # ffmpeg with x264 and libass (assembly, captions), the system file-type table (uploads guess types from names), the
 # Postgres 18 client tools for backups (PGDG), and open fonts standing in for the caption looks' Windows fonts
-# (fonts.conf maps the names).
-RUN apt-get update \
+# (fonts.conf maps the names). deploy.sh sets APT_REFRESH to the week, so security updates land within a week even
+# when nothing above changed.
+ARG APT_REFRESH=
+RUN echo "packages as of ${APT_REFRESH:-build}" && apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl gnupg ffmpeg fontconfig media-types \
       fonts-liberation2 fonts-dejavu-core fonts-comic-neue \
  && install -d /usr/share/postgresql-common/pgdg \
@@ -24,7 +26,7 @@ RUN apt-get update \
 COPY infra/server/fonts.conf /etc/fonts/local.conf
 RUN fc-cache -f
 
-COPY --from=ghcr.io/astral-sh/uv:0.7.3 /uv /usr/local/bin/uv
+COPY --from=ghcr.io/astral-sh/uv:0.14.0 /uv /usr/local/bin/uv
 
 WORKDIR /app
 # Dependencies first, so a code change doesn't reinstall them
@@ -36,6 +38,7 @@ COPY apps/server apps/server
 COPY registry registry
 COPY workflows workflows
 COPY scripts scripts
+COPY infra/runpod/wan-core/models.yaml infra/runpod/wan-core/models.yaml
 RUN uv sync --frozen --no-dev
 
 # data/ (media, backups, logs, reports) is a bind mount; settings come from the environment, not a .env in the image

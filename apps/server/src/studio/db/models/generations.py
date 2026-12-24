@@ -27,7 +27,7 @@ class Generation(IdMixin, TimestampMixin, Base):
     )
 
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
-    group_id: Mapped[uuid.UUID | None]
+    group_id: Mapped[uuid.UUID | None] = mapped_column(index=True)  # a run's takes
     parent_generation_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("generations.id"))
     kind: Mapped[GenKind] = mapped_column(str_enum(GenKind), default=GenKind.generate)
 
@@ -116,4 +116,4 @@ class JobEvent(Base):
     subject_id: Mapped[uuid.UUID | None]
     type: Mapped[str] = mapped_column(String(60))
     payload: Mapped[dict[str, Any]] = mapped_column(default=dict)
-    created_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
+    created_at: Mapped[datetime] = mapped_column(server_default=text("now()"), index=True)  # the reaper prunes by age

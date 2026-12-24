@@ -2,7 +2,7 @@ id: bullet-time
 name: Bullet time
 category: camera
 summary: Freeze a moment mid-action while the camera sweeps around it.
-model_id: seedance-2.5
+model_id: seedance-2.6
 mode: i2v
 inputs:
   - {role: start_image, label: The moment to freeze}

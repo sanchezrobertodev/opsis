@@ -18,6 +18,7 @@ export function TopBar() {
   const connection = useConnection();
   const running = gens?.items.filter((g) => isActive(g.status)).length ?? 0;
   const mode = registry?.provider_mode;
+  const claudeBilled = mode === "mock" && budget?.llm_mode === "live"; // it has its own switch
 
   return (
     <header className="flex h-14 shrink-0 items-center gap-4 border-b border-line-soft px-5">
@@ -36,22 +37,25 @@ export function TopBar() {
             href="/settings"
             className={cn(
               "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 transition-colors",
-              mode === "mock"
+              mode === "mock" && !claudeBilled
                 ? "border-line-soft hover:bg-chalk/5 hover:text-chalk"
                 : "border-tungsten/30 bg-tungsten/10 text-tungsten hover:bg-tungsten/20",
             )}
             title={
-              mode === "mock"
+              claudeBilled
+                ? "Generations use the local mock provider, but Claude's writing is live and billed."
+                : mode === "mock"
                 ? "Generations use the local mock provider. Nothing is billed."
                 : "Generations call real providers and are billed."
             }
           >
             {mode === "mock" && <span className="size-1.5 rounded-full bg-steel" aria-hidden />}
-            {mode === "mock" ? "Mock mode, nothing is billed" : mode === "mixed" ? "Mixed mode" : "Live"}
+            {claudeBilled ? "Mock generations, Claude billed"
+              : mode === "mock" ? "Mock mode, nothing is billed" : mode === "mixed" ? "Mixed mode" : "Live"}
           </Link>
         )}
         {budget && (
-          <Link href="/settings" className="readout rounded-full border border-line-soft px-3 py-1 transition-colors hover:bg-chalk/5 hover:text-chalk">
+          <Link href="/settings/spending" className="readout rounded-full border border-line-soft px-3 py-1 transition-colors hover:bg-chalk/5 hover:text-chalk">
             {usd(budget.today_usd)} today
           </Link>
         )}

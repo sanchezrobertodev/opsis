@@ -1,7 +1,7 @@
 """Provider payload contracts, verified 2026-10-06 against each provider's published schema.
 
 Sources: fal per-endpoint OpenAPI (https://fal.ai/api/openapi/queue/openapi.json?endpoint_id=...),
-Replicate model schema (bytedance/seedance-2.5), Runway OpenAPI (version 2024-11-06), google-genai 2.28.
+Replicate model schema (bytedance/seedance-2.6), Runway OpenAPI (version 2024-11-06).
 If a provider changes a field, update the registry YAML and the expectation here together.
 """
 
@@ -21,7 +21,7 @@ IMG = "https://example.test/a.png"
 def payload(model_id: str, route_id: str, mode: str, params: dict | None = None, media: dict | None = None,
             prompt: str = "a test shot", negative: str | None = None):
     spec = REG.model(model_id)
-    refs = [MediaRef(role=r, asset_id=f"{r}-{i}", kind="video" if "video" in r else "image")
+    refs = [MediaRef(role=r, asset_id=f"{r}-{i}", kind="video" if "video" in r else "image", width=1280, height=720)
             for r, n in (media or {}).items() for i in range(n)]
     req = normalize(spec, mode, prompt, params or {}, refs, negative)
     staged = {}
@@ -51,12 +51,37 @@ def test_veo_fal_image_to_video():
     assert p["image_url"] == IMG and p["duration"] == "4s" and isinstance(p["seed"], int)
 
 
-def test_veo_gemini_drops_unsupported_sdk_fields():
-    _, p, _ = payload("veo-3.1", "veo-3.1@google", "t2v", {"duration": 8})
-    assert p["duration_seconds"] == 8 and p["person_generation"] == "allow_all"
-    assert "seed" not in p and "generate_audio" not in p
-    _, p, _ = payload("veo-3.1", "veo-3.1@google", "i2v", {"duration": 8}, {"start_image": 1})
-    assert p["person_generation"] == "allow_adult" and p["image"] == IMG
+def test_veo_on_runway_names_its_size_and_sends_both_frames():
+    endpoint, p, _ = payload("veo-3.1", "veo-3.1@runway", "t2v",
+                             {"duration": 8, "resolution": "1080p", "aspect_ratio": "9:16", "generate_audio": False},
+                             negative="blur")
+    assert endpoint == "text_to_video" and p["model"] == "veo3.1" and p["ratio"] == "1080:1920"
+    assert p["promptText"] == "a test shot" and p["negativePrompt"] == "blur" and p["audio"] is False
+    assert p["duration"] == 8 and isinstance(p["seed"], int) and not {"resolution", "aspect_ratio"} & p.keys()
+    endpoint, p, _ = payload("veo-3.1", "veo-3.1@runway", "flf2v", {"duration": 4},
+                             {"start_image": 1, "end_image": 1})
+    assert endpoint == "image_to_video" and p["ratio"] == "1280:720"
+    assert p["promptImage"] == [{"uri": IMG, "position": "first"}, {"uri": IMG, "position": "last"}]
+
+
+def test_veo_routes_around_runway_for_4k_and_long_prompts_and_prices_silent_4k():
+    from studio.registry.pricing import estimate
+    from studio.registry.routing import RoutingEnv, candidates
+
+    spec = REG.model("veo-3.1")
+    env = RoutingEnv(provider_mode="live", live_allowlist=set(), has_key=lambda _p: True, has_adapter=lambda _a: True)
+
+    def runway(prompt: str, **params):
+        req = normalize(spec, "t2v", prompt, {"duration": 8, **params}, [])
+        return next(c for c in candidates(REG, spec, req, env) if c.route.id == "veo-3.1@runway")
+
+    assert runway("x" * 1000).eligible and runway("short", resolution="1080p").eligible
+    assert "at most 1000 characters (1001 given)" in runway("x" * 1001).reason
+    assert runway("🎬" * 500).eligible and not runway("🎬" * 501).eligible  # an emoji is two UTF-16 units
+    assert "resolution=4k not offered" in runway("short", resolution="4k").reason
+    fal = spec.route("veo-3.1@fal").pricing
+    silent_4k = normalize(spec, "t2v", "x", {"duration": 8, "resolution": "4k", "generate_audio": False}, [])
+    assert float(estimate(fal, silent_4k.params, "x").usd) == pytest.approx(3.20)  # $0.40/s, not 4K's $0.60
 
 
 def test_veo_reference_mode_requires_8_seconds():
@@ -65,31 +90,44 @@ def test_veo_reference_mode_requires_8_seconds():
 
 
 def test_kling_fal_uses_start_and_end_image_url():
-    endpoint, p, _ = payload("kling-3.0", "kling-3.0@fal", "i2v", {"duration": 5}, {"start_image": 1, "end_image": 1})
-    assert endpoint == "fal-ai/kling-video/v3/pro/image-to-video"
+    endpoint, p, _ = payload("kling-4.0", "kling-4.0@fal", "i2v", {"duration": 5}, {"start_image": 1, "end_image": 1})
+    assert endpoint == "kling/v4/image-to-video"
     assert p["start_image_url"] == IMG and p["end_image_url"] == IMG
-    assert p["duration"] == "5" and "seed" not in p and "resolution" not in p
+    assert p["duration"] == 5 and p["resolution"] == "720p" and "seed" not in p
 
 
 def test_seedance_fal_fields_and_seed_only_on_reference():
-    _, p, _ = payload("seedance-2.5", "seedance-2.5@fal", "i2v", {"duration": 4}, {"start_image": 1, "end_image": 1})
+    _, p, _ = payload("seedance-2.6", "seedance-2.6@fal", "i2v", {"duration": 4}, {"start_image": 1, "end_image": 1})
     assert p["image_url"] == IMG and p["end_image_url"] == IMG and p["duration"] == "4" and "seed" not in p
-    _, p, _ = payload("seedance-2.5", "seedance-2.5@fal", "omni_reference", {"duration": 4},
+    _, p, _ = payload("seedance-2.6", "seedance-2.6@fal", "omni_reference", {"duration": 4},
                       {"image_references": 2, "video_references": 1})
     assert p["image_urls"] == [IMG, IMG] and p["video_urls"] == [IMG] and p["task"] == "reference"
     assert "seed" in p
 
 
 def test_seedance_replicate_frames_need_adaptive_aspect():
-    endpoint, p, _ = payload("seedance-2.5", "seedance-2.5@replicate", "i2v", {"duration": 4},
+    endpoint, p, _ = payload("seedance-2.6", "seedance-2.6@replicate", "i2v", {"duration": 4},
                              {"start_image": 1, "end_image": 1})
-    assert endpoint == "bytedance/seedance-2.5"
+    assert endpoint == "bytedance/seedance-2.6"
     assert p["image"] == IMG and p["last_frame_image"] == IMG and p["aspect_ratio"] == "adaptive"
     assert p["duration"] == 4  # Replicate takes an integer
 
 
+def test_seedream_sizes_stay_inside_their_price_tier():
+    most = {"1.5k": 2_601_123, "2k": 4_624_220, "4k": 8_294_400}
+    for resolution, pixels in most.items():
+        for aspect in ("1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3"):
+            _, p, _ = payload("seedream-5.5", "seedream-5.5@fal", "t2i", {"resolution": resolution, "aspect_ratio": aspect})
+            w, h = p["image_size"]["width"], p["image_size"]["height"]
+            aw, ah = (int(x) for x in aspect.split(":"))
+            assert w % 16 == h % 16 == 0 and 0.85 * pixels < w * h <= pixels and abs(w / h - aw / ah) < 0.02
+            assert not [k for k in p if k.startswith("_")]
+    assert price("seedream-5.5", "seedream-5.5@fal", "edit", {"resolution": "2k", "num_images": 2},
+                 [MediaRef("image_references", "a", "image")] * 2) == pytest.approx(2 * 0.0525 + 4 * 0.012)
+
+
 def test_nano_banana_fal_resolution_is_uppercase():
-    _, p, _ = payload("nano-banana-2", "nano-banana-2@fal", "t2i", {"resolution": "2k"})
+    _, p, _ = payload("nano-banana-3", "nano-banana-3@fal", "t2i", {"resolution": "2k"})
     assert p["resolution"] == "2K"
 
 
@@ -112,11 +150,6 @@ def test_runway_aleph2_payload_and_input_length_pricing():
     assert float(estimate(route.pricing, {}, "x", [MediaRef("input_video", "v", "video", duration_ms=500)]).usd) == pytest.approx(0.56)
 
 
-def test_gemini_veo_route_retires_on_schedule():
-    route = REG.model("veo-3.1").route("veo-3.1@google")
-    assert route.sunset is not None and route.sunset.isoformat() == "2026-10-22"
-
-
 # ---------------------------------------------------------------- P3: edit, finishing, motion transfer
 
 
@@ -129,15 +162,58 @@ def price(model_id: str, route_id: str, mode: str, params: dict, media: list) ->
 
 
 def clip(role="input_video", seconds=10.0, fps=None):
-    return MediaRef(role, f"{role}-0", "video", duration_ms=int(seconds * 1000), fps=fps)
+    return MediaRef(role, f"{role}-0", "video", width=1280, height=720, duration_ms=int(seconds * 1000), fps=fps)
 
 
-def test_kling_o3_edit_tier_picks_the_endpoint_and_bills_the_clip():
-    endpoint, p, _ = payload("kling-o3-edit", "kling-o3-edit@fal", "edit", {"tier": "pro"},
-                             {"input_video": 1, "image_references": 2})
-    assert endpoint == "fal-ai/kling-video/o3/pro/video-to-video/edit"
-    assert p == {"prompt": "a test shot", "video_url": IMG, "image_urls": [IMG, IMG], "keep_audio": True}
-    assert price("kling-o3-edit", "kling-o3-edit@fal", "edit", {"tier": "standard"}, [clip()]) == pytest.approx(1.26)
+def test_a_layout_render_takes_its_look_from_a_picture_and_is_priced_by_the_clips_short_side():
+    ltx = ("ltx-2.5-layout-to-render", "ltx-2.5-layout-to-render@fal", "render_to_real")
+    endpoint, p, _ = payload(*ltx, {}, {"input_video": 1, "start_image": 1})
+    assert endpoint == "lightricks/ltx-2.5/layout-to-render"
+    assert p == {"prompt": "a test shot", "video_url": IMG, "reference_image_url": IMG}
+    look = MediaRef("start_image", "look", "image", width=1280, height=720)
+    square = MediaRef("input_video", "square", "video", width=1024, height=1024, duration_ms=10_000)
+    assert price(*ltx, {}, [clip(), look]) == pytest.approx(10 * 0.15)
+    assert price(*ltx, {}, [square, look]) == pytest.approx(10 * 0.20)
+
+
+def test_meshy_remeshes_so_a_character_can_be_rigged():
+    endpoint, p, _ = payload("meshy-7.5", "meshy-7.5@fal", "image_to_3d", {"enable_rigging": True}, {"input_image": 1})
+    assert endpoint == "meshy/v7.5/image-to-3d"
+    assert p["should_remesh"] is True and p["enable_rigging"] is True and p["texture_resolution"] == "2k"
+
+
+def test_kling_4_edits_and_references_bill_the_clip_as_well():
+    endpoint, p, _ = payload("kling-4.0", "kling-4.0@fal", "edit", {}, {"input_video": 1, "image_references": 2})
+    assert endpoint == "kling/v4/video-to-video/edit"
+    assert p == {"prompt": "a test shot", "video_url": IMG, "image_urls": [IMG, IMG], "keep_audio": True,
+                 "resolution": "720p"}
+    args, flash = ("kling-4.0", "kling-4.0@fal"), ("kling-4-flash", "kling-4-flash@fal")
+    assert price(*args, "edit", {}, [clip()]) == pytest.approx(20 * 0.094)  # the clip and as much output
+    assert price(*flash, "edit", {}, [clip()]) == pytest.approx(20 * 0.063)
+    # a reference clip counts as at least as long as the output; pictures alone don't change the price
+    assert price(*args, "reference", {"duration": 5}, [clip("video_references", 3)]) == pytest.approx(10 * 0.094)
+    assert price(*args, "reference", {"duration": 5}, [clip("video_references", 8)]) == pytest.approx(13 * 0.094)
+    assert price(*args, "reference", {"duration": 5, "resolution": "4k"},
+                 [MediaRef("image_references", "a", "image")]) == pytest.approx(5 * 0.549)
+
+
+def test_happy_wan_tier_picks_the_route_and_4k_needs_prime():
+    from studio.registry.routing import RoutingEnv, candidates
+
+    spec = REG.model("happy-wan")
+    env = RoutingEnv(provider_mode="live", live_allowlist=set(), has_key=lambda _p: True, has_adapter=lambda _a: True)
+    for tier, route in (("standard", "happy-wan@fal"), ("prime", "happy-wan-prime@fal")):
+        found = candidates(REG, spec, normalize(spec, "t2v", "x", {"tier": tier}, []), env)
+        assert [c.route.id for c in found if c.eligible] == [route]
+    with pytest.raises(Exception, match="4K on Prime only"):
+        normalize(spec, "t2v", "x", {"resolution": "4k"}, [])
+    endpoint, p, _ = payload("happy-wan", "happy-wan-prime@fal", "extend", {"tier": "prime", "duration": 5}, {"input_video": 1})
+    assert endpoint == "alibaba/happy-wan/prime/extend-video"
+    assert p == {"prompt": "a test shot", "video_url": IMG, "duration": 5, "resolution": "720p", "audio": True}
+    # clips given bill too: at the output's rate on standard, at their own on Prime
+    assert price("happy-wan", "happy-wan@fal", "video_edit", {}, [clip()]) == pytest.approx(20 * 0.10)
+    assert price("happy-wan", "happy-wan-prime@fal", "extend", {"tier": "prime", "duration": 5, "resolution": "4k"},
+                 [clip()]) == pytest.approx(5 * 0.51 + 10 * 0.31)  # fal's own example: $5.65
 
 
 def test_kling_motion_control_caps_billing_by_orientation():
@@ -166,15 +242,16 @@ def test_luma_modify_and_reframe():
 
 
 def test_seedance_edit_and_extend_are_tasks_with_a_video_list():
-    _, p, _ = payload("seedance-2.5", "seedance-2.5@fal", "video_edit", {}, {"input_video": 1, "image_references": 1})
+    _, p, _ = payload("seedance-2.6", "seedance-2.6@fal", "video_edit", {}, {"input_video": 1, "image_references": 1})
     assert p["task"] == "editing" and p["video_urls"] == [IMG] and p["image_urls"] == [IMG]
     assert p["duration"] == "auto" and p["aspect_ratio"] == "auto"
-    _, p, _ = payload("seedance-2.5", "seedance-2.5@fal", "extend", {"duration": 6}, {"input_video": 1})
+    _, p, _ = payload("seedance-2.6", "seedance-2.6@fal", "extend", {"duration": 6}, {"input_video": 1})
     assert p["task"] == "extension" and p["video_urls"] == [IMG] and p["duration"] == "6"
-    args = ("seedance-2.5", "seedance-2.5@fal")
-    assert price(*args, "video_edit", {"resolution": "720p"}, [clip()]) == pytest.approx(20 * 0.2838)
-    assert price(*args, "extend", {"resolution": "720p", "duration": 5}, [clip()]) == pytest.approx(15 * 0.2838)
-    assert price(*args, "t2v", {"resolution": "720p", "duration": 5}, []) == pytest.approx(5 * 0.473)
+    args = ("seedance-2.6", "seedance-2.6@fal")
+    assert price(*args, "video_edit", {"resolution": "720p"}, [clip()]) == pytest.approx(20 * 0.3024)
+    assert price(*args, "extend", {"resolution": "720p", "duration": 5}, [clip()]) == pytest.approx(15 * 0.3024)
+    assert price(*args, "t2v", {"resolution": "720p", "duration": 5}, []) == pytest.approx(5 * 0.50544)
+    assert price(*args, "t2v", {"resolution": "4k", "duration": 5}, []) == pytest.approx(5 * 2.02176)
 
 
 def test_flux_3_edit_and_extend():
@@ -183,22 +260,32 @@ def test_flux_3_edit_and_extend():
     assert price("flux-3-video", "flux-3-video@fal", "edit", {}, [clip(seconds=12)]) == pytest.approx(0.36)
 
 
-def test_wan_animate_bills_per_input_frame():
-    endpoint, p, _ = payload("wan-2.2-animate", "wan-2.2-animate@fal", "replace", {"steps": 12},
-                             {"character_image": 1, "driving_video": 1})
-    assert endpoint == "fal-ai/wan/v2.2-14b/animate/replace"
-    assert p["num_inference_steps"] == 12 and p["image_url"] == IMG and p["video_url"] == IMG and "prompt" not in p
-    media = [MediaRef("character_image", "c", "image"), clip("driving_video", 5, fps=60)]
-    assert price("wan-2.2-animate", "wan-2.2-animate@fal", "move", {"resolution": "720p"}, media) == pytest.approx(1.50)
+def test_kling_avatar_bills_whole_seconds():
+    speech = [MediaRef("character_image", "c", "image"), MediaRef("input_audio", "a", "audio", duration_ms=7200)]
+    assert price("kling-avatar-2", "kling-avatar-2@fal", "avatar", {"tier": "standard"}, speech) == pytest.approx(
+        8 * 0.0562)
+
+
+def test_iris360_counts_each_photo():
+    endpoint, p, _ = payload("iris360-pro", "iris360-pro@fal", "photos_to_panorama", {"size": 8192}, {"image_references": 2})
+    assert endpoint == "speridlabs/iris360-pro" and p["image_urls"] == [IMG, IMG] and p["width"] == 8192
+    photos = [MediaRef("image_references", str(n), "image") for n in range(10)]
+    # what fal lists for 1 and for 10 photos
+    for size, one, ten in (2048, 0.108, 0.534), (3200, 0.252, 0.816), (4096, 0.402, 1.116), (8192, 0.426, 1.14):
+        for refs, usd in (photos[:1], one), (photos, ten):
+            assert price("iris360-pro", "iris360-pro@fal", "photos_to_panorama", {"size": size}, refs) == pytest.approx(
+                usd, abs=0.004)
 
 
 def test_finishing_models():
     _, p, _ = payload("topaz-video", "topaz-video@fal", "interpolate", {"interp_model": "Aion"}, {"input_video": 1})
     assert p == {"video_url": IMG, "target_fps": 60, "slowdown_factor": 1, "model": "Aion", "H264_output": True}
     _, p, _ = payload("topaz-video", "topaz-video@fal", "upscale_generative", {}, {"input_video": 1})
-    assert p["model"] == "Starlight Precise 2.6" and p["upscale_factor"] == 2 and p["H264_output"] is True
+    assert p["model"] == "Starlight 2.7" and p["upscale_factor"] == 2 and p["H264_output"] is True
     # 10 s at 30 fps -> 60 fps adds 300 frames
-    assert price("topaz-video", "topaz-video@fal", "interpolate", {}, [clip(fps=30)]) == pytest.approx(0.30)
+    assert price("topaz-video", "topaz-video@fal", "interpolate", {}, [clip(fps=30)]) == pytest.approx(0.20, abs=0.01)
+    # a 60 fps clip has twice the frames to upscale
+    assert price("topaz-video", "topaz-video@fal", "upscale_generative", {}, [clip(fps=60)]) == pytest.approx(2.4)
     assert price("bytedance-upscaler", "bytedance-upscaler@fal", "upscale", {"target_resolution": "4k", "target_fps": 60},
                  [clip()]) == pytest.approx(10 * 2 * 0.0288)
     _, p, _ = payload("bria-video-background", "bria-video-background@fal", "remove", {}, {"input_video": 1})
@@ -215,6 +302,32 @@ def test_runway_act_two_wraps_inputs_as_typed_objects():
     assert endpoint == "character_performance" and p["model"] == "act_two"
     assert p["character"] == {"type": "image", "uri": IMG} and p["reference"] == {"type": "video", "uri": IMG}
     assert p["bodyControl"] is True and p["expressionIntensity"] == 3 and p["ratio"] == "1280:720"
+
+
+def test_kling_4_runway_folds_size_into_ratio_and_lists_frames():
+    endpoint, p, _ = payload("kling-4.0", "kling-4.0@runway", "t2v", {"resolution": "1080p", "aspect_ratio": "9:16"})
+    assert endpoint == "text_to_video" and p["model"] == "kling_4" and p["ratio"] == "1080:1920"
+    assert payload("kling-4.0", "kling-4.0@runway", "t2v", {"aspect_ratio": "auto"})[1]["ratio"] == "auto_720p"
+    endpoint, p, _ = payload("kling-4.0", "kling-4.0@runway", "i2v", {"resolution": "1080p"}, {"start_image": 1})
+    assert endpoint == "image_to_video" and p["promptImage"] == IMG and p["ratio"] == "auto_1080p"
+    _, p, _ = payload("kling-4.0", "kling-4.0@runway", "i2v", {},
+                      {"start_image": 1, "middle_images": 2, "end_image": 1})
+    assert [f["position"] for f in p["promptImage"]] == ["first", "middle", "middle", "last"]
+    assert all(f["uri"] == IMG for f in p["promptImage"]) and not any(k.startswith("_") for k in p)
+
+
+def test_kling_4_fal_sends_frames_and_shots():
+    _, p, _ = payload("kling-4.0", "kling-4.0@fal", "i2v", {"resolution": "1080p"},
+                      {"start_image": 1, "middle_images": 1, "end_image": 1})
+    assert p["start_image_url"] == IMG and p["middle_image_urls"] == [IMG] and p["end_image_url"] == IMG
+    assert p["resolution"] == "1080p" and p["duration"] == 5 and "aspect_ratio" not in p
+    shots = [{"prompt": "wide", "duration": 4}, {"prompt": "close", "duration": 3}]
+    endpoint, p, _ = payload("kling-4.0", "kling-4.0@fal", "multi_shot", {"shots": shots}, prompt="")
+    assert endpoint == "kling/v4/text-to-video"
+    assert p["multi_prompt"] == shots and "prompt" not in p
+    with pytest.raises(Exception, match="at most 512 characters"):
+        payload("kling-4.0", "kling-4.0@fal", "multi_shot", {"shots": [{"prompt": "x" * 513, "duration": 4}, *shots]},
+                prompt="")
 
 
 def test_runpod_public_endpoints():

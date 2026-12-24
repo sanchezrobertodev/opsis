@@ -1,7 +1,7 @@
 # yaml-language-server: $schema=../../schema/model.schema.json
-# Fields and prices verified 2026-10-13 against fal's H3 Max queue OpenAPI and endpoint pages.
+# Fields verified 2026-10-13 against fal's H3 Max queue OpenAPI; prices 2026-11-03 against its endpoint pages.
 # Regular rates: $0.05/s 480p, $0.08/s 768p, $0.16/s 1080p. Budget estimates use regular rates.
-# fal advertises 40% off text/image routes through October 15; do not bake expiring discounts into caps.
+# fal runs promotions (35% off through October 31, 30% off November 1-15); do not bake expiring discounts into caps.
 id: minimax-h3-max
 name: MiniMax H3 Max
 family: minimax
@@ -50,8 +50,17 @@ modes:
       # Cap pixels as well as count to stay within the included reference allowance.
       - {role: image_references, kinds: [image], label: "Reference image (up to 4 MP, 2:5 to 5:2)",
          required: true, min: 1, max: 1, max_pixels: 4194304, min_aspect: 0.4, max_aspect: 2.5}
+      - {role: audio_references, kinds: [audio], label: "Voices or sounds (2–15 s each, 15 s in all)", max: 3,
+         min_duration_s: 2, max_duration_s: 15}
 
-elements: {strategy: refs_native, ref_role: image_references, max_refs: 1, token: "Image {n}"}
+rules:
+  - when: {mode: reference}
+    max_input_seconds: {audio_references: 15}
+    message: MiniMax H3 Max takes up to 15 s of reference audio in all.
+
+# a mentioned character's voice sample goes in as reference audio, so H3 Max speaks with it
+elements: {strategy: refs_native, ref_role: image_references, max_refs: 1, token: "Image {n}",
+           voice_role: audio_references, voice_token: "Audio {n}"}
 
 routes:
   - id: minimax-h3-max@fal
@@ -67,21 +76,23 @@ routes:
       params:
         resolution: {to: resolution, transform: enum_map,
                      args: {values: {"480p": "480P", "768p": "768P", "1080p": "1080P"}}}
-      media: {start_image: image_url, end_image: end_image_url, image_references: "reference_image_urls[]"}
+      media: {start_image: image_url, end_image: end_image_url, image_references: "reference_image_urls[]",
+              audio_references: "reference_audio_urls[]"}
     pricing:
       basis: per_output_second
       rates:
         - {when: {resolution: "480p"}, usd: 0.05}
         - {when: {resolution: "768p"}, usd: 0.08}
         - {when: {resolution: "1080p"}, usd: 0.16}
-      verified: 2026-10-13
-      source: https://fal.ai/models/minimax/h3-max/text-to-video
+      verified: 2026-12-23
+      source: https://fal.ai/models/minimax/h3-max/text-to-video (standard rates from November 16)
     timeout_s: 1800
     output: {path: video.url, kind: video}
     notes: >-
-      Cheapest verified supported H3 Max provider. Estimates use regular rates after the October 15 promotion.
-      Audio and one reference image of up to 4,194,304 pixels are included. Reference videos and audio inputs
-      are not exposed. Reference aspect ratios outside 2:5 to 5:2 are rejected before submission.
+      Cheapest verified supported H3 Max provider. Estimates use regular rates, not fal's promotions.
+      Audio and one reference image of up to 4,194,304 pixels are included. Reference audio is about 80 tokens a
+      second, so 15 s (1,200) and the picture (at most 2,560) stay within the 4,096 included tokens. Reference
+      videos are not exposed. Reference aspect ratios outside 2:5 to 5:2 are rejected before submission.
 
 examples:
   - name: t2v_480p_smoke

@@ -1,5 +1,5 @@
 # yaml-language-server: $schema=../../schema/model.schema.json
-# Price is the "$0.12 per minute" figure from research 02 (2026-10-06); confirm on the first live run.
+# Price: "$0.12 per minute" on the API pricing page (2026-12-07), the same for v2 and v3.
 id: eleven-sound-effects
 name: ElevenLabs Sound Effects
 family: elevenlabs
@@ -25,7 +25,8 @@ routes:
   - id: eleven-sound-effects@elevenlabs
     provider: elevenlabs
     modes:
-      sfx: {endpoint: sound-generation}
+      # eleven_text_to_sound_v2, the default when none is named, is removed on 2027-03-01
+      sfx: {endpoint: sound-generation, fixed: {model_id: eleven_text_to_sound_v3}}
     map:
       prompt: text
       params:
@@ -33,7 +34,7 @@ routes:
     pricing:
       basis: per_output_second
       rates: [{usd: 0.002}]
-      verified: 2026-10-06
+      verified: 2026-12-07
       source: https://elevenlabs.io/pricing/api
     output: {path: audio, kind: audio}
 

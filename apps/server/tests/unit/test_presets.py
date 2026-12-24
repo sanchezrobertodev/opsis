@@ -25,7 +25,7 @@ REG = load_registry(get_settings().resolve_registry_dir())
 
 def preset(**over) -> PresetSpec:
     base = {
-        "id": "t", "name": "T", "category": "look", "summary": "s", "model_id": "kling-3.0", "mode": "i2v",
+        "id": "t", "name": "T", "category": "look", "summary": "s", "model_id": "kling-4.0", "mode": "i2v",
         "prompt": "{subject} walks, {mood}", "inputs": [{"role": "start_image"}],
         "fields": [{"key": "subject", "label": "Who"}, {"key": "mood", "label": "Mood", "required": False}],
         "params": {"duration": 5}, "direction": {"camera_moves": [{"id": "dolly_in"}], "lighting": "golden_hour"},
@@ -160,5 +160,5 @@ def test_a_choice_field_takes_one_of_its_options():
     strict = vlog.model_copy(update={"fields": [closed if f.key == "voice" else f for f in vlog.fields]})
     with pytest.raises(PresetError, match="pick one of the listed options"):
         render_template(strict, {"idea": "x", "voice": "not-a-voice"}, media)
-    rachel = "21m00Tcm4TlvDq8ikWAM"
-    assert render_template(vlog, {"idea": "x", "voice": rachel}, media)["input"]["voice"] == {"voice_id": rachel}
+    janet = "eLDc7xhWxG2FElT3kUTj"
+    assert render_template(vlog, {"idea": "x", "voice": janet}, media)["input"]["voice"] == {"voice_id": janet}

@@ -1,12 +1,5 @@
 import { expect, test } from "@playwright/test";
 
-const API = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8400";
-
-test.beforeAll(async ({ request }) => {
-  const health = await (await request.get(`${API}/health`)).json();
-  expect(health.provider_mode, "e2e only runs against the mock provider").toBe("mock");
-});
-
 test("3D blocking: a new scene is edited, saved, rendered and made real from its angles", async ({ page }) => {
   test.setTimeout(150_000);
   await page.goto("/jutsu3d");
@@ -33,4 +26,12 @@ test("3D blocking: a new scene is edited, saved, rendered and made real from its
   await real.getByRole("button", { name: "Make it real" }).click();
   const made = real.getByRole("list", { name: "Made from this scene" });
   await expect(made.locator("video")).toHaveCount(1, { timeout: 90_000 });
+
+  // Real: LTX-2.5 takes its look from the finished first frame, so that one is always redrawn
+  await real.getByRole("radio", { name: "Real" }).click();
+  const opening = real.getByLabel("Redraw the first frame and open on it");
+  await opening.uncheck();
+  await real.getByLabel("Video model").selectOption({ label: "LTX-2.5 layout to render" });
+  await expect(opening).toBeChecked();
+  await expect(opening).toBeDisabled();
 });

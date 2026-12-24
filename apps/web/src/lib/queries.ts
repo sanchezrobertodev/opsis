@@ -1,6 +1,7 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type InfiniteData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { useDraft } from "./draft";
 import { api, API_URL, ApiError, isActive, refused, unwrap, type Asset, type Generation } from "./api";
 
@@ -51,19 +52,33 @@ export function useModel(id: string | undefined) {
   });
 }
 
+// Lists load a page at a time (`fetchNextPage` for older ones); `data` is every page loaded so far, as one page.
+const paged = {
+  initialPageParam: null as string | null,
+  getNextPageParam: (last: { next_cursor?: string | null }) => last.next_cursor ?? null,
+};
+function flat<T>(d: InfiniteData<{ items: T[]; next_cursor?: string | null }>) {
+  return { items: d.pages.flatMap((p) => p.items), next_cursor: d.pages.at(-1)?.next_cursor ?? null };
+}
+
 export function useGenerations(outputType?: "video" | "image", ops?: string[]) {
   const opsParam = ops?.length ? ops.join(",") : undefined;
-  return useQuery({
+  return useInfiniteQuery({
     queryKey: [...keys.generations(outputType), opsParam ?? ""],
-    queryFn: () =>
-      unwrap(api.GET("/generations", { params: { query: { output_type: outputType, ops: opsParam, limit: 60 } } })),
+    queryFn: ({ pageParam }) => unwrap(api.GET("/generations", {
+      params: { query: { output_type: outputType, ops: opsParam, limit: 60, cursor: pageParam ?? undefined } } })),
+    ...paged,
+    select: flat,
   });
 }
 
 export function useAssets(filter: AssetFilter) {
-  return useQuery({
+  return useInfiniteQuery({
     queryKey: keys.assets(filter),
-    queryFn: () => unwrap(api.GET("/assets", { params: { query: { ...filter, limit: 120 } } })),
+    queryFn: ({ pageParam }) =>
+      unwrap(api.GET("/assets", { params: { query: { ...filter, limit: 120, cursor: pageParam ?? undefined } } })),
+    ...paged,
+    select: flat,
   });
 }
 
@@ -265,7 +280,19 @@ export function useResolveUnknown() {
     onSuccess: (gen) => {
       patchGeneration(qc, gen.id, gen);
       // its hold is released, which a held take does without an event: the budget and its run move
-      for (const key of ["budget", "run", "runs"]) void qc.invalidateQueries({ queryKey: [key] });
+      for (const key of ["budget", "run", "runs", "to-check"]) void qc.invalidateQueries({ queryKey: [key] });
+    },
+  });
+}
+
+export function useCheckAgain() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      unwrap(api.POST("/generations/{generation_id}/check-again", { params: { path: { generation_id: id } } })),
+    onSuccess: (gen) => {
+      patchGeneration(qc, gen.id, gen);
+      for (const key of ["run", "runs", "to-check"]) void qc.invalidateQueries({ queryKey: [key] });
     },
   });
 }
@@ -279,6 +306,7 @@ export function usePatchAsset() {
       qc.setQueryData(keys.asset(asset.id), asset);
       qc.invalidateQueries({ queryKey: ["assets"] });
     },
+    onError: (err) => toast.error(err instanceof Error ? err.message : "Couldn't change it"),
   });
 }
 
@@ -345,14 +373,17 @@ export function useUpdateBudget() {
         void qc.invalidateQueries({ queryKey: ["run-estimate"] });
       }
     },
+    // the switch springs back to what's saved; say so, or turning paid generations off would seem to have worked
+    onError: (e) => toast.error(`Couldn't save the setting${e instanceof Error ? `: ${e.message}` : ""}`),
   });
 }
 
-/** Multipart upload with progress (fetch has no upload progress, so this uses XHR). */
-export function uploadFile(file: File, onProgress?: (fraction: number) => void): Promise<Asset> {
+/** Multipart upload with progress (fetch has no upload progress, so this uses XHR), to `/uploads` or another route
+ * that takes one file as `file`. */
+export function uploadFile<T = Asset>(file: File, onProgress?: (fraction: number) => void, path = "/uploads"): Promise<T> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open("POST", `${API_URL}/uploads`);
+    xhr.open("POST", `${API_URL}${path}`);
     xhr.withCredentials = true;
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable) onProgress?.(e.loaded / e.total);
@@ -364,7 +395,7 @@ export function uploadFile(file: File, onProgress?: (fraction: number) => void):
       } catch {
         /* non-JSON error page */
       }
-      if (xhr.status >= 200 && xhr.status < 300) resolve(body as Asset);
+      if (xhr.status >= 200 && xhr.status < 300) resolve(body as T);
       else {
         refused(xhr.status);
         reject(new ApiError(xhr.status, body));
@@ -379,7 +410,10 @@ export function uploadFile(file: File, onProgress?: (fraction: number) => void):
 
 // ---------------------------------------------------------------- cache helpers
 
-type Page = { items: Generation[]; next_cursor?: string | null };
+type Page = InfiniteData<{ items: Generation[]; next_cursor?: string | null }>;
+const withPages = (data: Page, fn: (items: Generation[], i: number) => Generation[]): Page =>
+  ({ ...data, pages: data.pages.map((p, i) => ({ ...p, items: fn(p.items, i) })) });
+const holds = (data: Page, id: string) => data.pages.some((p) => p.items.some((g) => g.id === id));
 
 /** Show a new take at once in every list it belongs to. Op-filtered lists (Edit, Motion) refetch instead,
  * since only the server knows which modes match their ops. */
@@ -391,7 +425,7 @@ export function prependGeneration(qc: ReturnType<typeof useQueryClient>, gen: Ge
       void qc.invalidateQueries({ queryKey: key, exact: true });
       continue;
     }
-    if (data && !data.items.some((g) => g.id === gen.id)) qc.setQueryData<Page>(key, { ...data, items: [gen, ...data.items] });
+    if (data && !holds(data, gen.id)) qc.setQueryData<Page>(key, withPages(data, (items, i) => (i ? items : [gen, ...items])));
   }
 }
 
@@ -402,13 +436,9 @@ export function patchGeneration(
 ): boolean {
   let found = false;
   for (const [key, data] of qc.getQueriesData<Page>({ queryKey: ["generations"] })) {
-    if (!data) continue;
-    if (!data.items.some((g) => g.id === id)) continue;
+    if (!data || !holds(data, id)) continue;
     found = true;
-    qc.setQueryData<Page>(key, {
-      ...data,
-      items: data.items.map((g) => (g.id === id ? { ...g, ...patch } : g)),
-    });
+    qc.setQueryData<Page>(key, withPages(data, (items) => items.map((g) => (g.id === id ? { ...g, ...patch } : g))));
   }
   return found;
 }

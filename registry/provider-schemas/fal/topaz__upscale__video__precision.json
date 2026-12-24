@@ -66,6 +66,9 @@
    "minimum": 16,
    "maximum": 60
   },
+  "ten_bit_output": {
+   "type": "boolean"
+  },
   "upscale_factor": {
    "type": "number",
    "default": 2,

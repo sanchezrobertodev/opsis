@@ -17,7 +17,8 @@ from studio.db.models import Generation, GenerationAttempt
 from studio.db.session import session_scope
 from studio.domain.enums import GenStatus
 from studio.media import tools
-from studio.media.ffmpeg import probe
+from studio.media.assemble import Block, render_segment
+from studio.media.ffmpeg import ffmpeg, probe
 from studio.worker.tasks.generation import run_ingest, run_poll, run_submit
 
 CLIP = Path(__file__).resolve().parents[4] / "fixtures" / "videos" / "clip_3s.mp4"
@@ -58,6 +59,24 @@ async def test_trim_retime_reverse_and_loop_change_length_as_expected(clip, tmp_
         await tools.trim(clip, tmp_path / "x.mp4", 2.0, 2.0)
     with pytest.raises(ValueError, match="between"):
         await tools.retime(clip, tmp_path / "x.mp4", 10)
+
+
+async def test_a_clip_shorter_than_its_block_fills_it(clip, tmp_path):
+    # ffmpeg 7 drops the frame rate in setpts, after which tpad added nothing: held clips ended early
+    src = (await probe(clip)).duration_ms / 1000
+    for hold in (True, False):
+        out = tmp_path / f"seg-{hold}.mp4"
+        await render_segment(Block(clip, "video", clip, src + 2.5, hold=hold), src + 2.5, out, size=(640, 360), fps=24)
+        assert (await probe(out)).duration_ms / 1000 == pytest.approx(src + 2.5, abs=0.1), hold
+    # a clip whose sound runs past its picture is as long as its sound, but its picture still fills the block
+    long_sound = tmp_path / "long_sound.mp4"
+    await ffmpeg("-f", "lavfi", "-i", "testsrc=d=2:r=24:s=320x180", "-f", "lavfi", "-i", "sine=d=2.5",
+                 "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", str(long_sound))
+    out = tmp_path / "seg-sound.mp4"
+    await render_segment(Block(long_sound, "video", clip, 2.4), 2.4, out, size=(640, 360), fps=24)
+    assert (await probe(out)).duration_ms / 1000 == pytest.approx(2.4, abs=0.1)
+    await tools.retime(clip, tmp_path / "slow.mp4", 0.5)  # and a slowed clip keeps its frame rate
+    assert (await probe(tmp_path / "slow.mp4")).fps == pytest.approx((await probe(clip)).fps, abs=0.5)
 
 
 async def test_interpolate_upscale_and_stabilize(clip, tmp_path):

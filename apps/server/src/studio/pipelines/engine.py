@@ -53,7 +53,7 @@ from studio.domain.generations import (
 from studio.llm.client import CURRENT_RUN
 from studio.pipelines.llm_ops import LLM_OPS, reword
 from studio.pipelines.ops import LOCAL_OPS, StepFailed
-from studio.pipelines.recipe import Settled, StepSpec
+from studio.pipelines.recipe import Settled, StepSpec, asked_model
 from studio.pipelines.recipes import get_recipe
 from studio.registry.loader import get_registry
 from studio.storage.local import get_storage
@@ -213,7 +213,8 @@ async def _start_generate(session: AsyncSession, run: PipelineRun, step: Pipelin
         room["left"] = max(Decimal("0"), room["cap"] - await run_spent(session, run))
     cap, remaining = room["cap"], room["left"]
     body = CreateRequest(
-        model_id=step.input["model_id"], mode=step.input["mode"], prompt=step.input.get("prompt", ""),
+        model_id=asked_model(get_registry(), json.dumps(run.input), step.input["model_id"]),
+        mode=step.input["mode"], prompt=step.input.get("prompt", ""),
         params=step.input.get("params") or {}, media=step.input.get("media") or [],
         direction=step.input.get("direction"), group_id=run.id, pipeline_step_id=step.id,
         project_id=uuid.UUID(step.input["project_id"]) if step.input.get("project_id") else None,
@@ -249,8 +250,10 @@ def _apply_spec(step: PipelineStep, spec: StepSpec, sort: int, run_digest: str) 
 
 def _only_the_catalog_moved(st: PipelineStep, steps: dict[str, PipelineStep], run_digest: str) -> bool:
     """A finished step whose plan changed although the run's input didn't and nothing it depends on was redone since it
-    started: only the registry or a catalog moved under it (a deploy). It keeps its work; redoing it would pay again."""
-    if st.status != StepStatus.succeeded or st.input.get("_run") != run_digest or st.finished_at is None:
+    started: only the registry or a catalog moved under it (a deploy). It keeps its work; redoing it would pay again.
+    A failed optional step counts as finished: the run went on without it (a refused clip shows its picture)."""
+    done = st.status == StepStatus.succeeded or (st.status == StepStatus.failed and _optional(st))
+    if not done or st.input.get("_run") != run_digest or st.finished_at is None:
         return False
     since = st.started_at or st.finished_at  # a dependency redone while it rendered left it made from the old output
     deps = (steps.get(k) for k in st.depends_on or ())
@@ -461,7 +464,10 @@ async def _reword(session: AsyncSession, step: PipelineStep, run: PipelineRun) -
     before = [text for *_, text in texts]
     try:
         new = await reword(session, run, before, reason)
-    except StepFailed as exc:
+    except Exception as exc:  # anything escaping would leave the step running, and the reaper would call Claude again
+        if not isinstance(exc, StepFailed):
+            log.exception("rewording step %s failed", step.key)
+            exc = StepFailed(f"{type(exc).__name__}: {str(exc)[-300:]}")
         step.input = {**rest, "_reworded": {"from": before, "failed": str(exc)}}
         step.status, step.finished_at = StepStatus.failed, _now()
         step.error = f"{reason or 'refused'} (a reworded try wasn't possible: {exc})"[:2000]
@@ -471,8 +477,9 @@ async def _reword(session: AsyncSession, step: PipelineStep, run: PipelineRun) -
 
 
 async def cancel_run(session: AsyncSession, run: PipelineRun, fx: Effects) -> None:
+    # a step being run (an ffmpeg op, a Claude call) holds its row: skip it rather than wait; it finishes on its own
     steps = (await session.execute(select(PipelineStep).where(PipelineStep.run_id == run.id)
-                                   .with_for_update())).scalars().all()
+                                   .with_for_update(skip_locked=True))).scalars().all()
     for st in steps:
         if st.status in STEP_DONE:
             continue
@@ -525,6 +532,8 @@ async def retry_run(session: AsyncSession, run: PipelineRun) -> None:
     for st in steps:
         st.status, st.error, st.output, st.generation_id = StepStatus.pending, None, {}, None
         st.started_at = st.finished_at = None
+        # a rewording that never ran (the run was canceled or failed first) would reword and resubmit the fresh take
+        st.input = {k: v for k, v in st.input.items() if k != "_reword"}
     run.status, run.error, run.finished_at = RunStatus.running, None, None
     await emit_run(session, run)
 

@@ -52,6 +52,8 @@ async def test_crud_and_unique_handles(client):
     extra = await upload(client)
     r = await client.post(f"/elements/{a['id']}/images", json=[{"asset_id": extra, "view": "side"}])
     assert len(r.json()["images"]) == 2
+    first = (await client.patch(f"/elements/{a['id']}/images/{extra}", json={"primary": True})).json()
+    assert first["images"][0]["asset"]["id"] == extra == first["cover"]["id"]  # what mentions attach, and the cover
     r = await client.delete(f"/elements/{a['id']}/images/{extra}")
     assert len(r.json()["images"]) == 1
 
@@ -89,7 +91,7 @@ async def test_mention_attaches_references_on_reference_models(client):
 
 async def test_seedance_uses_its_reference_tokens(client):
     await make_element(client, "Kite", description="a red kite", images=1)
-    e = await estimate(client, model_id="seedance-2.5", mode="omni_reference", prompt="@kite over the bay",
+    e = await estimate(client, model_id="seedance-2.6", mode="omni_reference", prompt="@kite over the bay",
                        params={"duration": 4})
     assert e["compiled_prompt"].startswith("Kite (@Image1), a red kite, over the bay")
 
@@ -99,7 +101,7 @@ async def test_modes_without_reference_slots_describe_in_words(client):
     e = await estimate(client, model_id="veo-3.1", mode="t2v", prompt="@ash waits on the platform", params={"duration": 8})
     assert e["compiled_prompt"].startswith("Ash, a tall man in a grey coat, waits")
     assert any("can't take reference images" in w for w in e["warnings"])
-    k = await estimate(client, model_id="kling-3.0", mode="t2v", prompt="@ash waits")
+    k = await estimate(client, model_id="ltx-2.5", mode="t2v", prompt="@ash waits")
     assert any("make a start frame" in w for w in k["warnings"])
 
 
@@ -107,7 +109,7 @@ async def test_a_reference_mode_falls_back_to_text_while_the_mentioned_have_no_p
     # a character whose portrait is still being drawn (Cinema adds the cast, then draws them)
     await make_element(client, "Lark", description="a boy in a yellow raincoat", images=0)
     out = await client.post("/generations", json={
-        "model_id": "nano-banana-2", "mode": "edit", "prompt": "@lark flies a kite on the beach"})
+        "model_id": "nano-banana-3", "mode": "edit", "prompt": "@lark flies a kite on the beach"})
     assert out.status_code == 201, out.text
     gen = out.json()
     assert gen["mode"] == "t2i" and not gen["request"]["media"]
@@ -116,14 +118,14 @@ async def test_a_reference_mode_falls_back_to_text_while_the_mentioned_have_no_p
 
     # once there's a picture the mode stands; and a mode given its own references never switches
     await make_element(client, "Tern", images=1)
-    e = await estimate(client, model_id="nano-banana-2", mode="edit", prompt="@tern on the beach")
+    e = await estimate(client, model_id="nano-banana-3", mode="edit", prompt="@tern on the beach")
     assert e["mode"] == "edit"
     own = await upload(client)
-    e = await estimate(client, model_id="nano-banana-2", mode="edit", prompt="@lark on the beach",
+    e = await estimate(client, model_id="nano-banana-3", mode="edit", prompt="@lark on the beach",
                        media=[{"role": "image_references", "asset_id": own}])
     assert e["mode"] == "edit"
     # without a mention there's nothing to fall back for: the missing input is still an error
-    r = await client.post("/generations", json={"model_id": "nano-banana-2", "mode": "edit", "prompt": "a beach"})
+    r = await client.post("/generations", json={"model_id": "nano-banana-3", "mode": "edit", "prompt": "a beach"})
     assert r.status_code == 422
     # nor on a model whose reference slot is the user's own input, not the mentions' (Marble's views)
     await make_element(client, "Dune Camp", kind="location", images=0)
@@ -163,10 +165,10 @@ async def test_compile_preview_resolves_mentions_like_a_real_run(client):
 
 
 async def test_a_character_keeps_a_voice(client):
-    r = await client.post("/elements", json={"name": "Nova Reyes", "voice": {"params": {"voice_id": "XrExE9yKIg1WjnnlVkGX"}}})
+    r = await client.post("/elements", json={"name": "Nova Reyes", "voice": {"params": {"voice_id": "QtY3JBOUKEB5xzrRfOKc"}}})
     assert r.status_code == 201, r.text
     e = r.json()
-    assert e["voice"] == {"model_id": "eleven-v4", "params": {"voice_id": "XrExE9yKIg1WjnnlVkGX"}}
+    assert e["voice"] == {"model_id": "eleven-v4", "params": {"voice_id": "QtY3JBOUKEB5xzrRfOKc"}}
     bad = await client.patch(f"/elements/{e['id']}", json={"voice": {"params": {"voice_id": "nobody", "tier": "ultra"}}})
     assert bad.status_code == 422 and "tier" in bad.text  # voice ids are open (cloned voices); other params aren't
     not_tts = await client.patch(f"/elements/{e['id']}", json={"voice": {"model_id": "veo-3.1", "params": {}}})

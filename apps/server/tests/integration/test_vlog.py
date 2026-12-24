@@ -34,8 +34,8 @@ async def test_a_picture_and_an_idea_become_a_captioned_vlog(client, in_memory_q
     est = (await client.post("/pipelines/estimate", json={"recipe": "vlog", "input": inp})).json()
     assert est["generations"] == 4 + 4 + 2 + 2 + 1  # pictures, voices, talking, cutaways, music
     # Claude's script is priced on the model Settings picks: free while Claude is mocked, in the live price always
-    assert est["claude_usd"] == 0 and est["claude_live_usd"] == float(typical_cost("vlog.script", "claude-opus-5-5"))
-    assert est["models"][0] == "Claude Opus 5.5"
+    assert est["claude_usd"] == 0 and est["claude_live_usd"] == float(typical_cost("vlog.script", "claude-opus-5-6"))
+    assert est["models"][0] == "Claude Opus 5.6"
 
     run = await start(client, "vlog", **inp)
     await drain(in_memory_queue)
@@ -173,7 +173,7 @@ async def test_a_saved_characters_own_voice_speaks_when_none_is_picked(client, i
     from test_elements import make_element
 
     maya = await make_element(client, "Maya Lind")
-    lily = {"voice_id": "pFZP5JQG7iQjIQuC4Bku", "tier": "turbo"}
+    lily = {"voice_id": "22N9cF8z0o7y23njdyaY", "tier": "turbo"}
     r = await client.patch(f"/elements/{maya['id']}", json={"voice": {"model_id": "eleven-v4", "params": lily}})
     assert r.status_code == 200, r.text
     # the estimate prices her own voice, exactly as if it had been picked
@@ -189,5 +189,5 @@ async def test_a_saved_characters_own_voice_speaks_when_none_is_picked(client, i
     voice = next(s for s in done["steps"] if s["key"] == "voice[s01]")
     async with session_scope() as s:
         gen = await s.get(Generation, uuid.UUID(voice["generation_id"]))
-    assert gen and gen.request["params"]["voice_id"] == "pFZP5JQG7iQjIQuC4Bku"
+    assert gen and gen.request["params"]["voice_id"] == "22N9cF8z0o7y23njdyaY"
     assert done["input"]["voice"] == lily  # written into the run, so the steps and the estimate agree

@@ -3,9 +3,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, Plus, X } from "lucide-react";
 import { useMemo, useState } from "react";
+import { toast } from "sonner";
 import type { Schemas } from "@opsis/api-client";
 import { api, unwrap } from "@/lib/api";
 import { cn } from "@/lib/cn";
+import { mentionsIn } from "@/lib/mentions";
 import { Dialog, Segmented } from "@/components/ui/controls";
 import { EmotionWheel, FAMILY_COLOR } from "./director/EmotionWheel";
 import { LightingConsole } from "./director/LightingConsole";
@@ -47,13 +49,13 @@ const TEMPO: Look = { key: "pacing", section: "pacing", label: "Tempo" };
 const LIGHTING: Look = { key: "lighting", section: "lighting", label: "Lighting" };
 const SUBJECT = "the subject";
 
-/** @mentions in a prompt, for the emotion wheel's cast. */
+/** @mentions in a prompt (their handles, a look left off), for the emotion wheel's cast. */
 export function mentionSlugs(text: string): string[] {
-  const found = [...(text ?? "").matchAll(/(?<![\w@])@([A-Za-z0-9][A-Za-z0-9_-]{0,39})/g)].map((m) => m[1].toLowerCase());
-  return [...new Set(found)];
+  return [...new Set(mentionsIn(text).map((m) => m.slug))];
 }
 
 export const MAX_MOVES = 3;
+const MAX_FEELINGS = 6;
 
 export function useDirectorLibrary() {
   return useQuery({
@@ -95,6 +97,10 @@ export function DirectorPanel({
   const setFeeling = (person: string, emotion: string | null) => {
     if (person === SUBJECT) return onChange({ ...direction, emotion });
     const rest = feelings.filter((f) => f.who.toLowerCase() !== person.toLowerCase());
+    if (emotion && rest.length >= MAX_FEELINGS) {
+      toast.error(`A shot holds the feelings of up to ${MAX_FEELINGS} people. Clear someone else's first.`);
+      return;
+    }
     onChange({ ...direction, cast_emotions: emotion ? [...rest, { who: person, emotion }] : rest });
   };
   const current = people.includes(who) ? who : SUBJECT;

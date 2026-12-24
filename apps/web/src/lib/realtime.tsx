@@ -33,6 +33,7 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const signedIn = useSignedIn(); // a refused stream stays closed, so signing back in opens a new one
   const [retry, setRetry] = useState(0);
+  const opened = useRef(false); // across streams: a later open is a reconnect
 
   useEffect(() => {
     if (!signedIn) return;
@@ -48,13 +49,18 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
     };
 
     const source = new EventSource(`${API_URL}/events/stream`, { withCredentials: true });
-    source.onopen = () => setState("live");
+    source.onopen = () => {
+      setState("live");
+      // whatever happened while it was away (a deploy, a dropped connection) sent no events: read it all again
+      if (opened.current) invalidate("generations", "assets", "asset", "runs", "run", "takes", "budget", "elements", "to-check");
+      opened.current = true;
+    };
     source.onerror = () => {
-      const closed = source.readyState === EventSource.CLOSED; // refused (a dropped connection retries instead)
+      const closed = source.readyState === EventSource.CLOSED; // a dropped connection retries by itself
       setState(closed ? "offline" : "connecting");
       if (!closed) return;
       refused(401); // the sign-in comes back if that's why
-      // else a proxy's 502 while the API restarts (tailscale serve): an EventSource never tries again by itself
+      // else a proxy's 502 while the API restarts (tailscale serve) closes it for good: open a new one
       again = setTimeout(() => setRetry((n) => n + 1), 5_000);
     };
     source.onmessage = (event) => {
@@ -84,7 +90,7 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
         const known = patchGeneration(qc, msg.subject_id, patch);
         if (!known || msg.type === "generation.succeeded") invalidate("generations");
         if (msg.type === "generation.succeeded" || msg.type === "generation.failed") invalidate("budget");
-        if (msg.type !== "generation.progress") invalidate("run");
+        if (msg.type !== "generation.progress") invalidate("run", "to-check");
       } else if (msg.topic === "pipeline") {
         // runs can give a character its picture (portraits, reference sheets)
         invalidate("runs", "run", "elements");
@@ -93,6 +99,11 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
       } else if (msg.type === "system.registry_reloaded") {
         qc.invalidateQueries({ queryKey: keys.registry });
         qc.invalidateQueries({ queryKey: ["model"] });
+        // the director's looks, the picture styles (Faceless offers some) and the character designer's vocabulary
+        // are registry files too
+        qc.invalidateQueries({ queryKey: ["director-library"] });
+        qc.invalidateQueries({ queryKey: ["faceless", "catalog"] });
+        qc.invalidateQueries({ queryKey: ["characters", "catalog"] });
         toast("Model registry reloaded");
       } else if (msg.type === "system.registry_error") {
         toast.error("Registry change rejected. Keeping the last working version; check the API log.");
@@ -102,7 +113,7 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
       source.close();
       clearTimeout(again);
       if (timer.current) clearTimeout(timer.current);
-      timer.current = null; // or the next stream's invalidations would wait on a timer that never fires
+      timer.current = null; // or the next stream's refetches would wait on a timer that never fires
     };
   }, [qc, signedIn, retry]);
 

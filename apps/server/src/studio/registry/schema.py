@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 MediaRole = Literal[
     "start_image",
     "end_image",
+    "middle_images",  # keyframes between the start and end frames, in order (Kling 4.0)
     "image_references",
     "video_references",
     "audio_references",
@@ -28,8 +29,7 @@ MediaRole = Literal[
     "driving_video",  # motion transfer: whose movement is copied
     "input_image",  # an image a tool works on (segmentation)
     "training_data",  # a zip of pictures a trainer learns from (LoRA training)
-    "lora",  # LoRA weights; on two-expert models (Wan 2.2) the low-noise expert's
-    "lora_high",  # the high-noise expert's LoRA weights (Wan 2.2)
+    "lora",  # LoRA weights
     "input_model",  # a 3D model (GLB) a tool works on (rigging)
 ]
 # mask / mask_video: black-and-white mattes (white = the selected object), kept apart from ordinary media
@@ -70,10 +70,12 @@ class EnumParam(_ParamBase):
     options: list[str | int] = []
     default: str | int | None = None
     labels: dict[str, str] = {}  # option -> what the user sees, for options that are ids (voices)
-    # options come from this director list (registry/director/looks.yaml), filled in when the registry loads
+    # options come from this director list (registry/director/, registry/styles/), filled in when the registry loads
     director: str | None = None
     # also takes values that aren't listed (ids made per account, like cloned voices); the options are suggestions
     open: bool = False
+    # retired option -> the one used instead, so values saved before it went keep working
+    replaced: dict[str, str] = {}
     # "Node.input": the form lists what your ComfyUI offers for that node input (its LoRA files); takes any value
     comfy_choices: str | None = Field(default=None, pattern=r"^\w+\.\w+$")
 
@@ -145,6 +147,7 @@ class ShotsParam(_ParamBase):
     max_total_s: float = 15
     # each: every shot may use the model's whole prompt limit (a shot list); shared: the shots share one prompt
     prompt_budget: Literal["each", "shared"] = "each"
+    max_shot_chars: int | None = None  # a shot's own prompt limit, below the model's (fal's Kling 4.0: 512)
     default: list[Any] | None = None
 
 
@@ -187,7 +190,7 @@ class MediaSlot(_Strict):
     max_pixels: int | None = Field(default=None, gt=0)  # total width * height
     min_aspect: float | None = Field(default=None, gt=0)  # width / height, inclusive
     max_aspect: float | None = Field(default=None, gt=0)
-    min_fps: float | None = None  # for clips (Kling O3 Edit refuses under 23 fps, so 16 fps Wan clips too)
+    min_fps: float | None = None  # for clips (Kling 4.0's edit refuses under 23.9 fps, so 16 fps Wan clips too)
     auto: bool = False  # filled by the studio (a mentioned character's LoRA), never shown in the form
 
 
@@ -204,7 +207,7 @@ class Mode(_Strict):
 
 class Rule(_Strict):
     """Cross-param constraint, e.g. Veo: 1080p/4k require an 8 s duration. `max_input_seconds` limits how long an
-    input may be while the rule applies (OmniHuman: 30 s of audio at 1080p), `max_inputs` how many files a slot takes
+    input may be while the rule applies (Kling 4.0: 30 s of reference clips), `max_inputs` how many files a slot takes
     (Marble: 4 pictures, 8 in reconstruction mode)."""
 
     when: dict[str, Scalar | list[Scalar]]
@@ -218,7 +221,7 @@ class PromptSpec(_Strict):
     max_chars: int = 2000
     dialect: str = "default"
     supports_negative: bool = False
-    # speaks dialogue written into the prompt, with lip sync (Veo 3.1, Seedance 2.5, Kling 3.0 with audio on)
+    # speaks dialogue written into the prompt, with lip sync
     dialogue: bool = False
 
 
@@ -331,7 +334,8 @@ class Route(_Strict):
     media_fps: dict[str, float] = {}
     # local engines: the GPU memory (GB) it needs; a smaller card leaves the route out instead of running out of memory
     min_vram_gb: float | None = None
-    constraints: dict[str, dict[str, Any]] = {}  # param -> {options|min|max}
+    # param -> {options|min|max}; media.<role> -> {max|max_seconds}; prompt -> {max_chars}
+    constraints: dict[str, dict[str, Any]] = {}
     unsupported_params: list[str] = []
     pricing: Pricing
     sunset: date | None = None  # provider retires this route on this date; routing skips it from then on
@@ -340,6 +344,9 @@ class Route(_Strict):
     charges_on_failure: bool = False
     output: OutputSpec = OutputSpec()
     notes: str | None = None
+
+    def retired(self, today: date) -> bool:
+        return self.sunset is not None and today >= self.sunset
 
 
 class Example(_Strict):
@@ -383,12 +390,13 @@ class VirtualSpec(_Strict):
 class ModelSpec(_Strict):
     id: str
     name: str
-    kind: Literal["model", "virtual", "recipe"] = "model"
+    kind: Literal["model", "virtual"] = "model"
     family: str
     vendor: str
     description: str = ""
     output_type: OutputType
     status: Literal["active", "preview", "deprecated", "shutdown"] = "active"
+    replaces: list[str] = []  # ids of models removed from the registry whose saved films, presets and runs use this one
     license_tier: Literal["commercial_api", "open_permissive", "open_restricted", "non_commercial"] = "commercial_api"
     tags: list[str] = []
     prompt: PromptSpec = PromptSpec()
@@ -401,7 +409,6 @@ class ModelSpec(_Strict):
     camera: dict[str, Any] | None = None
     wraps: list[str] = []
     virtual: VirtualSpec | None = None
-    recipe_id: str | None = None
     routes: list[Route] = []
     examples: list[Example] = []
 
@@ -416,6 +423,15 @@ class ModelSpec(_Strict):
 
     def route(self, route_id: str) -> Route | None:
         return next((r for r in self.routes if r.id == route_id), None)
+
+    def lora_base(self) -> str | None:
+        """Which trained identities this model is about: the LoRA base it loads when a trained character is mentioned
+        (`elements.lora_base`), or for a trainer, the base its LoRA is for (its route's `output.meta.base`)."""
+        if base := (self.elements or {}).get("lora_base"):
+            return str(base)
+        if self.output_type != "lora":
+            return None
+        return next((str(r.output.meta["base"]) for r in self.routes if r.output.meta.get("base")), None)
 
 
 class ProviderSpec(_Strict):
@@ -433,7 +449,9 @@ class ProviderSpec(_Strict):
     # Self-hosted endpoints (our own RunPod workers): the Settings attribute holding the endpoint id, and
     # serverless GPU prices (USD/hour, matched by substring of the GPU name the worker reports).
     endpoint_setting: str | None = None
+    models_setting: str | None = None  # Settings attribute listing the model ids its volume holds (empty: all)
     gpu_usd_per_hour: dict[str, float] = {}
+    gpu_verified: date | None = None  # when gpu_usd_per_hour was last checked against RunPod's catalog
     idle_seconds: float = 0  # a worker stays billed this long after its job (RunPod's idle timeout)
     # Providers that only take some inputs as web links (RunPod): those media kinds are hosted through the service
     # named by `hosting_setting` (FAL_KEY), so routes that need them are offered only when it's set.
@@ -450,6 +468,11 @@ class ProviderSpec(_Strict):
         """True when every setting in `key_setting` has a value (providers without one are always configured)."""
         names = [self.key_setting] if isinstance(self.key_setting, str) else (self.key_setting or [])
         return all(getattr(settings, n, "") for n in names)
+
+    def holds(self, model_id: str, settings: Any) -> bool:
+        """False when `models_setting` lists the models its volume has files for and this isn't one."""
+        listed = [m.strip() for m in getattr(settings, self.models_setting or "", "").split(",") if m.strip()]
+        return not listed or model_id in listed
 
 
 # ---------------------------------------------------------------- presets (effects gallery)

@@ -22,17 +22,11 @@ from studio.faceless.catalog import get_catalog
 from studio.faceless.writer import suggest_topics
 from studio.llm.client import LLMError, LLMUnavailable
 from studio.pipelines.recipes.faceless import FacelessInput
-from studio.registry.loader import get_registry
 
 router = APIRouter(prefix="/faceless", tags=["faceless"])
 
 # Episode fields a channel may preset; the topic, script and title belong to each episode.
 DEFAULT_FIELDS = sorted(set(FacelessInput.model_fields) - {"topic", "script", "title", "channel_id", "theme", "style"})
-
-
-class Option(BaseModel):
-    id: str
-    label: str
 
 
 class ThemeOut(BaseModel):
@@ -53,22 +47,18 @@ class StyleOut(BaseModel):
 class CatalogOut(BaseModel):
     themes: list[ThemeOut]
     styles: list[StyleOut]
-    voices: list[Option] = Field(description="Voices of the default narration model")
     defaults: dict[str, Any] = Field(description="Episode settings a new channel starts from")
 
 
 @router.get("/catalog", response_model=CatalogOut)
 async def catalog() -> CatalogOut:
     cat = get_catalog()
-    voice = get_registry().model(FacelessInput.model_fields["voice_model"].default)
-    param = voice.param("voice_id") if voice else None
-    voices = [Option(id=str(o), label=param.labels.get(str(o), str(o))) for o in getattr(param, "options", [])]
     defaults = FacelessInput(topic="x").model_dump(mode="json", include=set(DEFAULT_FIELDS))
     return CatalogOut(
         themes=[ThemeOut(id=t.id, label=t.label, summary=t.summary, voice_id=t.voice_id) for t in cat.themes],
         styles=[StyleOut(id=s.id, label=s.label, summary=s.summary, prompt=s.prompt,
                          caption=s.caption.model_dump()) for s in cat.styles],
-        voices=voices, defaults=defaults)
+        defaults=defaults)
 
 
 # ---------------------------------------------------------------- topic ideas
@@ -103,7 +93,7 @@ async def topics(body: TopicsIn, session: AsyncSession = Depends(get_session),
     if theme is None:
         raise HTTPException(404, f"unknown theme {body.theme!r}")
     channel = await _channel(session, user, body.channel_id) if body.channel_id else None
-    notes = "\n".join(n for n in (channel.notes if channel else "", body.notes) if n)
+    notes = "\n".join(n for n in dict.fromkeys((channel.notes if channel else "", body.notes)) if n)
     try:
         result = await suggest_topics(session, user.id, theme=theme, channel=channel.name if channel else "", notes=notes)
     except BudgetBlocked as exc:
@@ -126,7 +116,7 @@ class ChannelIn(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     theme: str
     style: str
-    notes: str = Field("", max_length=2000, description="Standing guidance for the writer")
+    notes: str = Field("", max_length=1000, description="Standing guidance for the writer")
     defaults: dict[str, Any] = Field(default_factory=dict, description=f"Episode settings: {', '.join(DEFAULT_FIELDS)}")
 
 
@@ -135,7 +125,7 @@ class ChannelPatch(BaseModel):
     name: str | None = Field(None, min_length=1, max_length=120)
     theme: str | None = None
     style: str | None = None
-    notes: str | None = Field(None, max_length=2000)
+    notes: str | None = Field(None, max_length=1000)
     defaults: dict[str, Any] | None = None
 
 

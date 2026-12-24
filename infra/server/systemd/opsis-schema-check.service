@@ -1,10 +1,12 @@
 [Unit]
 Description=Opsis provider schema check (report in data/reports/)
+OnFailure=opsis-alert@%N.service
 Requires=opsis-worker.service
 After=opsis-worker.service
 
 [Service]
 Type=oneshot
+TimeoutStartSec=20min
 ExecStart=/usr/bin/podman exec opsis-worker python scripts/fetch_provider_schemas.py
 StandardOutput=append:@APP_DIR@/data/logs/schema-drift.log
 StandardError=append:@APP_DIR@/data/logs/schema-drift.log

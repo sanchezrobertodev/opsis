@@ -73,7 +73,7 @@ async def finish(adapter, route, job_id: str, tries: int = 200):
 
 async def test_codex_draws_read_only_crops_to_the_shape_and_clears_its_session(monkeypatch, tmp_path):
     adapter = adapter_with_fake(monkeypatch, tmp_path)
-    route = get_registry().model("gpt-image-2.5").route("gpt-image-2.5@codex")
+    route = get_registry().model("gpt-image-2.6").route("gpt-image-2.6@codex")
     ref = tmp_path / "ref.png"
     Image.new("RGB", (64, 64)).save(ref)
     job = (await adapter.submit(route, "edit", {"prompt": "a red apple", "aspect_ratio": "9:16", "quality": "high",
@@ -88,6 +88,7 @@ async def test_codex_draws_read_only_crops_to_the_shape_and_clears_its_session(m
     assert {"features.hooks=false", "features.plugins=false", 'web_search="disabled"'} <= set(args)  # nor runs
     # the user's own hooks and plugins, or searches the web
     assert args[args.index("-i") + 1] == str(ref) and "a red apple" in args[-1] and "9:16" in args[-1]
+    assert args[-2] == "--"  # the prompt after the pictures, never read as one more picture
     assert not (tmp_path / "codex-home" / "generated_images" / "01a1-test-session").exists()
     assert not list((tmp_path / "codex-home" / "sessions").rglob("*01a1-test-session*"))  # megabytes a picture
 
@@ -97,7 +98,7 @@ async def test_codex_never_sees_the_studios_secrets(monkeypatch, tmp_path):
     secrets = ("FAL_KEY", "DATABASE_URL", "QUEUE_DATABASE_URL", "KEYS_SECRET", "PGPASSWORD", "GH_TOKEN")
     for name in secrets:
         monkeypatch.setenv(name, "s3cret")
-    route = get_registry().model("gpt-image-2.5").route("gpt-image-2.5@codex")
+    route = get_registry().model("gpt-image-2.6").route("gpt-image-2.6@codex")
     job = (await adapter.submit(route, "t2i", {"prompt": "x", "aspect_ratio": "1:1"}, client_ref="c")).job_id
     assert (await finish(adapter, route, job)).status == "succeeded"
     seen = set(json.loads((tmp_path / "args.json.env").read_text()))
@@ -108,7 +109,7 @@ async def test_codex_never_sees_the_studios_secrets(monkeypatch, tmp_path):
 async def test_codex_without_a_picture_moves_on_to_the_next_route(monkeypatch, tmp_path):
     adapter = adapter_with_fake(monkeypatch, tmp_path)
     monkeypatch.setenv("FAKE_LIMIT", "1")
-    route = get_registry().model("gpt-image-2.5").route("gpt-image-2.5@codex")
+    route = get_registry().model("gpt-image-2.6").route("gpt-image-2.6@codex")
     job = (await adapter.submit(route, "t2i", {"prompt": "x", "aspect_ratio": "1:1"}, client_ref="c")).job_id
     res = await finish(adapter, route, job)
     assert res.status == "failed" and res.error_class.value == "route_unavailable"  # a failover, not a dead end
@@ -122,7 +123,7 @@ async def test_a_codex_that_runs_too_long_is_stopped_and_its_session_still_clear
     drawn = tmp_path / "codex-home" / "generated_images" / "01a1-test-session"
     drawn.mkdir(parents=True)
     Image.new("RGB", (8, 8)).save(drawn / "exec-1.png")  # what it drew before it was stopped
-    route = get_registry().model("gpt-image-2.5").route("gpt-image-2.5@codex")
+    route = get_registry().model("gpt-image-2.6").route("gpt-image-2.6@codex")
     job = (await adapter.submit(route, "t2i", {"prompt": "x", "aspect_ratio": "1:1"}, client_ref="c")).job_id
     res = await finish(adapter, route, job)
     assert res.status == "failed" and res.error_class.value == "timeout", res.error_message
@@ -165,7 +166,7 @@ async def test_in_runner_mode_codex_draws_in_the_runner_and_a_restarted_worker_s
     from studio.providers.codex import CodexAdapter
 
     adapter = runner_mode(monkeypatch, tmp_path)
-    route = get_registry().model("gpt-image-2.5").route("gpt-image-2.5@codex")
+    route = get_registry().model("gpt-image-2.6").route("gpt-image-2.6@codex")
     ref = tmp_path / "ref.png"
     Image.new("RGB", (64, 64)).save(ref)
     async with runner(monkeypatch, tmp_path) as drawer:
@@ -186,7 +187,7 @@ async def test_with_its_runner_down_codex_steps_aside_for_the_next_route(monkeyp
     from studio.providers.base import ProviderError
 
     adapter = runner_mode(monkeypatch, tmp_path)
-    route = get_registry().model("gpt-image-2.5").route("gpt-image-2.5@codex")
+    route = get_registry().model("gpt-image-2.6").route("gpt-image-2.6@codex")
     assert not await adapter.reachable()  # routing skips it, so the estimate shows the route that will draw
     with pytest.raises(ProviderError) as refused:  # and a take that gets here anyway moves on at once
         await adapter.submit(route, "t2i", {"prompt": "x", "aspect_ratio": "1:1"}, client_ref="c")
@@ -199,7 +200,7 @@ async def test_routing_asks_the_codex_runner_but_no_remote_api(monkeypatch, tmp_
     runner_mode(monkeypatch, tmp_path)
     reach, blocked = await local_state(get_registry())
     assert reach["codex"] is False  # `probe: true` in its provider YAML, and no runner heartbeat: routing skips it
-    assert "fal" not in reach and not any(r.startswith("gpt-image-2.5@") for r, _ in blocked)  # SDKs stay unloaded
+    assert "fal" not in reach and not any(r.startswith("gpt-image-2.6@") for r, _ in blocked)  # SDKs stay unloaded
     async with runner(monkeypatch, tmp_path):  # its heartbeat, signed in with ChatGPT
         reach, _ = await local_state(get_registry())
     assert reach["codex"] is True
@@ -207,7 +208,7 @@ async def test_routing_asks_the_codex_runner_but_no_remote_api(monkeypatch, tmp_
 
 async def test_a_runner_signed_in_with_an_api_key_draws_nothing(monkeypatch, tmp_path):
     adapter = runner_mode(monkeypatch, tmp_path)
-    route = get_registry().model("gpt-image-2.5").route("gpt-image-2.5@codex")
+    route = get_registry().model("gpt-image-2.6").route("gpt-image-2.6@codex")
     async with runner(monkeypatch, tmp_path):
         assert await adapter.reachable()  # its first check saw ChatGPT
         # signed in with an API key within the runner's minute: only its check before each picture can see it
@@ -228,7 +229,7 @@ async def test_a_canceled_take_stops_codex_in_the_runner(monkeypatch, tmp_path):
     monkeypatch.setenv("FAKE_SLOW", "1")
     for where in ("local_tools", "codex"):  # its heartbeat sees the cancel before Codex's own check does
         monkeypatch.setattr(f"studio.providers.{where}.HEARTBEAT_S", 0.05)
-    route = get_registry().model("gpt-image-2.5").route("gpt-image-2.5@codex")
+    route = get_registry().model("gpt-image-2.6").route("gpt-image-2.6@codex")
     async with runner(monkeypatch, tmp_path) as drawer:
         job = (await adapter.submit(route, "t2i", {"prompt": "x", "aspect_ratio": "1:1"}, client_ref="c")).job_id
         folder = drawer.store.root / job
@@ -251,7 +252,7 @@ async def test_a_canceled_take_stops_codex_in_the_runner(monkeypatch, tmp_path):
 
 async def test_a_job_the_runner_was_drawing_when_it_stopped_is_drawn_again(monkeypatch, tmp_path):
     adapter = runner_mode(monkeypatch, tmp_path)
-    route = get_registry().model("gpt-image-2.5").route("gpt-image-2.5@codex")
+    route = get_registry().model("gpt-image-2.6").route("gpt-image-2.6@codex")
     job = adapter.park({"prompt": "x", "aspect_ratio": "1:1"}, {}).job_id
     folder = adapter.store.root / job
     os.rename(folder / "job.json", folder / "job.claimed")  # taken by a runner that then restarted
@@ -302,7 +303,7 @@ def test_the_worker_never_follows_a_link_or_waits_on_a_pipe_in_a_job_folder(monk
 
 def test_codex_is_the_free_first_choice_when_configured_and_never_runs_in_mock_mode():
     reg = get_registry()
-    spec = reg.model("gpt-image-2.5")
+    spec = reg.model("gpt-image-2.6")
     req = normalize(spec, "t2i", "a red apple", {}, [])
 
     def env(mode: str, codex: bool) -> RoutingEnv:
@@ -310,10 +311,10 @@ def test_codex_is_the_free_first_choice_when_configured_and_never_runs_in_mock_m
                           has_key=lambda p: p != "codex" or codex)
 
     live = [c.route.id for c in candidates(reg, spec, req, env("live", True)) if c.eligible]
-    assert live[:2] == ["gpt-image-2.5@codex", "gpt-image-2.5@fal"]  # free first, fal behind it for the failover
-    assert next(c.route.id for c in candidates(reg, spec, req, env("live", False)) if c.eligible) == "gpt-image-2.5@fal"
-    assert [c.route.id for c in candidates(reg, spec, req, env("mock", True)) if c.eligible] == ["gpt-image-2.5@mock"]
+    assert live[:2] == ["gpt-image-2.6@codex", "gpt-image-2.6@fal"]  # free first, fal behind it for the failover
+    assert next(c.route.id for c in candidates(reg, spec, req, env("live", False)) if c.eligible) == "gpt-image-2.6@fal"
+    assert [c.route.id for c in candidates(reg, spec, req, env("mock", True)) if c.eligible] == ["gpt-image-2.6@mock"]
     down = env("live", True)
     down.reachable = lambda p: p != "codex"  # its runner's container is down: the estimate shows fal's price
     cands = {c.route.id: c for c in candidates(reg, spec, req, down)}
-    assert "isn't ready" in (cands["gpt-image-2.5@codex"].reason or "") and cands["gpt-image-2.5@fal"].eligible
+    assert "isn't ready" in (cands["gpt-image-2.6@codex"].reason or "") and cands["gpt-image-2.6@fal"].eligible

@@ -21,13 +21,17 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import errno
 import mimetypes
 import os
 import re
 import shutil
 import subprocess
+import threading
 import time
 import uuid
+from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -38,16 +42,24 @@ COMFY = os.environ.get("COMFY_HOST", "127.0.0.1:8188")
 COMFY_DIR = Path(os.environ.get("COMFY_DIR", "/comfyui"))
 INPUT_DIR = COMFY_DIR / "input"
 OUTPUT_DIR = COMFY_DIR / "output"
+MODELS = Path(os.environ.get("WAN_CORE_MODELS", "/runpod-volume/models"))
+# On a Global Volume (object storage): get a graph's model files onto the worker's disk first, each file in this many parts
+# at once. 0, for a network volume: ComfyUI reads them where they are.
+COPY_READERS = int(os.environ.get("WAN_CORE_COPY_READERS", "0"))
+CHUNK = 4 << 20
 JOB_TIMEOUT_S = int(os.environ.get("WAN_CORE_JOB_TIMEOUT_S", "3300"))  # stay under the endpoint's execution timeout
 # RunPod keeps a job's result for 30 minutes; very large results are refused, so keep the base64 payload modest.
 MAX_OUTPUT_MB = float(os.environ.get("WAN_CORE_MAX_OUTPUT_MB", "20"))
-# Outputs bigger than this go to an upload slot when the job brought one (smaller ones stay inline: one less hop)
-INLINE_MB = float(os.environ.get("WAN_CORE_INLINE_MB", "5"))
+# Outputs bigger than this go to an upload slot when the job brought one. 0 (all of them): a slot keeps its file a day,
+# while RunPod drops an inline result 30 minutes after the job, so a worker that was down a while still gets it.
+INLINE_MB = float(os.environ.get("WAN_CORE_INLINE_MB", "0"))
 MAX_INPUT_MB = float(os.environ.get("WAN_CORE_MAX_INPUT_MB", "500"))
 OUTPUT_KEYS = ("images", "gifs", "videos", "video", "audio")
 SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,150}$")
 
 _gpu_name: str | None = None
+_copying = threading.Lock()  # a canceled job's thread finishes its copy; the next job waits for it and reuses the files
+Read = Callable[[int, int], Iterator[bytes]]  # a file's bytes from one position up to another
 
 
 def log(msg: str) -> None:
@@ -70,7 +82,7 @@ def gpu_name() -> str:
 
 
 def comfy(method: str, path: str, **kwargs: Any) -> requests.Response:
-    return requests.request(method, f"http://{COMFY}{path}", timeout=kwargs.pop("timeout", 30), **kwargs)
+    return requests.request(method, f"http://{COMFY}/api{path}", timeout=kwargs.pop("timeout", 30), **kwargs)
 
 
 def comfy_alive() -> bool:
@@ -122,6 +134,104 @@ def execution_error(entry: dict[str, Any]) -> str | None:
             msg = f"{data.get('node_type', 'node')}: {str(data.get('exception_message', '')).strip()}"
             return msg[:1500]
     return "ComfyUI reported an error"
+
+
+# ---------------------------------------------------------------- models
+
+
+def from_web(url: str, size: int) -> Read:
+    """A model file where it was published. The token opens Hugging Face's gated files (LTX-2.5)."""
+    token = os.environ.get("HF_TOKEN") if url.startswith("https://huggingface.co/") else None
+    auth = {"Authorization": f"Bearer {token}"} if token else {}
+
+    def read(at: int, end: int) -> Iterator[bytes]:
+        headers = {**auth, "Range": f"bytes={at}-{end - 1}"}
+        with requests.get(url, headers=headers, stream=True, timeout=(10, 20)) as r:
+            r.raise_for_status()
+            if not r.headers.get("Content-Range", "").endswith(f"/{size}"):  # replaced since, or it can't send parts
+                raise OSError(f"no parts of a {size} byte file at {url}")
+            yield from r.iter_content(CHUNK)
+
+    return read
+
+
+def from_volume(src: Path) -> Read:
+    def read(at: int, end: int) -> Iterator[bytes]:
+        with open(src, "rb", buffering=0) as fh:
+            fh.seek(at)
+            while at < end and (chunk := fh.read(min(CHUNK, end - at))):
+                at += len(chunk)
+                yield chunk
+
+    return read
+
+
+def copy(read: Read, dest: Path, size: int) -> None:
+    """Write a file's `size` bytes to `dest`, COPY_READERS parts of it at once."""
+    failed = threading.Event()
+
+    def part(start: int, end: int) -> int:
+        at, stuck = start, None
+        with open(dest, "r+b") as out:
+            while at < end and not failed.is_set():
+                out.seek(at)
+                try:
+                    for chunk in read(at, end):
+                        at, stuck = at + out.write(chunk), None
+                        if failed.is_set():
+                            break
+                    break
+                except OSError as exc:
+                    # Try again for up to a minute when a download drops, or when the volume's client (GeeseFS) refuses a
+                    # read because the parts together have too much on the way, which can come out as an I/O error.
+                    dropped = isinstance(exc, (requests.ConnectionError, requests.Timeout,
+                                               requests.exceptions.ChunkedEncodingError))
+                    if not (dropped or exc.errno in (errno.ENOMEM, errno.EIO)) or (
+                            stuck and time.monotonic() - stuck > 60):
+                        failed.set()  # the other parts would go on for nothing, at the GPU's price
+                        raise
+                    if not stuck:
+                        stuck = time.monotonic()
+                        log(f"{dest.stem}: {exc} at {at / 1e9:.1f} GB, trying again")
+                    time.sleep(1)
+        return at - start
+
+    with open(dest, "wb") as fh:
+        fh.truncate(size)
+    step = size // COPY_READERS + 1
+    with ThreadPoolExecutor(COPY_READERS) as pool:
+        parts = [pool.submit(part, at, min(size, at + step)) for at in range(0, size, step)]
+    if (got := sum(p.result() for p in parts)) != size:
+        raise OSError(f"{dest.stem}: got {got} of {size} bytes")
+
+
+def copy_models(workflow: dict[str, Any]) -> None:
+    """Get the model files this graph names into ComfyUI's own models folder, where it looks first: from where they were
+    published, else from the volume. ComfyUI itself reads a Global Volume at about 30 MB/s; many reads at once got 40 to
+    210 MB/s and Hugging Face under 45 to over 1,000, depending on the machine (2026-12-23)."""
+    from fetch_models import MANIFEST, load
+
+    names = {v for node in workflow.values() for v in (node.get("inputs") or {}).values() if isinstance(v, str)}
+    started = time.monotonic()
+    with _copying:
+        for f in load(MANIFEST):
+            src, dest = (models / f["folder"] / f["name"] for models in (MODELS, COMFY_DIR / "models"))
+            if f["name"] not in names or dest.is_file():
+                continue
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            tmp, size = dest.with_suffix(".part"), f["bytes"]
+            try:
+                try:
+                    copy(from_web(f["url"], size), tmp, size)
+                except OSError as exc:
+                    if not src.is_file():
+                        raise
+                    log(f"{dest.name}: {exc}; copying it from the volume")
+                    copy(from_volume(src), tmp, size)
+                os.replace(tmp, dest)
+            finally:
+                tmp.unlink(missing_ok=True)
+            log(f"got {dest.name} ({size / 1e9:.1f} GB), {time.monotonic() - started:.0f} s so far")
 
 
 # ---------------------------------------------------------------- inputs and outputs
@@ -215,11 +325,13 @@ def clean(paths: list[Path]) -> None:
 # ---------------------------------------------------------------- actions
 
 
-def run_workflow(job_input: dict[str, Any], job_id: str) -> dict[str, Any]:
+def run_workflow(job_input: dict[str, Any], job_id: str, canceled: threading.Event) -> dict[str, Any]:
     workflow = job_input.get("workflow")
     if not isinstance(workflow, dict) or not workflow:
         return {"error": "input.workflow must be a ComfyUI API-format graph"}
     started = time.monotonic()
+    if COPY_READERS:
+        copy_models(workflow)
     wait_for_comfy()
     written: list[Path] = []
     try:
@@ -227,6 +339,9 @@ def run_workflow(job_input: dict[str, Any], job_id: str) -> dict[str, Any]:
     except (ValueError, requests.RequestException, OSError) as exc:
         clean(written)
         return {"error": f"couldn't fetch an input: {exc}"}
+    if canceled.is_set():
+        clean(written)
+        return {"error": "canceled before it was queued"}
 
     r = comfy("POST", "/prompt", json={"prompt": workflow, "client_id": f"wan-core-{job_id}"})
     if r.status_code != 200:
@@ -275,7 +390,7 @@ def check() -> dict[str, Any]:
     wait_for_comfy()
     stats = comfy("GET", "/system_stats").json()
     return {"gpu": gpu_name(), "comfyui": (stats.get("system") or {}).get("comfyui_version"),
-            "models": status(MANIFEST, Path(os.environ.get("WAN_CORE_MODELS", "/runpod-volume/models"))),
+            "models": status(MANIFEST, MODELS),
             "disk_free_gb": round(shutil.disk_usage("/").free / 1e9, 1)}
 
 
@@ -283,22 +398,25 @@ def fetch(job_input: dict[str, Any]) -> dict[str, Any]:
     from fetch_models import MANIFEST, fetch_all
 
     groups = job_input.get("groups")
-    return fetch_all(MANIFEST, Path(os.environ.get("WAN_CORE_MODELS", "/runpod-volume/models")), groups=groups)
+    return fetch_all(MANIFEST, MODELS, groups=groups)
 
 
 async def handler(job: dict[str, Any]) -> dict[str, Any]:
     job_input = job.get("input") or {}
     action = job_input.get("action", "run")
+    canceled = threading.Event()
     try:
         if action == "check":
             return await asyncio.to_thread(check)
         if action == "fetch_models":
             return await asyncio.to_thread(fetch, job_input)
         if action == "run":
-            return await asyncio.to_thread(run_workflow, job_input, job.get("id") or uuid.uuid4().hex)
+            return await asyncio.to_thread(run_workflow, job_input, job.get("id") or uuid.uuid4().hex, canceled)
         return {"error": f"unknown action {action!r}"}
     except asyncio.CancelledError:
-        # RunPod canceled the job: stop whatever ComfyUI is running so the worker is free for the next one.
+        # RunPod canceled the job: stop whatever ComfyUI is running so the worker is free for the next one. Its thread
+        # may still be copying models or fetching inputs, and must not queue the graph after that.
+        canceled.set()
         try:
             comfy("POST", "/interrupt", timeout=5)
             comfy("POST", "/queue", json={"clear": True}, timeout=5)

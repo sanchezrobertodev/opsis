@@ -1,12 +1,5 @@
 import { expect, test } from "@playwright/test";
 
-const API = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8400";
-
-test.beforeAll(async ({ request }) => {
-  const health = await (await request.get(`${API}/health`)).json();
-  expect(health.provider_mode, "e2e only runs against the mock provider").toBe("mock");
-});
-
 test("a two-shot sequence continues from the last frame and joins the cut", async ({ page }) => {
   test.setTimeout(120_000);
   const tag = Date.now();
@@ -30,7 +23,7 @@ test("comparing models waits for a pick, then keeps it", async ({ page }) => {
   await page.getByRole("radiogroup", { name: "Mode" }).getByRole("radio", { name: "Text to video" }).click();
   await page.getByPlaceholder(/Describe the shot/).fill(prompt);
   await page.getByRole("button", { name: "Compare with other models" }).click();
-  await page.getByRole("button", { name: /^Seedance 2\.5/ }).click();
+  await page.getByRole("button", { name: /^Seedance 2\.6(?! Flash)/ }).click();
   await page.getByRole("button", { name: "Compare 2 models" }).click();
 
   await expect(page).toHaveURL(/\/runs\/[0-9a-f-]+$/);

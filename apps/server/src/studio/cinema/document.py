@@ -82,8 +82,12 @@ class Settings(_Doc):
     model_id: str = Field("cinema-studio", description="The video model shots are filmed on")
     model_params: dict[str, Any] = Field(default_factory=dict,
                                          description="More params for that model, such as Cinema Studio's engine")
-    image_model_id: str = Field("nano-banana-2", description="Renders hero frames")
+    image_model_id: str = Field("nano-banana-3", description="Renders hero frames")
     lipsync_model_id: str = Field("sync-lipsync-3", description="Lip-syncs dialogue on models that don't voice it")
+    voice_model: str = Field("eleven-v4", description="Voices each line of dialogue a take doesn't speak itself")
+    dialogue_voices: Literal["characters", "model"] = Field(
+        "characters", description="characters: every speaker keeps their own voice; model: models that speak use "
+                                  "their own voices")
     aspect_ratio: str = "16:9"
     resolution: str = "720p"
     direction: ShotDirection = Field(default_factory=ShotDirection,
@@ -176,11 +180,3 @@ class CinemaDocument(_Doc):
 
     def shot(self, shot_id: str) -> Shot | None:
         return next((shot for _, shot in self.shots() if shot.id == shot_id), None)
-
-
-def merged_direction(settings: Settings, shot: Shot) -> dict[str, Any]:
-    """The project's look with the shot's own choices on top (a field the shot sets wins)."""
-    def chosen(d: ShotDirection) -> dict[str, Any]:  # lists left empty (moves, lights, emotions) choose nothing
-        return {k: v for k, v in d.model_dump(exclude_none=True).items() if v != []}
-
-    return {"camera_moves": [], **chosen(settings.direction), **chosen(shot.direction)}

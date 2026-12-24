@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -15,14 +16,14 @@ from studio.budget import guard, modes
 from studio.config import get_settings
 from studio.db.base import uuid7
 from studio.db.models import Asset, Generation, GenerationAttempt, Project
-from studio.director.compiler import Compiled, ShotDirection, compile_prompt
-from studio.director.elements import resolve_mentions
+from studio.director.compiler import Compiled, ShotDirection, compile_prompt, handle_of
+from studio.director.elements import resolve_mentions, style_slug, unknown_styles, with_style
 from studio.domain import fsm
 from studio.domain.enums import AssetStatus, AttemptStatus, GenStatus
 from studio.domain.health import load_health
 from studio.providers.factory import adapter_implemented
 from studio.providers.local_status import local_state
-from studio.registry.loader import Registry, get_registry
+from studio.registry.loader import MOCK_PROVIDER, Registry, get_registry
 from studio.registry.routing import Candidate, RoutingEnv, candidates, cheapest_live_estimate
 from studio.registry.schema import Mode, ModelSpec, ShotsParam
 from studio.registry.validate import MediaRef, NormalizedRequest, RequestError, normalize
@@ -186,9 +187,17 @@ def compile_shots(spec: ModelSpec, param: ShotsParam, shots: list[Any], text: st
     if param.prompt_budget == "shared":  # one prompt holds every shot, with a short timing label each
         spec = spec.model_copy(deep=True)
         spec.prompt.max_chars = max(80, (spec.prompt.max_chars - 80) // max(1, len(shots)) - 24)
+    if param.max_shot_chars and param.max_shot_chars < spec.prompt.max_chars:
+        spec = spec.model_copy(deep=True)
+        spec.prompt.max_chars = param.max_shot_chars
     for i, (shot, prompt) in enumerate(zip(shots, text.split(SHOT_BREAK), strict=True), 1):
         merged = {**_chosen(direction), **_chosen(shot.get("direction") if isinstance(shot, dict) else None)}
         c = compile_prompt(spec, prompt, ShotDirection.model_validate(merged) if merged else None, names=names)
+        # the shot fits, but what its direction adds and can't shed doesn't: say that, not "a shot's description"
+        if param.max_shot_chars and len(prompt.strip()) <= param.max_shot_chars < len(c.prompt):
+            raise RequestError([f"shot {i}: with its direction it comes to {len(c.prompt)} characters and "
+                                f"{spec.name} takes {param.max_shot_chars} a shot; shorten it or drop some of its "
+                                f"style, camera moves or lines"])
         warnings += [f"shot {i}: {w}" for w in c.warnings]
         native = native or c.native_params
         out.append({**{k: v for k, v in shot.items() if k != "direction"}, "prompt": c.prompt})
@@ -216,6 +225,25 @@ def _text_mode_without_refs(spec: ModelSpec, mode_id: str, given: list[dict[str,
     return next((m for m in spec.modes if m.prompt != "none" and not any(s.required for s in m.medias)), None)
 
 
+async def _saved_style(session: AsyncSession, user_id: uuid.UUID, spec: ModelSpec, body: CreateRequest, text: str,
+                       multi_shot: bool) -> tuple[str, dict[str, Any] | None, list[str]]:
+    """A saved style (`direction.style: "@slug"`, one of the user's style Elements) is named at the end of the prompt
+    text, so it resolves like any @mention: its look phrased in, its pictures attached where the mode takes
+    references. Returns the text, the direction for the compiler (without that style) and warnings."""
+    slug = style_slug(body.direction.get("style")) if isinstance(body.direction, dict) else None
+    if not slug:
+        return text, body.direction, []
+    if await unknown_styles(session, user_id, [slug]):
+        raise GenerationRequestError([f"unknown style @{slug}"])
+    look = {k: v for k, v in body.direction.items() if k != "style"}
+    if multi_shot:  # the take has no prompt of its own: the shots carry them
+        *before, last = text.split(SHOT_BREAK)
+        return (SHOT_BREAK.join([*before, with_style(last, slug)]), look,
+                [f"a multi-shot take has no prompt of its own, so its last shot names the style @{slug}"])
+    mode = spec.mode(body.mode)
+    return (text if mode is not None and mode.prompt == "none" else with_style(text, slug)), look, []
+
+
 async def plan(session: AsyncSession, user_id: uuid.UUID, body: CreateRequest, reg: Registry | None = None) -> Plan:
     reg = reg or get_registry()
     spec = reg.model(body.model_id)
@@ -223,7 +251,7 @@ async def plan(session: AsyncSession, user_id: uuid.UUID, body: CreateRequest, r
         raise GenerationRequestError([f"unknown model {body.model_id!r}"])
     # A virtual model (Cinema Studio) becomes its engine's base model first; everything after sees only that.
     try:
-        virtual = resolve_virtual(reg, spec, body.mode, body.params, body.direction)
+        virtual = resolve_virtual(reg, spec, body.mode, body.params, body.direction, body.model_id)
     except RequestError as exc:
         raise GenerationRequestError(exc.errors) from None
     spec = virtual.spec
@@ -233,9 +261,13 @@ async def plan(session: AsyncSession, user_id: uuid.UUID, body: CreateRequest, r
     shots = body.params.get(shots_param.name) if shots_param else None
     shots = shots if isinstance(shots, list) and all(isinstance(s, dict) for s in shots) and shots else None
     text = SHOT_BREAK.join(str(s.get("prompt") or "") for s in shots) if shots else body.prompt
+    text, look_direction, style_warnings = await _saved_style(session, user_id, spec, body, text, bool(shots))
     # @mentions of saved characters/locations/props may attach reference images, so resolve them before
     # validation: the attached images count against the model's slot limits like any other input.
-    mention = await resolve_mentions(session, user_id, spec, body.mode, text, body.media)
+    # a shot's speakers count too: their voice samples go where the model takes reference audio
+    lines = (body.direction or {}).get("dialogue") if isinstance(body.direction, dict) else None
+    speakers = [s for x in lines or [] if isinstance(x, dict) and (s := handle_of(str(x.get("who") or "")))]
+    mention = await resolve_mentions(session, user_id, spec, body.mode, text, body.media, speakers)
     if (instead := _text_mode_without_refs(spec, body.mode, body.media, mention.media, mention.elements)) is not None:
         mention.warnings.append(f"{spec.mode(body.mode).label} needs reference images and none of the mentioned "
                                 f"have pictures yet, so this uses {instead.label} instead")
@@ -244,14 +276,14 @@ async def plan(session: AsyncSession, user_id: uuid.UUID, body: CreateRequest, r
     mode = spec.mode(body.mode)
     promptless = mode is not None and mode.prompt == "none"
     try:
-        direction = ShotDirection.model_validate(body.direction) if body.direction else None
+        direction = ShotDirection.model_validate(look_direction) if look_direction else None
         params = body.params
         if shots and shots_param:
-            compiled_shots, compiled = compile_shots(spec, shots_param, shots, mention.prompt, body.direction,
+            compiled_shots, compiled = compile_shots(spec, shots_param, shots, mention.prompt, look_direction,
                                                      mention.names)
             params = {**params, shots_param.name: compiled_shots}
         else:
-            # Modes without a prompt (Act-Two, Wan Animate) get no compiled text either: a prompt left over from
+            # Modes without a prompt (Act-Two, PixVerse Swap) get no compiled text either: a prompt left over from
             # another model must not reach the provider.
             compiled = compile_prompt(spec, "" if promptless else mention.prompt,
                                       None if promptless else direction, names=mention.names)
@@ -263,9 +295,12 @@ async def plan(session: AsyncSession, user_id: uuid.UUID, body: CreateRequest, r
     except ValidationError as exc:
         raise GenerationRequestError(
             [f"direction: {e['msg']} at {'.'.join(map(str, e['loc']))}" for e in exc.errors()]) from None
-    req.warnings.extend(virtual.warnings + mention.warnings + native_warnings)
+    req.warnings.extend(virtual.warnings + mention.warnings + native_warnings + style_warnings)
     env = await routing_env(session, reg, user_id)
-    cands = candidates(reg, spec, req, env, body.route_policy)
+    # route on what the provider gets, as the worker does at submit (worker/tasks/generation.py:request_from): a
+    # route's prompt limit counts what the director and mentions add
+    sent = replace(req, prompt=("" if promptless else compiled.prompt) or req.prompt)
+    cands = candidates(reg, spec, sent, env, body.route_policy)
     chosen = next((c for c in cands if c.eligible), None)
     return Plan(request=req, candidates=cands, chosen=chosen, live_reference=cheapest_live_estimate(cands),
                 compiled=compiled, mentions=mention.elements, spec=spec, direction=body.direction, via=virtual.via,
@@ -364,7 +399,7 @@ async def quick_estimate(
     if spec is None:
         raise GenerationRequestError([f"unknown model {model_id!r}"])
     try:
-        virtual = resolve_virtual(reg, spec, mode, params, None)
+        virtual = resolve_virtual(reg, spec, mode, params, None, model_id)
     except RequestError as exc:
         raise GenerationRequestError(exc.errors) from None
     spec, mode, params = virtual.spec, virtual.mode, virtual.params
@@ -383,7 +418,9 @@ async def quick_estimate(
     cands = candidates(reg, spec, req, await routing_env(session, reg))
     chosen = next((c for c in cands if c.eligible), None)
     if chosen is None:
-        raise GenerationRequestError([f"no route can run {spec.name} {m.label.lower()} right now"])
+        why = next((c.reason for c in cands if c.route.provider != MOCK_PROVIDER and mode in c.route.modes), None)
+        raise GenerationRequestError([f"no route can run {spec.name} {m.label.lower()} right now"
+                                      + (f": {why}" if why else "")])
     live = cheapest_live_estimate(cands)
     return (chosen.estimate.usd if chosen.estimate else Decimal("0"),
             live.estimate.usd if live and live.estimate else None)
@@ -427,7 +464,8 @@ async def cancel_generation(session: AsyncSession, gen: Generation) -> Generatio
             return None
         remote = attempt.provider_job_id is not None
         attempt.status = AttemptStatus.canceled
-        # Providers may bill partial work; P1 adapters report it. Until then release the reservation.
+        attempt.finished_at = datetime.now(UTC)  # the RunPod bill check shares an hour by who ran when
+        # its money is released; `gen_cancel_remote` books the estimate if the provider was already rendering it
         await guard.settle(session, gen.user_id, attempt, None, estimated=True)
         return attempt if remote else None
     return None

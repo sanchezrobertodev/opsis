@@ -11,11 +11,15 @@ extend the studio. The person-facing guide is [`README.md`](README.md).
 
 Never do these yourself. Explain the step and let the person do it.
 
-- **Keys.** Never paste, invent, print or commit API keys. The person pastes them in **Settings > Keys** (or puts
+- **Keys.** Never paste, invent, print or commit API keys. The person pastes them in **Settings > Providers** (or puts
   them in `.env`); each key there links to where it comes from. Don't read `.env` back to them.
 - **Money.** Never raise `PROVIDER_MODE` or `LLM_MODE` above `mock`, fill `LIVE_ROUTE_ALLOWLIST`, or press Generate
   (or start a run) while the studio is in Mixed or Live mode.
-- **Models and GPUs.** Don't download local model weights, install ComfyUI or create cloud endpoints unless asked.
+- **Models and GPUs.** Don't download local model weights, install ComfyUI or node packs, or create cloud endpoints
+  unless asked. When they ask for local models, point them at Settings > Local models (Set up, when Opsis runs beside
+  ComfyUI), or run `uv run python scripts/setup_local.py` on the computer with ComfyUI (running) and show them its
+  list; set up only the models they pick with `--model`, and let them answer its question (no `--yes` unless they
+  said so).
 - **Access token.** On a studio others can reach (a server), suggest an `ACCESS_TOKEN` (`.env.example`) and let the
   person make and keep it; never print it or put it in a URL.
 - **Other services.** If a port is taken, find out what holds it and ask before stopping anything you didn't start.
@@ -26,7 +30,7 @@ Never do these yourself. Explain the step and let the person do it.
 | --- | --- | --- |
 | Docker | `docker info` succeeds | Running (on Windows and macOS, start Docker Desktop first) |
 | Node | `node --version` | 22 or newer |
-| pnpm | `pnpm --version` | 9 (`corepack enable` installs the pinned one) |
+| pnpm | `pnpm --version` | 10 (`corepack enable` installs the pinned one) |
 | uv | `uv --version` | Any recent; it installs Python 3.12 itself |
 | ffmpeg | `ffmpeg -version` | On the PATH |
 
@@ -72,7 +76,7 @@ Don't run 2a and 2b at once: they use the same ports and database.
 Tell the person:
 
 - Open http://localhost:3000. **Settings** shows the database, ffmpeg, the local engine and the mode.
-- Everything runs on the mock provider until they add keys (**Settings > Keys**) and raise the mode; `README.md` > *Hosted models and
+- Everything runs on the mock provider until they add keys (**Settings > Providers**) and raise the mode; `README.md` > *Hosted models and
   spending* has the steps, which are theirs to do.
 - Optional, on request: open models on their own GPU (`README.md` > *Open models on your GPU*), and driving the
   studio from Claude over MCP (`README.md` > *Drive it from Claude*).

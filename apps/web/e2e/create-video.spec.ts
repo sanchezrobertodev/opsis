@@ -1,13 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
 
-const API = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8400";
-
-test.beforeAll(async ({ request }) => {
-  const health = await request.get(`${API}/health`);
-  expect(health.ok(), "API must be running").toBeTruthy();
-  expect((await health.json()).provider_mode, "e2e only runs against the mock provider").toBe("mock");
-});
-
 async function generate(page: Page, prompt: string, options: { duration?: string } = {}) {
   await page.goto("/create/video");
   await page.getByRole("button", { name: /Choose a model|Veo|Kling|Seedance/ }).first().waitFor();
@@ -48,6 +40,35 @@ test("a running take can be canceled", async ({ page }) => {
   const take = await generate(page, prompt);
   await take.getByRole("button", { name: "Cancel this take" }).click();
   await expect(take.getByText("Canceled")).toBeVisible();
+});
+
+test("a pinned provider reaches the estimate and says why it can't run in mock mode; Auto runs on the mock", async ({ page }) => {
+  // a pin kept from Mixed or Live, as the form remembers it
+  await page.addInitScript(() => {
+    const d = { prompt: "e2e: a fox in the snow", negativePrompt: "", params: {}, media: {}, takes: 1, direction: {} };
+    localStorage.setItem("studio-drafts", JSON.stringify({ version: 3, state: {
+      video: { ...d, modelId: "seedance-2.6", routes: { "seedance-2.6": "seedance-2.6@fal" } }, image: d, edit: d, motion: d,
+    } }));
+  });
+  const pinnedEstimate = page.waitForRequest((r) => r.url().endsWith("/registry/estimate")
+    && r.postDataJSON()?.route_policy === "pinned:seedance-2.6@fal");
+  await page.goto("/create/video");
+  await pinnedEstimate;
+
+  const provider = page.getByLabel("Provider", { exact: true });
+  await expect(provider).toHaveValue("seedance-2.6@fal");
+  await expect(provider.locator("option", { hasText: "fal.ai" })).toBeDisabled();
+  await expect(provider.locator("option", { hasText: "fal.ai" })).not.toContainText("mock mode"); // said in full below
+  await expect(provider.locator("option", { hasText: "Replicate" })).toContainText("mock mode is on");
+  await expect(page.getByText("fal.ai can't run this: mock mode is on")).toBeVisible();
+  const generate = page.getByRole("button", { name: "Generate", exact: true });
+  await expect(generate).toBeDisabled();
+
+  await provider.selectOption("");
+  await expect(page.getByText(/Free mock run/)).toBeVisible();
+  const created = page.waitForRequest((r) => r.url().endsWith("/generations") && r.method() === "POST");
+  await generate.click();
+  expect((await created).postDataJSON().route_policy).toBe("cheapest_healthy");
 });
 
 test("every studio has shipped, so none is shown as coming soon", async ({ page }) => {

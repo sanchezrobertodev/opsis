@@ -1,0 +1,79 @@
+# yaml-language-server: $schema=../../schema/model.schema.json
+# Verified 2026-12-23: Gemini model id gemini-nano-banana-3 (GA since 2026-12-08, paid tier only) on Google's docs, and
+# fal's per-endpoint OpenAPI (google/nano-banana-3, /edit). Both also make 8K (about 100 MB a picture); left out.
+id: nano-banana-3
+name: Nano Banana 3
+family: nano-banana
+vendor: google
+description: Google's fast image model. Keyframes and edits from up to 14 reference pictures, sharp text, up to 4K.
+output_type: image
+status: active
+license_tier: commercial_api
+tags: [keyframes, edit, references, fast]
+replaces: [nano-banana-2]
+prompt: {max_chars: 4000, dialect: nano-banana}
+aspect_ratios: ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "21:9", "4:5", "5:4"]
+
+parameters:
+  - {name: resolution, type: enum, options: ["1k", "2k", "4k"], default: "1k", ui: segmented}
+  - {name: aspect_ratio, label: Aspect, type: enum, options: ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "21:9", "4:5", "5:4"],
+     default: "16:9", ui: aspect}
+  - {name: num_images, label: Images, type: int, min: 1, max: 4, default: 1, ui: slider}
+
+modes:
+  - id: t2i
+    label: Text to image
+    ops: [t2i]
+  - id: edit
+    label: Edit with references
+    ops: [i2i, multi_ref]
+    medias:
+      - {role: image_references, kinds: [image], label: Images, required: true, min: 1, max: 14}
+
+elements: {strategy: refs_native, ref_role: image_references}
+
+routes:
+  - id: nano-banana-3@google
+    provider: google
+    modes:
+      t2i: {endpoint: gemini-nano-banana-3}
+      edit: {endpoint: gemini-nano-banana-3}
+    map:
+      media: {image_references: images}
+    pricing:
+      basis: per_image
+      # what the model thinks before drawing ($7.50 per million tokens) and its inputs ($1.50) add a fraction of a cent
+      rates:
+        - {when: {resolution: "1k"}, usd: 0.0336}
+        - {when: {resolution: "2k"}, usd: 0.0504}
+        - {when: {resolution: "4k"}, usd: 0.1134}
+      verified: 2026-12-23
+      source: "https://ai.google.dev/gemini-api/docs/pricing (Nano Banana 3: 1,120, 1,680 and 3,780 output tokens a picture at $30 per million)"
+    output: {path: images, kind: image, multiple: true}
+  - id: nano-banana-3@fal
+    provider: fal
+    modes:
+      t2i: {endpoint: google/nano-banana-3}
+      edit: {endpoint: google/nano-banana-3/edit}
+    map:
+      params:
+        resolution: {to: resolution, transform: enum_map, args: {values: {"1k": "1K", "2k": "2K", "4k": "4K"}}}
+      media: {image_references: image_urls}
+    pricing:
+      basis: per_image
+      # the same tokens at fal's rates; each result says what it cost (`usage.cost`), which is charged instead
+      rates:
+        - {when: {resolution: "1k"}, usd: 0.0395}
+        - {when: {resolution: "2k"}, usd: 0.0593}
+        - {when: {resolution: "4k"}, usd: 0.1334}
+      verified: 2026-12-23
+      source: "https://fal.ai/models/google/nano-banana-3 ($35.294 per million output image tokens)"
+    output: {path: images, kind: image, multiple: true}
+
+examples:
+  - name: t2i_smoke
+    mode: t2i
+    prompt: A cozy ramen shop at night, steam rising, cinematic still, 35mm.
+    params: {resolution: "1k", num_images: 1}
+    smoke: true
+    expect: {cost_usd_range: [0.03, 0.05]}

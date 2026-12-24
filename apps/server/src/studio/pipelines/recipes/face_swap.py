@@ -1,7 +1,7 @@
 """Face swap: the person in a picture or a clip becomes the person in a photo, or a saved character.
 
   a picture: swap (a reference-editing image model, `multi_ref`: the picture and the face, with an instruction)
-  a clip:    swap (a `person_swap` mode: the clip and the face; PixVerse Swap, H3 Max Recast or Wan Animate replace)
+  a clip:    swap (a `person_swap` mode: the clip and the face; PixVerse Swap or H3 Max Recast)
 
 A saved character stands in with their main picture, found when the run starts (`resolve`). Only swap people who
 agreed: the input carries that consent, like a voice clone's.
@@ -18,9 +18,9 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from studio.db.models import StepKind
+from studio.director.elements import PORTRAIT_ORDER, SLUG, UNATTACHED_VIEWS
 from studio.pipelines.recipe import PlannedJob, Recipe, Settled, StepSpec, ok
 from studio.pipelines.recipes.common import mode_with_op
-from studio.pipelines.recipes.vlog import SLUG
 from studio.registry.loader import Registry
 from studio.registry.schema import Mode, ModelSpec
 
@@ -108,9 +108,10 @@ class FaceSwapRecipe(Recipe):
             Element.deleted_at.is_(None)))).scalar_one_or_none()
         if element is None:
             return inp
-        face = (await session.execute(select(ElementAsset.asset_id).where(ElementAsset.element_id == element.id)
-                                      .order_by(ElementAsset.is_primary.desc(), ElementAsset.sort).limit(1)
-                                      )).scalar_one_or_none() or element.cover_asset_id
+        face = (await session.execute(select(ElementAsset.asset_id).where(
+            ElementAsset.element_id == element.id, ElementAsset.look.is_(None),  # never a look's or a grid sheet
+            ElementAsset.view.not_in(UNATTACHED_VIEWS)).order_by(*PORTRAIT_ORDER)
+            .limit(1))).scalar_one_or_none() or element.cover_asset_id
         return inp.model_copy(update={"face_asset_id": face}) if face else inp
 
     def validate(self, inp: FaceSwapInput, reg: Registry) -> list[str]:

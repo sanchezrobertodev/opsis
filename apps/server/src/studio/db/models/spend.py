@@ -49,7 +49,7 @@ class SpendLedger(IdMixin, Base):
     provider: Mapped[str | None] = mapped_column(String(40))
     route_id: Mapped[str | None] = mapped_column(String(120))
     generation_attempt_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("generation_attempts.id"))
-    pipeline_run_id: Mapped[uuid.UUID | None]
+    pipeline_run_id: Mapped[uuid.UUID | None] = mapped_column(index=True)  # a run's Claude charges
     llm_call_id: Mapped[uuid.UUID | None]
     basis: Mapped[dict[str, Any]] = mapped_column(default=dict)
     estimated: Mapped[bool] = mapped_column(Boolean, default=False)

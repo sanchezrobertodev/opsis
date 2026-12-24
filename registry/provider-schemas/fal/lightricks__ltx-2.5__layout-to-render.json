@@ -1,0 +1,32 @@
+{
+ "endpoint": "lightricks/ltx-2.5/layout-to-render",
+ "variant": null,
+ "input": {
+  "enable_safety_checker": {
+   "type": "boolean",
+   "default": true
+  },
+  "keyframes": {
+   "type": "array<object<LTX25LayoutToRenderKeyframe>>|null",
+   "maxItems": 3
+  },
+  "prompt": {
+   "type": "string"
+  },
+  "reference_image_url": {
+   "type": "string"
+  },
+  "video_url": {
+   "type": "string"
+  }
+ },
+ "required": [
+  "prompt",
+  "reference_image_url",
+  "video_url"
+ ],
+ "output": [
+  "video"
+ ],
+ "deprecated": false
+}

@@ -1,0 +1,20 @@
+{
+ "bytedance/seedance-2.6-flash/image-to-video": {
+  "listed": "$7.4 per 1,000,000 video output token (resolution 720p, mode fast); $8.2 per 1,000,000 video output token (resolution 1080p, mode fast)"
+ },
+ "bytedance/seedance-2.6-flash/reference-to-video": {
+  "listed": "$4.5 per 1,000,000 video output token (resolution 720p, mode fast, variant with-video-input); $5 per 1,000,000 video output token (resolution 1080p, mode fast, variant with-video-input); $7.4 per 1,000,000 video output token (resolution 720p, mode fast, variant no-video-input); $8.2 per 1,000,000 video output token (resolution 1080p, mode fast, variant no-video-input)"
+ },
+ "bytedance/seedance-2.6-flash/text-to-video": {
+  "listed": "$7.4 per 1,000,000 video output token (resolution 720p, mode fast); $8.2 per 1,000,000 video output token (resolution 1080p, mode fast)"
+ },
+ "bytedance/seedance-2.6/image-to-video": {
+  "listed": "$11.3 per 1,000,000 video output token (resolution 720p, mode standard); $12.4 per 1,000,000 video output token (resolution 1080p, mode standard); $5 per 1,000,000 video output token (resolution 4k, mode standard)"
+ },
+ "bytedance/seedance-2.6/reference-to-video": {
+  "listed": "$11.3 per 1,000,000 video output token (resolution 720p, mode standard, variant no-video-input); $12.4 per 1,000,000 video output token (resolution 1080p, mode standard, variant no-video-input); $3.1 per 1,000,000 video output token (resolution 4k, mode standard, variant with-video-input); $5 per 1,000,000 video output token (resolution 4k, mode standard, variant no-video-input); $6.8 per 1,000,000 video output token (resolution 720p, mode standard, variant with-video-input); $7.4 per 1,000,000 video output token (resolution 1080p, mode standard, variant with-video-input)"
+ },
+ "bytedance/seedance-2.6/text-to-video": {
+  "listed": "$11.3 per 1,000,000 video output token (resolution 720p, mode standard); $12.4 per 1,000,000 video output token (resolution 1080p, mode standard); $5 per 1,000,000 video output token (resolution 4k, mode standard)"
+ }
+}

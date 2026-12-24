@@ -148,7 +148,7 @@ export function SignOut() {
     }
   };
   return (
-    <section className="flex flex-wrap items-center justify-between gap-3 lg:col-span-2" aria-label="Access">
+    <section className="flex flex-wrap items-center justify-between gap-3" aria-label="Access">
       <div>
         <h2 className="type-title text-xl">Access</h2>
         <p className="mt-1 max-w-2xl text-xs leading-relaxed text-muted">

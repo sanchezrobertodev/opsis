@@ -1,10 +1,11 @@
 "use client";
 
+import { useQuery } from "@tanstack/react-query";
 import { Download, FolderOpen, ImageUp, PersonStanding, Star, StepForward, Trash2, UserRoundPlus, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { type Asset, mediaUrl } from "@/lib/api";
+import { api, type Asset, ASSET_KIND, mediaUrl, pictureOf, unwrap } from "@/lib/api";
 import { cn, seconds } from "@/lib/cn";
 import { useDraft } from "@/lib/draft";
 import {
@@ -17,15 +18,24 @@ import {
   useRevealAsset,
 } from "@/lib/queries";
 import { Button } from "@/components/ui/controls";
+import { LikenessChecks } from "@/components/characters/Likeness";
 import { SaveAsElement } from "@/components/characters/SaveAsElement";
 
 const RELATION_LABEL: Record<string, string> = {
   start_image: "Start frame",
   end_image: "End frame",
+  middle_images: "Middle frame",
   image_references: "Reference",
   video_references: "Video reference",
   audio_references: "Audio reference",
   input_video: "Source video",
+  input_image: "Source picture",
+  input_audio: "Sound",
+  input_model: "3D model",
+  character_image: "Person",
+  driving_video: "Movement",
+  control_video: "Depth clip",
+  mask: "Mask",
 };
 
 /** Full view of one asset: player, the settings that made it, and what it was made from. */
@@ -34,6 +44,16 @@ export function AssetViewer({ asset: initial, onClose }: { asset: Asset | null; 
   const { data: fresh } = useAsset(initial?.id);
   const asset = fresh ?? initial;
   const { data: lineage } = useLineage(asset?.id);
+  // which characters the take that made it mentioned: asked once (useGeneration polls until it has an answer, which a
+  // deleted take never gives)
+  const madeBy = asset?.generation_id;
+  const { data: made } = useQuery({
+    queryKey: ["generation-request", madeBy],
+    queryFn: () => unwrap(api.GET("/generations/{generation_id}", { params: { path: { generation_id: madeBy! } } })),
+    enabled: Boolean(madeBy),
+    staleTime: Infinity,
+    retry: false,
+  });
   const patch = usePatchAsset();
   const remove = useDeleteAsset();
   const reveal = useRevealAsset();
@@ -73,7 +93,7 @@ export function AssetViewer({ asset: initial, onClose }: { asset: Asset | null; 
       {asset && (
         <div className="grid h-full grid-cols-1 md:grid-cols-[1fr_340px]">
           <div className="flex min-h-0 items-center justify-center bg-black">
-            {asset.kind === "video" ? (
+            {asset.kind === "video" || asset.kind === "mask_video" ? (
               <video
                 key={asset.id}
                 src={mediaUrl(asset.proxy_url ?? asset.url)}
@@ -85,9 +105,12 @@ export function AssetViewer({ asset: initial, onClose }: { asset: Asset | null; 
               />
             ) : asset.kind === "audio" ? (
               <audio src={mediaUrl(asset.url)} controls className="w-4/5" />
-            ) : (
+            ) : pictureOf(asset) ? (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={mediaUrl(asset.url)} alt={asset.title ?? ""} className="max-h-full max-w-full object-contain" />
+              <img src={asset.kind === "image" || asset.kind === "mask" ? mediaUrl(asset.url) : pictureOf(asset)}
+                   alt={asset.title ?? ""} className="max-h-full max-w-full object-contain" />
+            ) : (
+              <p className="p-6 text-center text-sm text-muted">{ASSET_KIND[asset.kind] ?? asset.kind}. It has no picture; download it to open it.</p>
             )}
           </div>
 
@@ -151,6 +174,8 @@ export function AssetViewer({ asset: initial, onClose }: { asset: Asset | null; 
                   {meta.original_filename && <FragmentRow label="File" value={meta.original_filename} />}
                 </dl>
               </section>
+
+              <LikenessChecks asset={asset} mentions={made?.request.mentions} title="Likeness" />
 
               {lineage && lineage.parents.length > 0 && (
                 <section>
@@ -300,12 +325,14 @@ function LineageThumb({ id, relation }: { id: string; relation: string }) {
   return (
     <li className="w-20">
       <div className="aspect-square overflow-hidden rounded-[var(--radius-frame)] bg-raised">
-        {data && (
+        {data && (pictureOf(data) ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={mediaUrl(data.thumb_url ?? data.url)} alt="" className="size-full object-cover" />
-        )}
+          <img src={pictureOf(data)} alt="" className="size-full object-cover" />
+        ) : (
+          <span className="grid size-full place-items-center text-2xs text-muted">{ASSET_KIND[data.kind] ?? data.kind}</span>
+        ))}
       </div>
-      <p className="mt-1 truncate text-2xs text-faint">{RELATION_LABEL[relation] ?? relation}</p>
+      <p className="mt-1 truncate text-2xs text-faint">{RELATION_LABEL[relation] ?? relation.replace(/_/g, " ")}</p>
     </li>
   );
 }

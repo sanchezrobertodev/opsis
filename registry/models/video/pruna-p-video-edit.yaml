@@ -41,7 +41,7 @@ routes:
       rates:
         - {usd: 0.045}
         - {when: {draft: true}, usd: 0.025}
-      verified: 2026-10-06
+      verified: 2026-12-23
       source: https://www.runpod.io/blog/getting-started-with-pruna-p-video-edit-using-a-public-endpoint
     timeout_s: 1800
     output: {path: output.result, kind: video}

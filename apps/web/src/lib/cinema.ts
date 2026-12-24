@@ -5,11 +5,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import type { Direction } from "@/components/create/DirectorPanel";
 import { api, isActive, unwrap } from "./api";
-import type { Cut } from "./cut";
+import { allShots, type Cut } from "./cut";
 
-export type ProjectSummary = Schemas["ProjectSummary"];
-export type Project = Schemas["ProjectOut"];
-export type Revision = Schemas["RevisionOut"];
 export type Take = Schemas["TakeOut"];
 
 /** One spoken line; voice_id overrides the speaker's own voice. */
@@ -37,6 +34,10 @@ export type CinemaSettings = {
   model_params: Record<string, unknown>;
   image_model_id: string;
   lipsync_model_id: string;
+  /** Voices each line a take doesn't speak itself. */
+  voice_model?: string;
+  /** characters: every speaker keeps their own voice; model: models that speak use their own voices. */
+  dialogue_voices?: "characters" | "model";
   aspect_ratio: string;
   resolution: string;
   direction: Direction;
@@ -61,10 +62,7 @@ export function newShot(partial: Partial<Shot> = {}): Shot {
   };
 }
 
-export function allShots(doc: CinemaDoc): { scene: Scene; shot: Shot; index: number }[] {
-  let index = 0;
-  return doc.scenes.flatMap((scene) => scene.shots.map((shot) => ({ scene, shot, index: ++index })));
-}
+export { allShots }; // kept in cut.ts, so it loads in node tests without this file's imports
 
 /** The film's first shot can't continue anything; after a move it opens on a cut. */
 function openOnCut(doc: CinemaDoc): CinemaDoc {
@@ -213,7 +211,6 @@ export function usePlanShots(id: string) {
 }
 
 export type ProposedCharacter = Schemas["ProposedCharacter"];
-export type CastMember = Schemas["CastMember"];
 
 /** Save a plan's proposed characters as Elements; returns the scenes with their mentions pointed at them. */
 export function useSaveCast(id: string) {

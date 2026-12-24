@@ -16,6 +16,8 @@ from studio import keys as provider_keys
 from studio.api import auth, mcp_tools
 from studio.api.routers import (
     assets,
+    characters,
+    codex,
     director,
     elements,
     faceless,
@@ -42,20 +44,27 @@ from studio.registry.loader import get_registry_holder
 from studio.worker.app import app as queue_app
 
 log = logging.getLogger("studio.api")
+logging.getLogger("httpx").setLevel(logging.WARNING)  # the MCP server turns INFO on: a line per ComfyUI check otherwise
 
 
 async def _watch_registry() -> None:
-    """Dev convenience: edit registry YAML and the API picks it up; a broken file keeps the last good copy."""
-    from watchfiles import awatch
-
+    """Tells open pages when the registry changes. `current` re-reads changed files at most once per `check_every`,
+    yours too, in a folder made since the start; a broken file keeps the last good copy."""
     holder = get_registry_holder()
-    async for _ in awatch(holder.root):
-        ok = holder.reload()
-        hub.publish({
-            "id": None, "topic": "system",
-            "type": "system.registry_reloaded" if ok else "system.registry_error",
-            "payload": {"hash": holder.current.hash, "errors": holder.last_error},
-        })
+    seen = holder.reloads
+    while True:
+        await asyncio.sleep(holder.check_every)
+        try:
+            reg = holder.current
+            if holder.reloads != seen:
+                seen = holder.reloads
+                hub.publish({
+                    "id": None, "topic": "system",
+                    "type": "system.registry_error" if holder.last_error else "system.registry_reloaded",
+                    "payload": {"hash": reg.hash, "errors": holder.last_error},
+                })
+        except Exception:  # one bad pass (a file gone mid-check) mustn't stop the next ones
+            log.exception("registry watch failed; trying again")
 
 
 @asynccontextmanager
@@ -76,14 +85,14 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(
     title="Opsis API",
-    version="0.1.0",
+    version="0.6.0",
     lifespan=lifespan,
     description="Self-hosted AI video studio: model registry, generations, assets and live events.",
 )
 MAX_BODY_BYTES = MAX_UPLOAD_BYTES + (16 << 20)  # the largest upload plus the form around it
 MAX_JSON_BYTES = 16 << 20  # any other body, which is read into memory whole
 # the routes that take files, which the form parser spools to disk; any other route reads a body whole, whatever its type
-FILE_ROUTES = re.compile(r"/uploads|/projects/[^/]+/renders/[^/]+/frames")
+FILE_ROUTES = re.compile(r"/uploads|/elements/import|/projects/[^/]+/renders/[^/]+/frames")
 _web = get_settings().web_origin
 # 127.0.0.1 is the same dev web app as localhost; a deployed API trusts only its own web app
 ORIGINS = [_web, *(["http://127.0.0.1:3000"] if _web.startswith("http://localhost") else [])]
@@ -157,6 +166,7 @@ async def _illegal(_: Request, exc: IllegalTransition) -> JSONResponse:
 app.include_router(registry.router)
 app.include_router(director.router)
 app.include_router(elements.router)
+app.include_router(characters.router)
 app.include_router(presets.router)
 app.include_router(templates.router)
 app.include_router(llm.router)
@@ -171,4 +181,5 @@ app.include_router(auth.router)
 app.include_router(keys.router)
 app.include_router(model_storage.router)
 app.include_router(local_engine.router)
+app.include_router(codex.router)
 app.router.routes.append(mcp_tools.route)  # the MCP server, for the Claude apps

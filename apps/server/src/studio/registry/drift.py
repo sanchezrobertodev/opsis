@@ -8,7 +8,8 @@ baselines in `registry/provider-schemas/` keep. Checks:
 - route vs schema: fields a route sends that the endpoint doesn't take, required fields it never sends, and enum
   values it can send that the endpoint rejects (works offline against a baseline too, see the contract tests);
 - live vs baseline: fields added, removed or changed since the baseline was taken;
-- endpoints that are gone (404, or a model missing from a provider's list) or marked deprecated.
+- endpoints that are gone (404, or a model missing from a provider's list) or marked deprecated;
+- what fal's model pages say about an endpoint it is about to remove (its schema doesn't), unless the route has a `sunset`.
 Only schema documents are read; nothing here submits a job or costs anything.
 """
 
@@ -170,11 +171,23 @@ class Source:
     async def summary(self, target: Target, fetch: Fetch, settings: Any) -> Summary:
         raise NotImplementedError
 
+    async def ending(self, target: Target, fetch: Fetch) -> str | None:
+        """What the provider says about removing this endpoint soon, where it isn't in the schema."""
+        return None
+
 
 class FalSource(Source):
     """fal publishes a queue OpenAPI per endpoint; anyone can read it."""
 
     checks_output = True
+    PAGE = "https://fal.ai/models/"  # + the endpoint; the price check reads its price text from the same download
+    # the page's data is JSON inside a script's string, so its quotes are escaped
+    NOTICE = re.compile(r'\\"kind\\":\\"deprecation\\".*?\\"message\\":\\"(.*?)\\"')
+
+    async def ending(self, target: Target, fetch: Fetch) -> str | None:
+        status, page = await fetch(self.PAGE + target.endpoint, {})
+        found = self.NOTICE.search(page) if status == 200 and isinstance(page, str) else None
+        return found.group(1) if found else None
 
     async def summary(self, target: Target, fetch: Fetch, settings: Any) -> Summary:
         url = f"https://fal.ai/api/openapi/queue/openapi.json?endpoint_id={target.endpoint}"
@@ -538,7 +551,7 @@ def save_baseline(root: Path, target: Target, summary: Summary) -> None:
     path = baseline_path(root, target)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({"endpoint": target.endpoint, "variant": target.variant, **summary.to_json()},
-                               indent=1, sort_keys=False) + "\n", encoding="utf-8")
+                               indent=1, sort_keys=False) + "\n", encoding="utf-8", newline="\n")
 
 
 async def run(reg: Registry, fetch: Fetch, settings: Any, root: Path, *, providers: set[str] | None = None,
@@ -571,6 +584,8 @@ async def run(reg: Registry, fetch: Fetch, settings: Any, root: Path, *, provide
         report.checked += 1
         for spec, route, mode, t in uses:
             report.attention += check_route(spec, route, mode, live, t, source.checks_output)
+        if (due := [route for _, route, _, _ in uses if route.sunset is None]) and (says := await source.ending(target, fetch)):
+            report.attention += [Finding(route.id, target.slug, f"{target.provider} says: {says}") for route in due]
         old = load_baseline(root, target)
         if old is not None and (changes := diff(old, live)):
             report.changed.append((key, changes))

@@ -3,8 +3,6 @@ import { expect, type Page, test } from "@playwright/test";
 const API = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8400";
 
 test.beforeAll(async ({ request }) => {
-  const health = await (await request.get(`${API}/health`)).json();
-  expect(health.provider_mode, "e2e only runs against the mock provider").toBe("mock");
   // these flows pick clips from the library, so make sure there is one
   const videos = await (await request.get(`${API}/assets?kind=video&limit=1`)).json();
   expect(videos.items.length, "run the create-video e2e first so the library has a clip").toBeGreaterThan(0);

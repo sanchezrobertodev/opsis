@@ -75,7 +75,7 @@ def test_a_multi_shot_takes_shot_prompts_are_what_gets_reworded():
     from studio.pipelines.engine import _texts, _with_texts
 
     step = PipelineStep(key="scene[c1:1]", kind=StepKind.generate, input={
-        "model_id": "kling-3.0", "mode": "multi_shot", "prompt": "",
+        "model_id": "kling-4.0", "mode": "multi_shot", "prompt": "",
         "params": {"duration": 8, "shots": [{"prompt": "a fall", "duration": 4}, {"prompt": "", "duration": 4}]}})
     texts = _texts(step)
     assert texts == [("shots", 0, "a fall")]
@@ -96,3 +96,28 @@ async def test_rewordings_stay_within_their_originals_length(db):
         assert out.prompts == ["a fall Gently worded.", "@mara waits"]  # the mock's rewording, cut to fit
         with pytest.raises(StepFailed, match="kept the prompt"):
             await reword(s, run, ["@mara waits"], "refused")  # type: ignore[arg-type]
+
+
+async def test_a_retry_drops_a_rewording_that_never_ran(client, in_memory_queue):
+    """The run failed (or was canceled) while a refused take waited for its rewording: Retry starts one fresh take for
+    the step, not that take plus a reworded one."""
+    from tests.integration.test_pipelines import drain, get
+
+    from studio.db.models import PipelineRun, RunStatus, StepStatus
+
+    done, gens, step = await _sequence(client, in_memory_queue, "a lighthouse at dusk")
+    assert done["status"] == "succeeded"
+    async with session_scope() as s:
+        st = await s.get(PipelineStep, step.id)
+        st.status, st.error = StepStatus.failed, "canceled"
+        st.input = {**st.input, "_reword": {"reason": "refused"}}
+        run = await s.get(PipelineRun, uuid.UUID(done["id"]))
+        run.status, run.error = RunStatus.failed, "canceled"
+    r = await client.post(f"/pipelines/{done['id']}/retry")
+    assert r.status_code == 200, r.text
+    await drain(in_memory_queue)
+    assert (await get(client, done["id"]))["status"] == "succeeded"
+    async with session_scope() as s:
+        after = (await s.execute(select(Generation).where(Generation.pipeline_step_id == step.id))).scalars().all()
+        assert "_reword" not in (await s.get(PipelineStep, step.id)).input
+    assert len(after) == len(gens) + 1

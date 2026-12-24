@@ -36,6 +36,8 @@ modes:
     medias:
       - {role: start_image, kinds: [image], label: Start frame, required: true}
 
+elements: {strategy: keyframe_first}  # no reference pictures: a mentioned character gets a drawn start frame
+
 routes:
   - id: wan-2.2-5b@comfy_local
     provider: comfy_local

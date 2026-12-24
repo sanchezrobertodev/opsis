@@ -8,9 +8,10 @@ import { ApiError, type Asset, mediaUrl } from "@/lib/api";
 import { cn, usd } from "@/lib/cn";
 import { useDebounced } from "@/lib/hooks";
 import { realParams, type SceneDoc, useSceneProject } from "@/lib/jutsu3d";
-import { useRegistry } from "@/lib/queries";
+import { useModel, useRegistry } from "@/lib/queries";
 import { type RunCreate, useEstimateRun, useProjectRuns, useStartRun } from "@/lib/runs";
 import { Button, Field, Segmented, Select } from "@/components/ui/controls";
+import { defaultModel } from "@/components/create/ModelPicker";
 import { useModelsFor } from "@/components/create/QuickGenerate";
 import { ModelSelect } from "@/components/runs/RunQuote";
 import { renderScene, renderTimes } from "./RenderPanel";
@@ -21,10 +22,11 @@ type Path = "angles" | "depth" | "real";
 /** `film`: the pass of the whole timeline a driven path sends (depth, or the picture for real) */
 type Inputs = { path: Path; stills: Asset[]; film: Asset | null; version: number };
 const PREFERRED: Record<string, string> = {
-  i2v: "kling-3.0", flf2v: "kling-3.0", depth_to_video: "wan-vace-depth", render_to_real: "ltx-2.3-render-to-real",
+  i2v: "kling-4.0", flf2v: "kling-4.0", depth_to_video: "wan-vace-depth", render_to_real: "ltx-2.3-render-to-real",
 };
 const PATH_LABEL: Record<Path, string> = { angles: "Angles", depth: "Depth", real: "Real" };
-const FRAME_MODEL = "nano-banana-2"; // the jutsu3d recipe's own default
+const FRAME_MODEL = "nano-banana-3"; // the jutsu3d recipe's own default
+const MAX_ANGLES = 8; // as many stills as the recipe takes
 
 /**
  * Make the blocked scene real. Angles: stills at the camera's keys are redrawn as finished frames and animated
@@ -48,14 +50,23 @@ export function MakeReal({ doc, handleRef, projectId }: {
   const start = useStartRun();
   const ids = { prompt: useId(), model: useId(), image: useId() };
 
-  const keys = renderTimes(doc, "stills");
+  const everyKey = renderTimes(doc, "stills");
+  const keys = everyKey.slice(0, MAX_ANGLES);
   const ready = inputs?.path === path ? inputs : null;
-  const stillCount = path === "angles" ? keys.length : opening ? 1 : 0;
-  const op = path === "depth" ? "depth_to_video" : path === "real" ? "render_to_real" : stillCount > 1 ? "flf2v" : "i2v";
-  const real = realParams(doc.timeline.duration, doc.timeline.fps);
+  const op = path === "depth" ? "depth_to_video" : path === "real" ? "render_to_real" : keys.length > 1 ? "flf2v" : "i2v";
   const models = (registry?.models ?? []).filter((m) => m.output_type === "video" && m.kind !== "virtual"
-    && m.status !== "shutdown" && m.modes.some((x) => x.ops.includes(op)));
-  const modelId = models.some((m) => m.id === chosen) ? chosen! : (models.find((m) => m.id === PREFERRED[op]) ?? models[0])?.id;
+    && m.modes.some((x) => (op === "i2v" ? x.animates : x.ops.includes(op))));
+  const modelId = models.some((m) => m.id === chosen) ? chosen! : defaultModel(models, PREFERRED[op]);
+  const { data: model } = useModel(modelId);
+  const slots = path === "angles" ? [] : model?.modes.find((m) => m.ops.includes(op))?.medias ?? [];
+  const mustOpen = slots.some((s) => s.role === "start_image" && s.required); // the model takes its look from it
+  const opens = opening || mustOpen;
+  const stillCount = path === "angles" ? keys.length : opens ? 1 : 0;
+  // a long timeline is rendered only as far as the model will go: some are asked for frames, others follow the clip
+  const real = path === "real" && (!model || model.parameters.some((p) => p.name === "num_frames"))
+    ? realParams(doc.timeline.duration, doc.timeline.fps) : null;
+  const longest = real?.seconds ?? slots.find((s) => ["control_video", "input_video"].includes(s.role))?.max_duration_s ?? Infinity;
+  const cut = real ? real.cut : doc.timeline.duration > longest;
 
   const body: RunCreate | null = ready && modelId && prompt.trim() ? {
     recipe: "jutsu3d",
@@ -63,7 +74,7 @@ export function MakeReal({ doc, handleRef, projectId }: {
       project_id: projectId, scene_version: ready.version, path, model_id: modelId, image_model_id: imageModel,
       prompt: prompt.trim(),
       // the scene's shape also sizes the redrawn opening frame; the recipe sends each model only what it takes
-      params: { ...(path === "real" ? real.params : {}), aspect_ratio: doc.settings.aspect_ratio },
+      params: { ...real?.params, aspect_ratio: doc.settings.aspect_ratio },
       stills: ready.stills.map((a) => ({ asset_id: a.id, time: Number(a.metadata?.time ?? 0) })),
       ...(ready.film ? { [path === "real" ? "render_asset_id" : "depth_asset_id"]: ready.film.id } : {}),
     },
@@ -78,14 +89,13 @@ export function MakeReal({ doc, handleRef, projectId }: {
     try {
       const v = project.version;
       if (path === "angles") {
-        const made = await renderScene(handleRef.current, doc, projectId, v, ["beauty"], "stills", setRendering);
+        const made = await renderScene(handleRef.current, doc, projectId, v, ["beauty"], "stills", setRendering, keys);
         setInputs({ path, stills: made.map((m) => m.asset), film: null, version: v });
       } else {
-        // a long timeline is rendered only as far as render-to-real will go (its clip slot takes 20 s)
-        const filmDoc = path === "real" && real.cut ? { ...doc, timeline: { ...doc.timeline, duration: real.seconds } } : doc;
+        const filmDoc = cut ? { ...doc, timeline: { ...doc.timeline, duration: longest } } : doc;
         const film = await renderScene(handleRef.current, filmDoc, projectId, v, [path === "real" ? "beauty" : "depth"], "film",
-                                       (f) => setRendering(opening ? f * 0.9 : f));
-        const first = opening ? await renderScene(handleRef.current, doc, projectId, v, ["beauty"], "stills", undefined, [0]) : [];
+                                       (f) => setRendering(opens ? f * 0.9 : f));
+        const first = opens ? await renderScene(handleRef.current, doc, projectId, v, ["beauty"], "stills", undefined, [0]) : [];
         setInputs({ path, stills: first.map((m) => m.asset), film: film[0]?.asset ?? null, version: v });
       }
     } catch (err) {
@@ -124,14 +134,14 @@ export function MakeReal({ doc, handleRef, projectId }: {
                  onChange={(p) => { setPath(p); setConfirm(null); }} render={(p) => PATH_LABEL[p]} />
       <p className="text-2xs leading-relaxed text-faint">
         {path === "angles"
-          ? `${keys.length} still${keys.length > 1 ? "s" : ""} at the shot camera's keys, each redrawn as a finished frame, then animated ${keys.length > 1 ? "from one to the next" : "from it"}. Key the camera at more moments for more angles.`
-          : path === "depth" ? "The depth pass of the whole timeline steers the model, so motion and shapes follow your blocking exactly."
-          : `The picture pass of the whole timeline is re-rendered as live action, keeping its framing and motion${
-              real.cut ? `; the model makes the first ${real.seconds.toFixed(0)} s` : ""}.`}
+          ? `${keys.length} still${keys.length > 1 ? "s" : ""} at ${everyKey.length > MAX_ANGLES ? `the first ${MAX_ANGLES} of the shot camera's ${everyKey.length} keys` : "the shot camera's keys"}, each redrawn as a finished frame, then animated ${keys.length > 1 ? "from one to the next" : "from it"}.${keys.length < MAX_ANGLES ? " Key the camera at more moments for more angles." : ""}`
+          : (path === "depth" ? "The depth pass of the whole timeline steers the model, so motion and shapes follow your blocking exactly"
+            : "The picture pass of the whole timeline is re-rendered as live action, keeping its framing and motion")
+            + (cut ? `; the model makes the first ${longest.toFixed(0)} s.` : ".")}
       </p>
       {path !== "angles" && (
         <label className="flex items-center gap-2 text-xs text-muted">
-          <input type="checkbox" checked={opening} onChange={(e) => setOpening(e.target.checked)} className="accent-[var(--color-tungsten)]" />
+          <input type="checkbox" checked={opens} disabled={mustOpen} onChange={(e) => setOpening(e.target.checked)} className="accent-[var(--color-tungsten)]" />
           Redraw the first frame and open on it
         </label>
       )}
@@ -172,7 +182,7 @@ export function MakeReal({ doc, handleRef, projectId }: {
       {frames > 0 && (
         <ModelSelect id={ids.image} label="Frames redrawn with" models={imageModels} recommended={FRAME_MODEL}
                      value={imageModel} onChange={(id) => { setImageModel(id); setConfirm(null); }}
-                     tradeoff="Nano Banana 2 keeps the angle and poses at a low price; others differ in look and cost." />
+                     tradeoff="Nano Banana 3 keeps the angle and poses at a low price; others differ in look and cost." />
       )}
       <p className="text-2xs text-muted" aria-live="polite">
         {!ready ? "Render the inputs to see the cost." : !prompt.trim() ? "Describe what it should look like."
@@ -204,7 +214,7 @@ function SceneRuns({ projectId }: { projectId: string }) {
                                                      r.status === "failed" ? "text-fault" : "text-muted")}>
             {["running", "waiting"].includes(r.status) && <LoaderCircle className="size-3 animate-spin text-tungsten" aria-hidden />}
             {r.status === "failed" ? `Failed: ${r.error ?? "see the steps"}` : r.status === "succeeded" ? r.title
-              : `${r.steps_done} of ${r.steps_total} steps`}
+              : r.status === "canceled" ? `Canceled: ${r.title}` : `${r.steps_done} of ${r.steps_total} steps`}
           </Link>
         </li>
       ))}

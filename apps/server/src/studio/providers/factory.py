@@ -18,7 +18,6 @@ _ADAPTERS = {
     "replicate": "studio.providers.replicate:ReplicateAdapter",
     "runway": "studio.providers.runway:RunwayAdapter",
     "elevenlabs": "studio.providers.elevenlabs:ElevenLabsAdapter",
-    "reactor": "studio.providers.reactor:ReactorAdapter",
     "pika": "studio.providers.pika:PikaAdapter",
     "topview": "studio.providers.topview:TopviewAdapter",
     "worldlabs": "studio.providers.worldlabs:WorldLabsAdapter",

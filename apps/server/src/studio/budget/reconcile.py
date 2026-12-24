@@ -31,7 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from studio.config import get_settings
 from studio.db.models import Generation, GenerationAttempt, SpendLedger
-from studio.domain.enums import SPENT, TERMINAL_STATUSES, AttemptStatus, LedgerEntry
+from studio.domain.enums import SPENT, TERMINAL_STATUSES, AttemptStatus, GenStatus, LedgerEntry
 from studio.registry.loader import get_registry
 
 log = logging.getLogger(__name__)
@@ -51,6 +51,51 @@ class Result:
     booked_usd: float = 0.0  # adjustments booked by this run
     outside_usd: float = 0.0  # billed for requests the studio didn't make (not booked)
     detail: str | None = None
+
+
+@dataclass
+class RouteBill:
+    """A route's estimates against its bills: the takes corrected from a bill, what was charged, what was billed."""
+
+    route_id: str
+    count: int
+    charged_usd: float
+    billed_usd: float
+
+    @property
+    def ratio(self) -> float | None:
+        """Billed per dollar estimated (1.10: the bills ran 10% over the estimates)."""
+        return self.billed_usd / self.charged_usd if self.charged_usd else None
+
+
+async def by_route(session: AsyncSession, since: datetime | None = None,
+                   user_id: uuid.UUID | None = None) -> list[RouteBill]:
+    """Each route's corrections from the bills (fal, our RunPod endpoints) since `since`, idle time left out."""
+    q = (select(SpendLedger.route_id, func.count(), func.sum(SpendLedger.basis["charged_usd"].as_float()),
+                func.sum(SpendLedger.basis["billed_usd"].as_float()))
+         .where(SpendLedger.entry_type == LedgerEntry.adjustment, SpendLedger.generation_attempt_id.is_not(None),
+                SpendLedger.basis.has_key("billed_usd"))
+         .group_by(SpendLedger.route_id).order_by(SpendLedger.route_id))
+    if since is not None:
+        q = q.where(SpendLedger.created_at >= since)
+    if user_id is not None:
+        q = q.where(SpendLedger.user_id == user_id)
+    return [RouteBill(route or "?", n, float(charged or 0), float(billed or 0))
+            for route, n, charged, billed in (await session.execute(q)).all()]
+
+
+def bills_text(rows: list[RouteBill], days: int) -> str:
+    """The weekly report's section: each route's estimates against its bills."""
+    lines = [f"# Estimates against bills, last {days} days", ""]
+    if not rows:
+        return "\n".join([*lines, "No take was corrected from a bill (only fal with an admin key and our RunPod "
+                                  "endpoints have bills).", ""])
+    lines += ["| Route | Takes | Estimated | Billed | Bill / estimate |", "|---|---:|---:|---:|---:|"]
+    # furthest off first; a bill with nothing estimated is furthest of all
+    for r in sorted(rows, key=lambda r: abs(r.ratio - 1) if r.ratio is not None else float("inf"), reverse=True):
+        ratio = f"{r.ratio:.2f}" if r.ratio is not None else "no estimate"
+        lines.append(f"| `{r.route_id}` | {r.count} | ${r.charged_usd:.2f} | ${r.billed_usd:.2f} | {ratio} |")
+    return "\n".join([*lines, ""])
 
 
 def _money(x: float | Decimal) -> Decimal:
@@ -119,7 +164,6 @@ async def _fal(session: AsyncSession, c: httpx.AsyncClient, since: datetime, now
         .where(GenerationAttempt.provider == "fal", GenerationAttempt.provider_job_id.is_not(None),
                GenerationAttempt.created_at >= since - timedelta(days=1)))).all()
     attempts = {a.provider_job_id.rsplit("::", 1)[-1]: (a, user, status) for a, user, status in rows}
-    ledger = await _ledger_by_attempt(session, [a.id for a, _, _ in rows])
 
     res = Result(provider="fal", status="ok")
     for rid, usd in billed.items():
@@ -127,9 +171,19 @@ async def _fal(session: AsyncSession, c: httpx.AsyncClient, since: datetime, now
             res.outside_usd += float(usd)
             continue
         attempt, user, status = attempts[rid]
-        if status not in TERMINAL_STATUSES:
+        if status not in TERMINAL_STATUSES and status != GenStatus.unknown:
             continue  # still running or being saved: its charge isn't booked yet, so compare it next time
-        charged, adjusted, when = ledger.get(attempt.id, (Decimal(0), False, None))
+        # settling a take (saving a checked-again result, charging a cancel) locks its generation, then its attempt:
+        # take the same locks and read its status and charges afresh, so a charge and this bill are never both booked
+        status = (await session.execute(select(Generation.status).where(Generation.id == attempt.generation_id)
+                                        .with_for_update())).scalar_one()
+        await session.execute(select(GenerationAttempt.id).where(GenerationAttempt.id == attempt.id).with_for_update())
+        if status not in TERMINAL_STATUSES and status != GenStatus.unknown:
+            continue
+        # an unknown take's bill is booked as it comes (its hold then stops counting): marked checked days later, it
+        # would be past this window, and a take checked again that then finishes keeps this bill, not a second charge
+        charged, adjusted, when = (await _ledger_by_attempt(session, [attempt.id])).get(
+            attempt.id, (Decimal(0), False, None))
         res.checked += 1
         res.billed_usd += float(usd)
         res.charged_usd += float(charged)

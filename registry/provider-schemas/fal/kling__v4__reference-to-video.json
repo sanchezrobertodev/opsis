@@ -1,0 +1,78 @@
+{
+ "endpoint": "kling/v4/reference-to-video",
+ "variant": null,
+ "input": {
+  "aspect_ratio": {
+   "type": "string",
+   "enum": [
+    "auto",
+    "16:9",
+    "9:16",
+    "1:1",
+    "4:3",
+    "3:4",
+    "21:9"
+   ],
+   "default": "16:9"
+  },
+  "duration": {
+   "type": "integer",
+   "default": 5,
+   "minimum": 3,
+   "maximum": 30
+  },
+  "elements": {
+   "type": "array<object<KlingV4Element>>|null",
+   "maxItems": 7
+  },
+  "end_image_url": {
+   "type": "null|string"
+  },
+  "hdr": {
+   "type": "boolean"
+  },
+  "image_urls": {
+   "type": "array<string>|null",
+   "maxItems": 10
+  },
+  "keep_audio": {
+   "type": "boolean"
+  },
+  "middle_image_urls": {
+   "type": "array<string>|null",
+   "maxItems": 8
+  },
+  "multi_prompt": {
+   "type": "array<object<KlingV4Shot>>|null",
+   "minItems": 1
+  },
+  "prompt": {
+   "type": "null|string"
+  },
+  "resolution": {
+   "type": "string",
+   "enum": [
+    "720p",
+    "1080p",
+    "4k"
+   ],
+   "default": "1080p"
+  },
+  "start_image_url": {
+   "type": "null|string"
+  },
+  "video_urls": {
+   "type": "array<string>|null",
+   "maxItems": 5
+  },
+  "voice_ids": {
+   "type": "array<string>|null",
+   "maxItems": 3
+  }
+ },
+ "required": [],
+ "output": [
+  "video"
+ ],
+ "deprecated": false
+}

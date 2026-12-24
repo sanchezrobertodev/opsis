@@ -28,6 +28,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field, model_validator
 
 from studio.db.models import StepKind
+from studio.director.elements import SLUG
 from studio.faceless.catalog import get_catalog
 from studio.faceless.writer import (
     LINES_PER_SECTION,
@@ -53,9 +54,9 @@ from studio.pipelines.recipes.common import (
     text_mode,
     with_param,
 )
-from studio.pipelines.recipes.vlog import SLUG, frame_mode
+from studio.pipelines.recipes.vlog import frame_mode
 from studio.registry.loader import Registry
-from studio.registry.schema import Mode, ModelSpec
+from studio.registry.schema import EnumParam, Mode, ModelSpec
 
 
 class FacelessInput(BaseModel):
@@ -73,9 +74,9 @@ class FacelessInput(BaseModel):
     notes: str = Field("", max_length=1000, description="Guidance for the writer")
     voice_model: str = "eleven-v4"
     voice: dict[str, Any] = Field(default_factory=dict, description="Voice model params, e.g. voice_id and tier")
-    image_model: str = "nano-banana-2"
+    image_model: str = "nano-banana-3"
     image_params: dict[str, Any] = {}
-    video_model: str = "kling-3.0"
+    video_model: str = "kling-4-flash"
     video_params: dict[str, Any] = {}
     music: bool = True
     music_model: str = "eleven-music"
@@ -204,7 +205,7 @@ class FacelessRecipe(Recipe):
             # sound on a switch, or always (H3: tagged audio), like `llm/enhance.py`
             elif inp.clip_sound and spec.param("generate_audio") is None and "audio" not in spec.tags:
                 errors.append(f"{spec.name} makes clips without sound; turn clip sound off or pick a model with "
-                              "its own sound (Kling 3.0, Seedance 2.5, Veo 3.1)")
+                              "its own sound (Kling 4.0, Seedance 2.6, Veo 3.1)")
         # a star and clip sound apply where they can: a song draws no star (yet) and stills have no sound of their own
         if inp.character and inp.format != "song":
             image = reg.model(inp.image_model)
@@ -293,7 +294,7 @@ class FacelessRecipe(Recipe):
     def _clip_params(self, inp: FacelessInput, reg: Registry, seconds: float) -> dict[str, Any]:
         spec = reg.models[inp.video_model]
         params = clip_params(spec, inp.aspect_ratio, seconds, inp.video_params)
-        if inp.clip_sound and inp.format == "motion":  # priced too: native audio costs more on some models (Kling)
+        if inp.clip_sound and inp.format == "motion":  # priced too: native audio costs more on some models (Veo)
             params = with_param(spec, start_frame_mode(spec).id, params, "generate_audio", True)  # type: ignore[union-attr]
         return params
 
@@ -411,8 +412,10 @@ class FacelessRecipe(Recipe):
 
     def _voice_params(self, inp: FacelessInput, reg: Registry, theme: Any) -> dict[str, Any]:
         params = dict(inp.voice)
-        if "voice_id" not in params and reg.models[inp.voice_model].param("voice_id") is not None:
-            params["voice_id"] = theme.voice_id
+        voices = reg.models[inp.voice_model].param("voice_id")
+        if isinstance(voices, EnumParam):
+            voice = params.get("voice_id") or theme.voice_id
+            params["voice_id"] = voices.replaced.get(voice, voice)
         return params
 
     def _length(self, inp: FacelessInput, voices: list[dict[str, Any] | None], voice_keys: tuple[str, ...],

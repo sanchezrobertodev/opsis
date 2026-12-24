@@ -151,6 +151,8 @@ def _coerce_shots(param: ShotsParam, value: Any) -> list[dict[str, Any]]:
             raise ValueError(f"shot {i}: duration must be a number of seconds") from None
         if not param.min_shot_s <= seconds <= param.max_shot_s:
             raise ValueError(f"shot {i} must last {param.min_shot_s:g} to {param.max_shot_s:g} s")
+        if param.max_shot_chars and len(str(shot["prompt"]).strip()) > param.max_shot_chars:
+            raise ValueError(f"shot {i}: a shot's description can be at most {param.max_shot_chars} characters")
         clean: dict[str, Any] = {"prompt": str(shot["prompt"]).strip(), "duration": round(seconds, 2)}
         if isinstance(shot.get("direction"), dict) and shot["direction"]:
             clean["direction"] = shot["direction"]
@@ -259,6 +261,10 @@ def normalize(
                     errors.append("Write the song's sections.")
                 continue
             raw = param.default
+        if isinstance(param, EnumParam) and str(raw) in param.replaced:
+            raw = param.replaced[str(raw)]
+            warnings.append(f"The saved {(param.label or name).lower()} is no longer available; "
+                            f"{param.labels.get(raw, raw)} is used instead")
         try:
             value = _coerce(param, raw)
         except (TypeError, ValueError) as exc:
@@ -342,7 +348,7 @@ def normalize(
                 errors.append(f"{slot.label or slot.role} must be at least {slot.min_fps:g} fps; this one is "
                               f"{ref.fps:g} fps (raise its frame rate first)")
 
-    for rule in spec.rules:  # inputs some settings can't take (OmniHuman at 1080p: 30 s of audio; Marble: 4 pictures)
+    for rule in spec.rules:  # inputs some settings can't take (Kling 4.0: 30 s of reference clips; Marble: 4 pictures)
         context = {**out, "mode": mode_id}
         if (rule.max_input_seconds or rule.max_inputs) and all(
                 context.get(k) in (v if isinstance(v, list) else [v]) for k, v in rule.when.items()):

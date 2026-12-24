@@ -1,9 +1,11 @@
 [Unit]
 Description=Opsis off-site copy of media and database dumps (Taildrop to another device)
+OnFailure=opsis-alert@%N.service
 After=network-online.target
 
 [Service]
 Type=oneshot
+TimeoutStartSec=4h
 ExecStart=@APP_DIR@/infra/server/offsite.sh
 StandardOutput=append:@APP_DIR@/data/logs/offsite.log
 StandardError=append:@APP_DIR@/data/logs/offsite.log

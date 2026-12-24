@@ -11,6 +11,7 @@ import { useDebounced } from "@/lib/hooks";
 import { useAsset, useGeneration, useRegistry } from "@/lib/queries";
 import { type RunCreate, useEstimateRun, useStartRun } from "@/lib/runs";
 import { MediaSlotField } from "@/components/create/MediaSlots";
+import { defaultModel } from "@/components/create/ModelPicker";
 import { Button, Field, Segmented, Slider, Switch } from "@/components/ui/controls";
 import { MaskEditor, type Selection } from "./MaskEditor";
 
@@ -48,10 +49,11 @@ export function Swap() {
   const [feather, setFeather] = useState(4);
   const [confirm, setConfirm] = useState<number | null>(null);
 
-  // models that change one object in a clip by instruction
-  const editors = (registry?.models ?? []).filter((m) => m.output_type === "video" && m.modes.some(
-    (x) => x.ops.includes("object_replace") && x.ops.includes("instruction_edit")));
-  const models = chosen ?? editors.slice(0, 1).map((m) => m.id);
+  // models that change one object in a clip, by instruction or inside the mask
+  const editors = (registry?.models ?? []).filter((m) => m.output_type === "video"
+    && m.modes.some((x) => x.ops.includes("object_replace")));
+  const first = defaultModel(editors, "kling-4-flash");
+  const models = chosen ?? (first ? [first] : []);
 
   const ready = video && maskId && selection && models.length > 0 && (action === "remove" || prompt.trim());
   const body: RunCreate | null = ready

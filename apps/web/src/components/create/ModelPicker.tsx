@@ -14,9 +14,20 @@ const VENDORS: Record<string, string> = {
   minimax: "MiniMax",
   runway: "Runway",
   luma: "Luma",
-  bfl: "Black Forest Labs",
+  "black-forest-labs": "Black Forest Labs",
   lightricks: "Lightricks",
-  xai: "xAI",
+  openai: "OpenAI",
+  elevenlabs: "ElevenLabs",
+  worldlabs: "World Labs",
+  fal: "fal",
+  meigen: "MeiGen",
+  pixverse: "PixVerse",
+  pruna: "Pruna AI",
+  speridlabs: "Sperid Labs",
+  sync: "Sync Labs",
+  topaz: "Topaz Labs",
+  veed: "VEED",
+  local: "This computer",
   opsis: "Studio layer",
 };
 
@@ -39,6 +50,21 @@ function price(m: ModelSummary): string | null {
 }
 
 const isOpen = (m: ModelSummary) => m.license_tier.startsWith("open");
+
+/** The model a form starts on: one this computer can run now for free when there is one, else the form's pick. */
+export function defaultModel(models: ModelSummary[], preferred?: string): string | undefined {
+  return (models.find((m) => m.id === preferred && m.local_ready) ?? models.find((m) => m.local_ready)
+    ?? models.find((m) => m.id === preferred) ?? models[0])?.id;
+}
+
+const local = (m: ModelSummary) => (m.local_ready ? 2 : m.runs_on === "local" ? 1 : 0);
+
+/** Models as plain select options: the ones ready on this computer first, each marked free, not set up, or paid. */
+export function modelOptions(models: ModelSummary[]) {
+  const note = ["paid", "free, not set up yet", "free on your GPU"];
+  return [...models].sort((a, b) => local(b) - local(a))
+    .map((m) => ({ value: m.id, label: `${m.name} · ${note[local(m)]}` }));
+}
 
 export function ModelPicker({
   models,

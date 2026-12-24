@@ -23,8 +23,9 @@ from studio.director.compiler import (
     CastEmotion,
     MoveChoice,
     ShotDirection,
+    handle_of,
 )
-from studio.director.elements import MENTION
+from studio.director.elements import MENTION, MENTION_LOOK
 from studio.director.library import DirectorLibrary, get_library
 from studio.llm.client import LLMResult, model_for, structured
 
@@ -86,6 +87,12 @@ class ProposedCharacter(BaseModel):
     name: str
     description: str
 
+
+def cast_text(cast: list[tuple[str, str]]) -> str:
+    """The cast for Claude, a member to a line: `@handle: who they are`, their profile's lines indented under it."""
+    return "Cast (use these handles):\n" + "\n".join(f"- @{slug}: {desc}".replace("\n", "\n  ") for slug, desc in cast)
+
+
 SYSTEM = """You are a film director breaking a script into a shot list for AI video generation.
 
 Each shot is one continuous camera setup of 3 to 10 seconds that a video model renders on its own. For every shot:
@@ -119,7 +126,7 @@ async def plan_shots(session: AsyncSession, user_id: uuid.UUID, *, script: str, 
     cast = cast or []
     prompt = "\n".join(line for line in [
         f"Logline: {logline}" if logline else "",
-        "Cast (use these handles): " + "; ".join(f"@{slug}: {desc}" for slug, desc in cast) if cast else "",
+        cast_text(cast) if cast else "",
         NEW_PEOPLE,
         f"Shot budget: at most {max_shots} shots in total.",
         f"Director's notes: {notes}" if notes else "",
@@ -153,13 +160,13 @@ def _texts(shot: Shot) -> list[str]:
 
 
 def _unmention(scene: Scene, known: set[str]) -> Scene:
-    """An @handle nobody has (neither the cast nor a proposed character) becomes a plain word."""
+    """An @handle nobody has (neither the cast nor a proposed character) becomes a plain word, without its look."""
     def fix(text: str) -> str:
-        return MENTION.sub(lambda m: m.group(0) if m.group(1).lower() in known else m.group(1), text)
+        return MENTION_LOOK.sub(lambda m: m.group(0) if m.group(1).lower() in known else m.group(1), text)
 
     shots = []
     for shot in scene.shots:
-        emotions = [e for e in shot.direction.cast_emotions if e.who.lstrip("@").lower() in known]
+        emotions = [e for e in shot.direction.cast_emotions if (handle_of(e.who) or e.who.strip().lower()) in known]
         shots.append(shot.model_copy(update={
             "action": fix(shot.action), "lines": [x.model_copy(update={"who": fix(x.who)}) for x in shot.lines],
             "direction": shot.direction.model_copy(update={"cast_emotions": emotions})}))
@@ -183,7 +190,7 @@ def to_scenes(plan: ShotPlan, lib: DirectorLibrary, max_shots: int) -> tuple[lis
                 warnings.append(f"unknown camera moves dropped: {', '.join(dropped)}")
             feelings: dict[str, CastEmotion] = {}
             for e in p.emotions:
-                who = "@" + e.who.strip().lstrip("@").lower()
+                who = "@" + (handle_of("@" + e.who.strip().lstrip("@")) or "")  # the person: no look, one feeling
                 if lib.look("emotions", e.emotion) and len(who) > 1:
                     feelings.setdefault(who, CastEmotion(who=who, emotion=e.emotion))
             direction = ShotDirection(

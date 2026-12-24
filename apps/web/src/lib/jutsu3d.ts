@@ -47,15 +47,17 @@ export const KIND_LABEL: Record<ObjectKind, string> = {
 
 export { newId };
 
+export const MAX_NAME = 80; // SceneObject.name
+
 export function newObject(kind: ObjectKind, partial: Partial<SceneObject> = {}): SceneObject {
   const lift = kind === "plane" || kind === "mannequin" || kind === "model" || kind === "world" ? 0 : kind === "camera" ? 1.6
     : LIGHTS.includes(kind) ? 3 : 0.5;
   return {
-    id: newId(kind === "camera" ? "c" : LIGHTS.includes(kind) ? "l" : "o"), kind, name: KIND_LABEL[kind],
+    id: newId(kind === "camera" ? "c" : LIGHTS.includes(kind) ? "l" : "o"), kind,
     transform: { position: [0, lift, kind === "camera" ? 5 : 0], rotation: [0, 0, 0], scale: [1, 1, 1] },
     color: LIGHTS.includes(kind) ? "#fff4e0" : kind === "mannequin" ? "#d9cbb8" : "#b8b8b8", visible: true,
     asset_id: null, pose: {}, intensity: kind === "sun" ? 2.5 : kind === "camera" ? 1 : 20, target: [0, 1, 0],
-    focal_length: 35, ...partial,
+    focal_length: 35, ...partial, name: (partial.name ?? KIND_LABEL[kind]).slice(0, MAX_NAME),
   };
 }
 
@@ -116,7 +118,7 @@ export function duplicateObject(id: string) {
   const o = useScene.getState().doc?.objects.find((x) => x.id === id);
   if (!o) return;
   const [x, y, z] = o.transform.position;
-  addObject({ ...structuredClone(o), id: newId(o.id[0]), name: `${o.name} copy`,
+  addObject({ ...structuredClone(o), id: newId(o.id[0]), name: `${o.name} copy`.slice(0, MAX_NAME),
               transform: { ...o.transform, position: [x + 0.5, y, z + 0.5] } });
 }
 

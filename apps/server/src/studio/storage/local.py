@@ -30,6 +30,8 @@ class LocalDiskStorage:
                 os.replace(src, dest)
             except OSError:
                 shutil.move(str(src), dest)
+            # a move keeps the file's old time; the off-site copy (offsite.sh) sends files newer than its last run
+            os.utime(dest)
         else:
             shutil.copyfile(src, dest)
         return dest.stat().st_size

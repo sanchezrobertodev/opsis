@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { mediaUrl } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { useCreateProject, useProjects } from "@/lib/cinema";
-import { Button, Dialog } from "@/components/ui/controls";
+import { Button, Dialog, LoadFailed } from "@/components/ui/controls";
 import { ConfirmDelete, PickableLink, reportRemoval, SelectButton, SelectionBar, useSelection } from "@/components/ui/Selection";
 import { useDeleteProjects } from "@/lib/queries";
 import { WHEN } from "@/components/runs/Runs";
@@ -16,7 +16,7 @@ import { GLASS_CARD, Lit } from "@/components/ui/Glass";
 /** Your films: open one, or start a new one from a title. */
 export function CinemaProjects() {
   const router = useRouter();
-  const { data: projects, isLoading } = useProjects();
+  const { data: projects, isLoading, error, refetch } = useProjects();
   const create = useCreateProject();
   const [naming, setNaming] = useState(false);
   const [title, setTitle] = useState("");
@@ -65,7 +65,8 @@ export function CinemaProjects() {
                         onNone={() => selection.set([])} onDelete={() => setConfirming(true)} onDone={selection.stop} />
         </div>
       )}
-      {!isLoading && !projects?.length && (
+      {!isLoading && error && !projects && <LoadFailed what="your films" error={error} retry={refetch} />}
+      {!isLoading && !error && !projects?.length && (
         <div className="flex max-w-5xl flex-col items-start gap-3 rounded-[var(--radius-panel)] bg-panel p-8">
           <Clapperboard className="size-6 text-tungsten" aria-hidden />
           <p className="text-sm text-chalk">No films yet.</p>

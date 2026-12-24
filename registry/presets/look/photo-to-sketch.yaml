@@ -2,7 +2,7 @@ id: photo-to-sketch
 name: Photo to sketch
 summary: Redraw any photo as a pencil, ink or charcoal drawing.
 category: look
-model_id: nano-banana-2
+model_id: nano-banana-3
 mode: edit
 inputs:
   - {role: image_references, label: Your photo}

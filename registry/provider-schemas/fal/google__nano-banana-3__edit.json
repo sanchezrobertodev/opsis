@@ -1,0 +1,137 @@
+{
+ "endpoint": "google/nano-banana-3/edit",
+ "variant": null,
+ "input": {
+  "aspect_ratio": {
+   "type": "null|string",
+   "enum": [
+    "auto",
+    "21:9",
+    "16:9",
+    "3:2",
+    "4:3",
+    "5:4",
+    "1:1",
+    "4:5",
+    "3:4",
+    "2:3",
+    "9:16",
+    "4:1",
+    "1:4",
+    "8:1",
+    "1:8"
+   ],
+   "default": "auto"
+  },
+  "background": {
+   "type": "string",
+   "enum": [
+    "auto",
+    "transparent",
+    "opaque"
+   ],
+   "default": "auto"
+  },
+  "enable_image_search": {
+   "type": "boolean"
+  },
+  "enable_web_search": {
+   "type": "boolean"
+  },
+  "image_size": {
+   "type": "null|object<ImageSize>|string",
+   "enum": [
+    "square_hd",
+    "square",
+    "portrait_4_3",
+    "portrait_16_9",
+    "landscape_4_3",
+    "landscape_16_9"
+   ]
+  },
+  "image_urls": {
+   "type": "array<string>"
+  },
+  "limit_generations": {
+   "type": "boolean",
+   "default": true
+  },
+  "mask_url": {
+   "type": "null|string"
+  },
+  "num_images": {
+   "type": "integer",
+   "default": 1,
+   "minimum": 1,
+   "maximum": 4
+  },
+  "output_format": {
+   "type": "string",
+   "enum": [
+    "jpeg",
+    "png",
+    "webp"
+   ],
+   "default": "png"
+  },
+  "pdf_url": {
+   "type": "null|string"
+  },
+  "prompt": {
+   "type": "string"
+  },
+  "resolution": {
+   "type": "string",
+   "enum": [
+    "1K",
+    "2K",
+    "4K",
+    "8K"
+   ],
+   "default": "1K"
+  },
+  "safety_tolerance": {
+   "type": "string",
+   "enum": [
+    "1",
+    "2",
+    "3",
+    "4",
+    "5",
+    "6"
+   ],
+   "default": "4"
+  },
+  "seed": {
+   "type": "integer|null"
+  },
+  "sync_mode": {
+   "type": "boolean"
+  },
+  "system_prompt": {
+   "type": "string",
+   "default": ""
+  },
+  "thinking_level": {
+   "type": "null|string",
+   "enum": [
+    "minimal",
+    "medium",
+    "high"
+   ],
+   "default": "medium"
+  },
+  "video_url": {
+   "type": "null|string"
+  }
+ },
+ "required": [
+  "prompt"
+ ],
+ "output": [
+  "description",
+  "images",
+  "usage"
+ ],
+ "deprecated": false
+}

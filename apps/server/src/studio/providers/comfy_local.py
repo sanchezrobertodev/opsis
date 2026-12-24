@@ -40,6 +40,7 @@ from studio.providers.comfy_workflows import (
     fresh_seed,
     load_template,
     model_files,
+    registry_workflow_dirs,
     retime_clip,
     unavailable_choices,
 )
@@ -57,7 +58,7 @@ class ComfyLocalAdapter(ProviderAdapter):
     def __init__(self, base_url: str | None = None, workflows_dir: Path | None = None) -> None:
         settings = get_settings()
         self.base = (base_url or settings.comfyui_url).rstrip("/")
-        self.workflows_dir = workflows_dir or settings.comfyui_workflows_dir
+        self.workflows_dir = workflows_dir
 
     async def reachable(self) -> bool:
         from studio.providers.local_status import comfy_stats
@@ -67,7 +68,7 @@ class ComfyLocalAdapter(ProviderAdapter):
     # ------------------------------------------------------------------ http
 
     def _client(self, timeout: float = 30.0) -> httpx.AsyncClient:
-        return httpx.AsyncClient(base_url=self.base, timeout=timeout)
+        return httpx.AsyncClient(base_url=f"{self.base}/api", timeout=timeout)  # bare paths are deprecated in 0.50
 
     def _offline(self) -> ProviderError:
         return ProviderError(
@@ -127,7 +128,7 @@ class ComfyLocalAdapter(ProviderAdapter):
             if gb and gb < route.min_vram_gb - 0.5:  # cards report a little under their size (a 16 GB one 15.9)
                 return f"needs a GPU with {route.min_vram_gb:g} GB of memory; ComfyUI's has {gb:.0f} GB"
         try:
-            template = load_template(self.workflows_dir, route.modes[mode].endpoint)
+            template = load_template(self.workflows_dir or registry_workflow_dirs(), route.modes[mode].endpoint)
         except (FileNotFoundError, ValueError):
             return None  # the registry lint reports broken templates
         info = await self._object_info({n.get("class_type", "") for n in template.graph.values()})
@@ -135,15 +136,17 @@ class ComfyLocalAdapter(ProviderAdapter):
             return None
         files = model_files()
         classes, missing = unavailable_choices(template, info, files, _picked(route, mode, template))
+        setup = f"setup_local.py --model {route.id.partition('@')[0]}"
         if classes:
+            if pack := template.map.pack:  # its node names say less than the pack's
+                return f"ComfyUI lacks the {pack.name} node pack; install it ({pack.url}), or run {setup}"
             return f"ComfyUI has no {', '.join(classes)} node; update ComfyUI to 0.34 or newer"
         if not missing:
             return None
         size = sum(files[name].get("bytes", 0) for name in missing if name in files)
         groups = download_groups(missing, files)
         more = f" and {len(missing) - 1} more model files" if len(missing) > 1 else ""
-        how = (f"; get them with fetch_models.py --local --group {' --group '.join(groups)}" if groups
-               else "; see the README's \"Open models on your GPU\"")
+        how = f"; get them with {setup}" if groups else "; see the README's \"Open models on your GPU\""
         return f"ComfyUI is missing {missing[0]}{more}{f' ({size / 1e9:.1f} GB)' if size else ''}{how}"
 
     async def stage_inputs(self, route: Route, media: list[ResolvedMedia]) -> dict[str, Any]:
@@ -178,7 +181,7 @@ class ComfyLocalAdapter(ProviderAdapter):
         return staged
 
     async def submit(self, route: Route, endpoint: str, payload: dict[str, Any], *, client_ref: str) -> SubmitResult:
-        template = load_template(self.workflows_dir, endpoint)
+        template = load_template(self.workflows_dir or registry_workflow_dirs(), endpoint)
         values = {**payload, "filename_prefix": f"opsis/{time.strftime('%Y-%m-%d')}/{client_ref[:8]}"}
         fresh_seed(template, values)
         graph, warnings = template.render(values)

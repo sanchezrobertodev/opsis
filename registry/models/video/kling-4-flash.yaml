@@ -1,0 +1,113 @@
+# yaml-language-server: $schema=../../schema/model.schema.json
+# Verified 2026-12-23: Runway's OpenAPI (kling_4_flash) and fal's per-endpoint OpenAPI (kling/v4/flash).
+id: kling-4-flash
+name: Kling 4 Flash
+family: kling
+vendor: kuaishou
+description: >-
+  Kling 4.0's faster, cheaper tier: 3–20 second clips at 720p with native sound, from text, a start frame or reference
+  pictures and clips. It also edits a clip from words.
+output_type: video
+status: active
+license_tier: commercial_api
+tags: [fast, references, edit, audio]
+prompt: {max_chars: 26000, dialect: kling}
+aspect_ratios: &aspects ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9", "auto"]
+duration: {min: 3, max: 20, default: 5}
+
+parameters:
+  - {name: duration, label: Duration (s), type: int, min: 3, max: 20, default: 5, ui: slider,
+     modes: [t2v, i2v, reference]}
+  - {name: resolution, label: Resolution, type: enum, options: ["720p"], default: "720p", ui: segmented}
+  - {name: aspect_ratio, label: Aspect, type: enum, options: *aspects, default: "16:9", ui: aspect,
+     modes: [t2v, reference], help: "Auto lets the model choose the shape (Runway only)."}
+  - {name: keep_audio, label: Keep the sound, type: bool, default: true, modes: [edit]}
+
+modes:
+  - id: t2v
+    label: Text to video
+    ops: [t2v]
+  - id: i2v
+    label: Image to video
+    ops: [i2v]
+    medias:
+      - {role: start_image, kinds: [image], label: Start frame, required: true}
+  - id: reference
+    label: References
+    ops: [multi_ref]
+    medias:
+      - {role: image_references, kinds: [image], label: Pictures to keep, max: 10}
+      - {role: video_references, kinds: [video], label: "Clips (3–20 s each)", max: 5, min_duration_s: 3, max_duration_s: 20}
+  - id: edit
+    label: Edit a video
+    ops: [instruction_edit, restyle, relight, object_replace]
+    medias:
+      - {role: input_video, kinds: [video], label: Clip to edit, required: true, min_duration_s: 3, max_duration_s: 20,
+         max_mb: 200, min_side: 700, min_aspect: 0.4, max_aspect: 2.5, min_fps: 23.9}
+      - {role: image_references, kinds: [image], label: Reference images, max: 10}
+
+rules:
+  - when: {mode: reference}
+    max_input_seconds: {video_references: 20}
+    message: Kling 4 Flash takes up to 20 s of reference clips in all.
+
+elements: {strategy: refs_native, ref_role: image_references, token: "@Image{n}"}
+
+routes:
+  - id: kling-4-flash@runway
+    provider: runway
+    modes:
+      t2v: {endpoint: text_to_video, fixed: {model: kling_4_flash}}
+      i2v: {endpoint: image_to_video, fixed: {model: kling_4_flash, ratio: auto_720p}}  # framing follows the frame
+    map:
+      prompt: promptText
+      negative_prompt: null
+      passthrough: false
+      params:
+        duration: duration
+        resolution: {to: null}
+        aspect_ratio: {to: ratio, transform: enum_map, args: {values:
+          {"16:9": "1280:720", "9:16": "720:1280", "1:1": "940:940", "21:9": "1460:624", "auto": "auto_720p"}}}
+      media: {start_image: promptImage}
+    constraints:
+      aspect_ratio: {options: ["16:9", "9:16", "1:1", "21:9", "auto"]}
+    pricing:
+      basis: formula
+      # 9.4 credits/s, rounded up to a whole credit at $0.01.
+      formula: "ceil(duration * 94 / 10) / 100"
+      verified: 2026-12-23
+      source: https://docs.dev.runwayml.com/guides/pricing/
+    charges_on_failure: true  # Runway charges for accepted tasks that fail input moderation.
+    output: {path: output, kind: video}
+
+  - id: kling-4-flash@fal
+    provider: fal
+    modes:
+      t2v: {endpoint: kling/v4/flash/text-to-video}
+      i2v: {endpoint: kling/v4/flash/image-to-video}
+      reference: {endpoint: kling/v4/flash/reference-to-video}
+      edit: {endpoint: kling/v4/flash/video-to-video}
+    map:
+      negative_prompt: null
+      media: {start_image: start_image_url, image_references: image_urls, video_references: video_urls,
+              input_video: video_url}
+    constraints:
+      aspect_ratio: {options: ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"]}
+    pricing:
+      basis: formula
+      # a second of output; with a clip given, a lower rate for the output and the clip, which counts as at least as
+      # long as the output (an edit is as long as its clip)
+      formula: >-
+        0.094 * duration if input_video_seconds == 0
+        else 0.063 * (2 * input_video_seconds if mode == 'edit' else duration + max(duration, input_video_seconds))
+      verified: 2026-12-23
+      source: https://fal.ai/models/kling/v4/flash/reference-to-video
+    output: {path: video.url, kind: video}
+
+examples:
+  - name: t2v_smoke
+    mode: t2v
+    prompt: A robin lands on a windowsill and chirps twice.
+    params: {duration: 3}
+    smoke: true
+    expect: {cost_usd_range: [0.28, 0.29]}

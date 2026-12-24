@@ -2,7 +2,7 @@ id: super-8-memory
 name: Super 8 memory
 category: look
 summary: Turn a photo into a warm, handheld home movie.
-model_id: wan-2.2-5b
+model_id: ltx-2.5
 mode: i2v
 inputs:
   - {role: start_image, label: Your photo}
@@ -13,10 +13,10 @@ fields:
     required: false
 prompt: >-
   {moment}, a fleeting family memory, gentle natural movement
-params: {duration: 5, quality: standard}
+params: {duration: 6}
 direction:
   camera_moves: [{id: handheld, speed: slow}]
   camera_body: super_8
   era: new_hollywood_1970s
   palette: bleached_warm
-tags: [free, nostalgia]
+tags: [nostalgia]

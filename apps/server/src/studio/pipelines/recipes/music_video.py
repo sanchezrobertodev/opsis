@@ -16,9 +16,11 @@ import uuid
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field, model_validator
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from studio.db.models import StepKind
+from studio.db.models import Asset, StepKind
+from studio.director.elements import SLUG
 from studio.faceless.catalog import get_catalog
 from studio.faceless.writer import (
     LINES_PER_SECTION,
@@ -40,13 +42,13 @@ from studio.pipelines.recipes.common import (
     text_mode,
     with_param,
 )
-from studio.pipelines.recipes.vlog import SINGLE_FRAME, SLUG, frame_mode
+from studio.pipelines.recipes.vlog import SINGLE_FRAME, frame_mode
 from studio.registry.loader import Registry
 from studio.registry.schema import Mode, ModelSpec
 
 TARGET_S, MIN_S = 6.0, 3.0  # a shot's length: about six seconds, at least three
 MAX_SHOT_S = 10.0  # the longest clip we ask for, whatever the video model allows
-SONG_GUESS_S = 180  # the estimate before the song is measured: a three-minute song
+SONG_GUESS_S = 180  # an upload that couldn't be measured is priced as a three-minute song
 
 
 class MusicVideoInput(BaseModel):
@@ -65,10 +67,11 @@ class MusicVideoInput(BaseModel):
     resolution: Literal["720p", "1080p"] = "1080p"
     max_shots: int = Field(24, ge=4, le=40)
     transcribe_model: str = "scribe-v2"
-    image_model: str = "nano-banana-2"
+    image_model: str = "nano-banana-3"
     video_model: str = "ltx-2.5"
     captions: bool = True
     caption_style: str = "editorial-motion-graphics"
+    song_seconds: float | None = Field(None, description="Filled in when the run starts: the song's length")
 
     @model_validator(mode="after")
     def _one_star(self) -> MusicVideoInput:
@@ -209,7 +212,7 @@ class MusicVideoRecipe(Recipe):
         ]
         if inp.song is None:
             checks.append((inp.music_model, lambda s: mode_with_op(s, "song"), "sing a song from its lyrics"))
-            if inp.video_model in reg.models and inp.minutes * 60 > (cover := inp.max_shots * self._max_s(inp, reg)):
+            if reg.model(inp.video_model) and inp.minutes * 60 > (cover := inp.max_shots * self._max_s(inp, reg)):
                 errors.append(f"{inp.max_shots} shots cover at most {cover:.0f} s; raise the shot limit or ask for a "
                               f"shorter song than {inp.minutes:g} minutes")
         for model_id, find, what in checks:
@@ -275,11 +278,27 @@ class MusicVideoRecipe(Recipe):
     def claude_calls(self, inp: MusicVideoInput) -> list[str]:
         return ["music_video.plan"] if inp.song is not None else ["music_video.lyrics", "music_video.plan"]
 
+    async def resolve(self, session: AsyncSession, user_id: uuid.UUID, inp: MusicVideoInput,
+                      reg: Registry) -> MusicVideoInput:
+        """An uploaded song is measured here, so the estimate prices its real length. A starring character must exist
+        and have a picture: checked before anything is paid for, not after the song is written, sung or transcribed."""
+        if inp.character:
+            from studio.domain.generations import GenerationRequestError
+            from studio.pipelines.llm_ops import find_star  # local: llm_ops imports the recipes
+
+            problem = (await find_star(session, user_id, inp.character))[1]
+            if problem is not None:
+                raise GenerationRequestError([problem])
+        if inp.song is None:
+            return inp
+        ms = (await session.execute(select(Asset.duration_ms).where(
+            Asset.id == inp.song, Asset.user_id == user_id))).scalar_one_or_none()
+        return inp.model_copy(update={"song_seconds": ms / 1000 if ms else None})
+
     def jobs(self, inp: MusicVideoInput, reg: Registry) -> list[PlannedJob]:
-        """A song's length is only known once it's measured, so this prices a three-minute upload (the transcript itself
-        at its real length), or a new song of about `minutes`."""
+        """An uploaded song at its measured length (three minutes if it can't be), or a new song of about `minutes`."""
         heard, image, video = (reg.models[m] for m in (inp.transcribe_model, inp.image_model, inp.video_model))
-        length = SONG_GUESS_S if inp.song else inp.minutes * 60
+        length = (inp.song_seconds or SONG_GUESS_S) if inp.song else inp.minutes * 60
         target = min(max(TARGET_S, length / inp.max_shots), self._max_s(inp, reg))  # as lyric_shots cuts it
         n = min(inp.max_shots, math.ceil(length / target))
         pic = _picture_mode(image, inp.star)

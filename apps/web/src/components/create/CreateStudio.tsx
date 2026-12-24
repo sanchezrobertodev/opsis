@@ -4,10 +4,10 @@ import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { type Asset, isActive, viaName } from "@/lib/api";
 import { type Removal, useDeleteGenerations, useGenerations, useRegistry } from "@/lib/queries";
-import { KINDS, modelsFor, type StudioKind } from "@/lib/studioKinds";
+import { KINDS, modelFor, modelName, modelsFor, type StudioKind } from "@/lib/studioKinds";
 import { AssetViewer } from "@/components/library/AssetViewer";
 import { TakeCard } from "@/components/takes/TakeCard";
-import { Button, Dialog } from "@/components/ui/controls";
+import { Button, Dialog, LoadMore } from "@/components/ui/controls";
 import { SelectButton, SelectionBar, useSelection } from "@/components/ui/Selection";
 import { CreatePanel } from "./CreatePanel";
 
@@ -34,14 +34,15 @@ export function CreateStudio({
   const kind = KINDS[studio];
   const { data: registry, error } = useRegistry();
   // Create video/image list every take of their type; Edit and Motion only takes from their own ops.
-  const { data: gens, isLoading } = useGenerations(kind.output, studio === "video" || studio === "image" ? undefined : kind.ops);
+  const takes = useGenerations(kind.output, studio === "video" || studio === "image" ? undefined : kind.ops);
+  const { data: gens, isLoading } = takes;
   const [open, setOpen] = useState<Asset | null>(null);
   const selection = useSelection();
   const [confirming, setConfirming] = useState(false);
   const removal = useDeleteGenerations();
 
   const models = useMemo(() => modelsFor(registry?.models ?? [], studio, ops), [registry, studio, ops]);
-  const modelsById = useMemo(() => Object.fromEntries((registry?.models ?? []).map((m) => [m.id, m])), [registry]);
+  const registered = registry?.models ?? [];
   const items = gens?.items ?? [];
   // Take numbers count up from the oldest generation in view, like a shooting log.
   const total = items.length;
@@ -61,8 +62,9 @@ export function CreateStudio({
   }
 
   return (
-    <div className="flex h-full min-h-0">
-      <aside className="m-3 mr-0 flex w-[min(400px,calc(100%-1.5rem))] shrink-0 flex-col overflow-hidden glass rounded-2xl border border-line-soft">
+    // a phone stacks the form over the takes and scrolls the page; wider screens scroll each side
+    <div className="flex h-full min-h-0 flex-col max-md:overflow-y-auto md:flex-row">
+      <aside className="m-3 flex shrink-0 flex-col overflow-hidden glass rounded-2xl border border-line-soft md:mr-0 md:w-[min(400px,calc(100%-1.5rem))]">
         {header}
         <div className="min-h-0 flex-1">
           {error ? (
@@ -77,7 +79,7 @@ export function CreateStudio({
         </div>
       </aside>
 
-      <section aria-label="Takes" className="min-w-0 flex-1 overflow-y-auto p-6 scrollbar-quiet">
+      <section aria-label="Takes" className="min-w-0 flex-1 p-6 scrollbar-quiet md:overflow-y-auto">
         {isLoading ? null : items.length === 0 ? (
           <div className="mx-auto mt-24 max-w-sm text-center">
             <p className="type-title text-xl">No takes yet</p>
@@ -98,7 +100,7 @@ export function CreateStudio({
             ) : (
               <div className="mb-4 flex items-center justify-between gap-3">
                 <p className="tabular text-xs text-muted">
-                  {total} take{total === 1 ? "" : "s"}
+                  {total}{gens?.next_cursor ? "+" : ""} take{total === 1 ? "" : "s"}
                 </p>
                 <SelectButton onClick={selection.start} />
               </div>
@@ -109,8 +111,8 @@ export function CreateStudio({
                   key={g.id}
                   gen={g}
                   takeNumber={total - i}
-                  modelName={viaName(g, modelsById[g.model_id]?.name ?? g.model_id)}
-                  modelFamily={modelsById[g.model_id]?.family}
+                  modelName={viaName(g, modelName(registered, g.model_id))}
+                  modelFamily={modelFor(registered, g.model_id)?.family}
                   onOpen={setOpen}
                   selecting={selection.selecting}
                   selected={selection.picked.has(g.id)}
@@ -118,6 +120,7 @@ export function CreateStudio({
                 />
               ))}
             </div>
+            <LoadMore query={takes} />
           </>
         )}
       </section>

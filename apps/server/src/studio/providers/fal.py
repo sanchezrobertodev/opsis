@@ -135,14 +135,22 @@ class FalAdapter(ProviderAdapter):
                                   error_message="fal.ai returned no output (content filtered)")
             return PollResult(status="failed", error_class=ErrorClass.internal,
                               error_message=f"fal.ai returned no output at {route.output.path!r}")
-        return PollResult(status="succeeded", progress=1.0, outputs=outputs, usage=status.metrics or {},
+        usage = dict(status.metrics or {})
+        reported = (result.get("usage") or {}).get("cost") if isinstance(result, dict) else None
+        if isinstance(reported, int | float):  # what this request cost at fal's list price (Nano Banana 3)
+            usage["cost_usd"] = reported
+        return PollResult(status="succeeded", progress=1.0, outputs=outputs, usage=usage,
                           raw={"result_keys": sorted(result) if isinstance(result, dict) else None})
 
     async def cancel(self, route: Route, job_id: str) -> bool:
+        """Only a request still waiting in fal's queue is stopped for sure (200). A running one is just asked to stop
+        (202) and may still finish and bill, which the SDK's cancel doesn't tell apart."""
         app, _, request_id = job_id.partition("::")
         try:
-            await self.client.cancel(app, request_id)
-        except Exception:
+            async with httpx.AsyncClient(timeout=30, transport=self._transport) as c:
+                r = await c.put(f"{QUEUE_URL}{app}/requests/{request_id}/cancel",
+                                headers={"Authorization": f"Key {require_key('fal.ai', get_settings().fal_key)}"})
+        except (httpx.HTTPError, ProviderError):
             return False
-        return True
+        return r.status_code == 200
 

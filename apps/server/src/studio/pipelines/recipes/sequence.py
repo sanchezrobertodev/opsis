@@ -15,7 +15,7 @@ from studio.registry.loader import Registry
 
 
 class Shot(BaseModel):
-    prompt: str = Field(min_length=1, max_length=4000)
+    prompt: str = Field(min_length=1, max_length=50_000)  # the model's own limit applies when it's priced
     duration: int | None = Field(None, ge=1, le=60, description="Seconds; the model's default when empty")
 
 
@@ -69,7 +69,8 @@ class SequenceRecipe(Recipe):
             roles = {"start_image"} if i > 1 or inp.start_image_asset_id else set()
             mode = mode_for(spec, roles)
             assert mode is not None
-            out.append(PlannedJob(spec.id, mode.id, self._shot_params(inp, reg, mode.id, shot), tuple(roles)))
+            out.append(PlannedJob(spec.id, mode.id, self._shot_params(inp, reg, mode.id, shot), tuple(roles),
+                                  prompt_chars=len(shot.prompt)))
         return out
 
     def plan(self, inp: SequenceInput, settled: Settled, reg: Registry) -> list[StepSpec]:
