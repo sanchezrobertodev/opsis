@@ -244,6 +244,7 @@ export function Sequence() {
                   value={shot.prompt}
                   onChange={(e) => patch(shot.id, { prompt: e.target.value })}
                   rows={3}
+                  readOnly={enhancing === shot.id} // the answer replaces what's here
                   aria-label={`Shot ${i + 1} prompt`}
                   placeholder={i === 0 ? "How it opens: who, where, what happens." : "What happens next."}
                   className="w-full resize-y rounded-[var(--radius-control)] border border-line-soft bg-bay px-3 py-2 text-sm leading-relaxed text-chalk outline-none placeholder:text-faint focus:border-tungsten/60"

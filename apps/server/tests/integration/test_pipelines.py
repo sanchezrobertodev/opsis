@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
+from pathlib import Path
 
 import httpx
 import pytest
@@ -20,6 +21,8 @@ from studio.db.session import session_scope
 from studio.media.ffmpeg import probe
 from studio.storage.local import get_storage
 from studio.worker.app import app as worker
+
+ROOT = Path(__file__).resolve().parents[4]
 
 
 @pytest.fixture
@@ -144,6 +147,19 @@ async def test_a_failed_shot_fails_the_run_and_retry_redoes_only_it(client, in_m
     again = await get(client, run["id"])
     assert again["status"] == "failed"  # the prompt still fails
     assert again["steps"][0]["generation_id"] == first_gen  # shot 1 was kept, not paid for twice
+
+
+async def test_a_retry_isnt_priced_for_shots_an_edit_took_out(client, in_memory_queue):
+    bad = "the fox leaps [[mock:fail=invalid_request]]"
+    settings = {"model_id": "kling-4.0", "assemble": False}
+    run = await start(client, "sequence", **settings, shots=[{"prompt": "a fox"}, {"prompt": "snow"}, {"prompt": bad}])
+    await drain(in_memory_queue)
+    r = await client.post(f"/pipelines/{run['id']}/revise", json={"input": {
+        **settings, "shots": [{"prompt": "a fox"}, {"prompt": bad}]}})
+    assert r.status_code == 200, r.text
+    await drain(in_memory_queue)
+    assert (await get(client, run["id"]))["error"].startswith("Shot 2:")
+    assert (await client.get(f"/pipelines/{run['id']}/retry/estimate")).json()["generations"] == 1
 
 
 async def test_cancel_stops_the_run_and_its_takes(client, in_memory_queue):
@@ -625,3 +641,19 @@ async def test_cancel_and_the_reaper_never_wait_on_a_busy_step(client, in_memory
     monkeypatch.setattr(maintenance, "defer_advance", advance)
     await maintenance.reap(datetime.now(UTC) + timedelta(minutes=5))
     assert answered in woken and asking not in woken
+
+
+async def test_compare_is_priced_on_the_clip_it_edits(client):
+    """Models billed by the length of the clip they edit were priced as if it had none."""
+    clip = (ROOT / "fixtures" / "videos" / "clip_3s_720p.mp4").read_bytes()
+    up = (await client.post("/uploads", files={"file": ("clip.mp4", clip, "video/mp4")})).json()
+    media = [{"role": "input_video", "asset_id": up["id"]}]
+    entries = [{"model_id": "seedance-2.6", "mode": "video_edit"}, {"model_id": "kling-4.0", "mode": "edit"}]
+    alone = 0
+    for e in entries:
+        one = await client.post("/registry/estimate", json={**e, "prompt": "make it snow", "media": media})
+        alone += one.json()["live_reference"]["estimate_usd"]
+    both = await client.post("/pipelines/estimate", json={"recipe": "compare", "input": {
+        "prompt": "make it snow", "media": media, "entries": entries}})
+    assert both.status_code == 200, both.text
+    assert alone > 0 and both.json()["live_estimate_usd"] == pytest.approx(alone)

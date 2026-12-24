@@ -16,6 +16,7 @@ import sys
 from studio import keys
 from studio.registry.loader import get_registry
 from studio.worker.app import app
+from studio.worker.tasks.maintenance import stop_restored_work
 
 
 async def _main(concurrency: int, queues: list[str] | None) -> None:
@@ -24,6 +25,7 @@ async def _main(concurrency: int, queues: list[str] | None) -> None:
     key_refresh = asyncio.create_task(keys.refresh_forever(), name="key-refresh")  # keys saved in Settings
     try:
         async with app.open_async():
+            await stop_restored_work()
             await app.run_worker_async(
                 queues=queues,
                 concurrency=concurrency,

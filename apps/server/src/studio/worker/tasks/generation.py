@@ -212,7 +212,10 @@ async def _handle_failure(
     retries = dict(routing.get("retries", {}))
     tried = list(routing.get("tried", []))
 
-    if error == ErrorClass.transient and not accepted and retries.get(attempt.route_id, 0) < MAX_TRANSIENT_RETRIES:
+    # a job that ran for free (this machine's tools, when their worker is restarted) runs again where it was too
+    free = not attempt.estimated_cost_usd and not charge
+    if (error == ErrorClass.transient and (not accepted or free)
+            and retries.get(attempt.route_id, 0) < MAX_TRANSIENT_RETRIES):
         n = retries.get(attempt.route_id, 0) + 1
         retries[attempt.route_id] = n
         await fsm.transition(s, gen, GenStatus.queued, reason=f"retrying ({n}/{MAX_TRANSIENT_RETRIES})",
@@ -719,9 +722,10 @@ async def run_ingest(attempt_id: uuid.UUID) -> None:
                                "params": req.params, "route_id": attempt.route_id},
                 ))
                 await s.flush()
-                for m in req.media:
-                    s.add(AssetLineage(child_asset_id=asset_id, parent_asset_id=uuid.UUID(m.asset_id),
-                                       relation=m.role, generation_id=gen_id))
+                # a picture given twice in one role (the same frame at two points of a clip) is one parent
+                for role, parent in dict.fromkeys((m.role, m.asset_id) for m in req.media):
+                    s.add(AssetLineage(child_asset_id=asset_id, parent_asset_id=uuid.UUID(parent),
+                                       relation=role, generation_id=gen_id))
                 await fsm.emit(s, user_id=user_id, topic="asset", type="asset.created", subject_id=asset_id,
                                payload={"asset_id": str(asset_id), "generation_id": str(gen_id), "kind": kind.value})
         except IntegrityError:
@@ -730,7 +734,7 @@ async def run_ingest(attempt_id: uuid.UUID) -> None:
                 asset_id = (await s.execute(select(Asset.id).where(
                     Asset.generation_id == gen_id, Asset.output_index == out.index))).scalar_one_or_none()
             if asset_id is None:
-                continue
+                raise  # no race: the file couldn't be saved, and a take without it must never pass for done
         created.append(asset_id)
 
     async with session_scope() as s:

@@ -84,18 +84,18 @@ export function MakeReal({ doc, handleRef, projectId }: {
     ? ((estimate.error.body as { errors?: string[] })?.errors ?? [estimate.error.message]).join(" ") : null;
 
   async function renderInputs() {
-    if (!handleRef.current || !project) return;
+    if (!project) return;
     setRendering(0);
     try {
       const v = project.version;
       if (path === "angles") {
-        const made = await renderScene(handleRef.current, doc, projectId, v, ["beauty"], "stills", setRendering, keys);
+        const made = await renderScene(handleRef, doc, projectId, v, ["beauty"], "stills", setRendering, keys);
         setInputs({ path, stills: made.map((m) => m.asset), film: null, version: v });
       } else {
         const filmDoc = cut ? { ...doc, timeline: { ...doc.timeline, duration: longest } } : doc;
-        const film = await renderScene(handleRef.current, filmDoc, projectId, v, [path === "real" ? "beauty" : "depth"], "film",
+        const film = await renderScene(handleRef, filmDoc, projectId, v, [path === "real" ? "beauty" : "depth"], "film",
                                        (f) => setRendering(opens ? f * 0.9 : f));
-        const first = opens ? await renderScene(handleRef.current, doc, projectId, v, ["beauty"], "stills", undefined, [0]) : [];
+        const first = opens ? await renderScene(handleRef, doc, projectId, v, ["beauty"], "stills", undefined, [0]) : [];
         setInputs({ path, stills: first.map((m) => m.asset), film: film[0]?.asset ?? null, version: v });
       }
     } catch (err) {

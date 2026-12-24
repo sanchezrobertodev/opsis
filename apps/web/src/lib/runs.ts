@@ -3,7 +3,8 @@
 import type { Schemas } from "@opsis/api-client";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { api, unwrap } from "./api";
+import { api, ApiError, unwrap } from "./api";
+import { usd } from "./cn";
 
 export type Run = Schemas["RunOut"];
 export type RunSummary = Schemas["RunSummary"];
@@ -74,8 +75,25 @@ function useRunMutation<V>(fn: (v: V) => Promise<Run>, failed?: string) {
   });
 }
 
+/** Send it, and when only the run's cap is in the way, ask and send it again with one that fits and some to spare
+ * (an estimate can come out low). */
+async function askingForRoom(send: (cap?: { needs: number; cap: number }) => Promise<Run>): Promise<Run> {
+  try {
+    return await send();
+  } catch (err) {
+    const needs = err instanceof ApiError ? (err.body as { needs_cap_usd?: number | null } | null)?.needs_cap_usd : null;
+    if (!needs) throw err;
+    const cap = Math.ceil(needs * 1.2);
+    const why = (err as ApiError).message.split("; raise the cap")[0];
+    if (!window.confirm(`${why[0].toUpperCase()}${why.slice(1)}. Go on with a cap of ${usd(cap)}?`)) throw err;
+    return send({ needs, cap });
+  }
+}
+
 export function useStartRun() {
-  return useRunMutation((body: RunCreate) => unwrap(api.POST("/pipelines", { body })));
+  // the question says what it's estimated at, so a yes confirms that spend too
+  return useRunMutation((body: RunCreate) => askingForRoom((room) => unwrap(api.POST("/pipelines", {
+    body: room ? { ...body, cap_usd: room.cap, confirm_cost_usd: room.needs } : body }))));
 }
 
 export function useCancelRun() {
@@ -84,8 +102,8 @@ export function useCancelRun() {
 }
 
 export function useRetryRun() {
-  return useRunMutation((id: string) =>
-    unwrap(api.POST("/pipelines/{run_id}/retry", { params: { path: { run_id: id } } })), "Couldn't retry the run");
+  return useRunMutation((id: string) => askingForRoom((room) => unwrap(api.POST("/pipelines/{run_id}/retry", {
+    params: { path: { run_id: id } }, body: { cap_usd: room?.cap ?? null } }))), "Couldn't retry the run");
 }
 
 export function useReviseRun() {

@@ -588,8 +588,9 @@ export interface paths {
         };
         /**
          * Retry Estimate
-         * @description What a retry makes: the takes of the failed and canceled steps, and of those that never started. Steps the
-         *     plan adds once those finish aren't known yet; they start only within the run's cap.
+         * @description What a retry makes: the takes and Claude's writing of the failed and canceled steps, and of those that never
+         *     started, less those an edit took out. Steps the plan adds once those finish aren't known yet; they start only within
+         *     the run's cap.
          */
         get: operations["retry_estimate_pipelines__run_id__retry_estimate_get"];
         put?: never;
@@ -1736,6 +1737,11 @@ export interface components {
             monthly_cap_usd: number;
             /** Confirm Over Usd */
             confirm_over_usd: number;
+            /**
+             * Default Run Cap Usd
+             * @description Most a run may spend unless it's started with another cap
+             */
+            default_run_cap_usd: number;
             /** Live Enabled */
             live_enabled: boolean;
             /**
@@ -1786,6 +1792,8 @@ export interface components {
             monthly_cap_usd?: number | null;
             /** Confirm Over Usd */
             confirm_over_usd?: number | null;
+            /** Default Run Cap Usd */
+            default_run_cap_usd?: number | null;
             /** Live Enabled */
             live_enabled?: boolean | null;
             /**
@@ -4392,6 +4400,14 @@ export interface components {
             /** Steps */
             steps: components["schemas"]["StepOut"][];
         };
+        /** RunRetry */
+        RunRetry: {
+            /**
+             * Cap Usd
+             * @description Most the run may spend in all from now on; its cap stays if unset
+             */
+            cap_usd?: number | null;
+        };
         /** RunRevise */
         RunRevise: {
             /** Input */
@@ -5279,6 +5295,11 @@ export interface components {
              * @default []
              */
             candidates: components["schemas"]["CandidateOut"][];
+            /**
+             * Needs Cap Usd
+             * @description Refused for the run's cap alone: the cap it would need
+             */
+            needs_cap_usd?: number | null;
         };
         /**
          * VirtualEngine
@@ -6576,7 +6597,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RunRetry"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -6587,13 +6612,13 @@ export interface operations {
                     "application/json": components["schemas"]["RunOut"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Unprocessable Entity */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ValidationProblem"];
                 };
             };
         };

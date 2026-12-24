@@ -42,6 +42,34 @@ test("Faceless: suggested topic, edited script, approval, finished captioned epi
   await expect(page.getByText("Burn in captions")).toBeVisible();
 });
 
+test("Faceless: what's set up is kept when you leave, each tab its own, until it's set back", async ({ page, context }) => {
+  await page.goto("/faceless");
+  await page.getByRole("radio", { name: "Poster vector" }).click();
+  await page.getByLabel("Notes for the writer").fill("Maritime history only.");
+  await page.getByRole("switch", { name: "Music" }).click();
+  await page.goto("/library");
+  const other = await context.newPage();
+  await other.goto("/faceless");
+  await expect(other.getByRole("radio", { name: "Poster vector" })).toBeChecked(); // a new tab starts from it
+  await page.goto("/faceless");
+  await page.getByLabel("Topic").fill("The last lightship");
+  await other.getByLabel("Topic").fill("The last lighthouse");
+  await other.getByLabel("Notes for the writer").fill("Sober.");
+  await other.reload();
+  await expect(other.getByLabel("Topic")).toHaveValue("The last lighthouse");
+  await page.reload(); // neither tab replaced the other's
+  await expect(page.getByLabel("Topic")).toHaveValue("The last lightship");
+  await expect(page.getByLabel("Notes for the writer")).toHaveValue("Maritime history only.");
+  await expect(page.getByRole("switch", { name: "Music" })).not.toBeChecked();
+
+  await page.getByRole("button", { name: "Back to the defaults" }).click();
+  await expect(page.getByRole("radio", { name: "Poster vector" })).not.toBeChecked();
+  await expect(page.getByLabel("Notes for the writer")).toHaveValue("");
+  await expect(page.getByRole("switch", { name: "Music" })).toBeChecked();
+  await expect(page.getByLabel("Topic")).toHaveValue("The last lightship");
+  await expect(page.getByRole("button", { name: "Back to the defaults" })).toHaveCount(0);
+});
+
 test("Faceless: a channel keeps its notes, and is renamed and deleted", async ({ page }) => {
   const name = `e2e tides ${Date.now()}`;
   await page.goto("/faceless");

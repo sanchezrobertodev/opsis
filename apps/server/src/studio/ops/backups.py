@@ -6,7 +6,8 @@ own copy (see CLAUDE.md, "Backups").
 
 Restores go into a new database first. `check` restores the newest dump into a scratch database, compares it
 with the live one table by table and drops it. `replace` restores into a new database and swaps it in by renaming,
-keeping the old one as `<db>_before_restore_<time>`, so nothing is ever dropped by a restore.
+keeping the old one as `<db>_before_restore_<time>`, so nothing is ever dropped by a restore. It marks the restored one,
+so the worker stops what was under way when it was dumped (`maintenance.stop_restored_work`) instead of paying again.
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ COMPOSE = REPO_ROOT / "infra" / "docker-compose.yml"
 BACKUPS = REPO_ROOT / "data" / "backups"
 NAME = re.compile(r"^(?P<db>[a-z0-9_]+)-(?P<stamp>\d{8}-\d{6})\.dump$")
 KEEP_DAYS = 14
+RESTORED = "restored from a dump at "  # the restored database's comment, and when
 COUNTS = (
     "select table_name, (xpath('/row/c/text()', query_to_xml(format('select count(*) as c from public.%I', "
     "table_name), false, true, '')))[1]::text from information_schema.tables "
@@ -195,6 +197,7 @@ def replace(dump_file: Path, db: Database | None = None, now: datetime | None = 
     if int(busy.strip() or 0):
         raise BackupError(f"{busy.strip()} connections are open to {db.name}; stop `pnpm dev` (API and worker) first")
     with _restored(db, dump_file, "incoming") as incoming:
+        _psql(db, f"comment on database \"{incoming}\" is '{RESTORED}{datetime.now(UTC).isoformat()}'")
         _psql(db, f'alter database "{db.name}" rename to "{kept}"')
         try:
             _psql(db, f'alter database "{incoming}" rename to "{db.name}"')

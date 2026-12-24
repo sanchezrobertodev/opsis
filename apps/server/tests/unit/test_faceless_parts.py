@@ -8,7 +8,16 @@ import pytest
 
 from studio.config import get_settings
 from studio.faceless.catalog import CaptionLook, get_catalog
-from studio.faceless.writer import _mock_plan, _mock_script, sentences, split_narration, tidy_narration
+from studio.faceless.writer import (
+    PLAN_SYSTEM,
+    _mock_plan,
+    _mock_script,
+    sentences,
+    split_narration,
+    tidy_narration,
+)
+from studio.llm import pricing
+from studio.llm.client import input_ceiling
 from studio.media.assemble import TAIL_S, frame_size, ken_burns, timeline
 from studio.media.captions import ass_color, cues, fit_words, place_words, to_ass, to_srt
 from studio.media.speech import estimate_words
@@ -208,3 +217,9 @@ def test_tracking_starts_from_the_clicks_on_the_clip_frame():
     assert payload["mask_url"] == "https://x.test/m.png" and payload["apply_mask"] is False
     out = sam_points(spec=spec, route=route, req=req, payload={"point_prompts": [[0.0, 1.0, 0]]})
     assert out["point_prompts"] == [{"x": 0, "y": 480, "label": 0, "frame_index": 0}]
+
+
+def test_a_retry_asks_for_room_for_the_longest_claude_step():
+    for model in pricing.RATES:  # a dearer model needs more room than Opus, or the retry fails at the same step
+        needs = pricing.ceiling(model, input_tokens=input_ceiling(PLAN_SYSTEM, "x" * 21_000), max_tokens=16_000)
+        assert needs <= pricing.longest_cost(model) <= needs * 2

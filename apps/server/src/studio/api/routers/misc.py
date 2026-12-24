@@ -126,7 +126,8 @@ def _budget_out(s: guard.SpendSummary, m: modes.Modes) -> BudgetOut:
     return BudgetOut(
         today_usd=float(s.today_usd), month_usd=float(s.month_usd), reserved_usd=float(s.reserved_usd),
         daily_cap_usd=float(s.daily_cap_usd), monthly_cap_usd=float(s.monthly_cap_usd),
-        confirm_over_usd=float(s.confirm_over_usd), live_enabled=s.live_enabled,
+        confirm_over_usd=float(s.confirm_over_usd), default_run_cap_usd=float(s.default_run_cap_usd),
+        live_enabled=s.live_enabled,
         provider_mode=m.provider, provider_modes=modes.allowed(modes.PROVIDER_MODES, m.provider_ceiling),
         llm_mode=m.llm, llm_modes=modes.allowed(modes.LLM_MODES, m.llm_ceiling),
         llm_smart_model=m.smart_model, llm_fast_model=m.fast_model,
@@ -148,7 +149,7 @@ async def get_budget(session: AsyncSession = Depends(get_session), user: User = 
 async def patch_budget(body: BudgetUpdate, session: AsyncSession = Depends(get_session),
                        user: User = Depends(current_user)) -> BudgetOut:
     policy = await guard.get_policy(session, user.id, lock=True)
-    for field in ("daily_cap_usd", "monthly_cap_usd", "confirm_over_usd"):
+    for field in ("daily_cap_usd", "monthly_cap_usd", "confirm_over_usd", "default_run_cap_usd"):
         value = getattr(body, field)
         if value is not None:
             setattr(policy, field, Decimal(str(value)))

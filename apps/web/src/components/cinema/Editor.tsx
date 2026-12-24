@@ -1,7 +1,7 @@
 "use client";
 
 import { History, MessageSquareText } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ApiError } from "@/lib/api";
 import { cn, usd } from "@/lib/cn";
@@ -39,6 +39,11 @@ export function CinemaEditor({ id }: { id: string }) {
 
   const doc = edited?.doc ?? (project?.document as CinemaDoc | undefined);
   const title = edited?.title ?? project?.title ?? "";
+  // what's on screen now, for a change that comes in late (an Undo, Claude's answer) and would find an old `doc` here
+  const latest = useRef<typeof edited>(null);
+  useEffect(() => {
+    latest.current = doc ? { doc, title } : null;
+  }, [doc, title]);
 
   // save a moment after the last edit, and at once on leaving; a newer edit waits for the save in flight
   useAutosave(Boolean(edited && project), save.isPending || refused === edited, edited, () => {
@@ -61,7 +66,10 @@ export function CinemaEditor({ id }: { id: string }) {
   if (isLoading) return null;
   if (!project || !doc) return <div className="p-6 text-sm text-muted">This film doesn&rsquo;t exist or was removed.</div>;
 
-  const update = (fn: (d: CinemaDoc) => CinemaDoc) => setEdited((cur) => ({ doc: fn(cur?.doc ?? doc), title: cur?.title ?? title }));
+  const update = (fn: (d: CinemaDoc) => CinemaDoc) => setEdited((cur) => {
+    const now = cur ?? latest.current!;
+    return { doc: fn(now.doc), title: now.title };
+  });
 
   const launch: Launch = async (body, label) => {
     try {
@@ -112,7 +120,10 @@ export function CinemaEditor({ id }: { id: string }) {
       </div>
       <div className="relative flex min-h-0 flex-1">
         <div className="min-h-0 min-w-0 flex-1">
-          {tab === "script" && <ScriptTab projectId={id} doc={doc} update={update} onPlanned={() => setTab("storyboard")} launch={launch} />}
+          {/* kept mounted like the Director, so a plan still being written shows as such on coming back */}
+          <div className={cn("h-full", tab !== "script" && "hidden")}>
+            <ScriptTab projectId={id} doc={doc} saved={project.document as CinemaDoc} update={update} onPlanned={() => setTab("storyboard")} launch={launch} />
+          </div>
           {tab === "storyboard" && (
             <Storyboard projectId={id} doc={doc} update={update} takes={takes.data ?? []} launch={launch} busy={active} />
           )}

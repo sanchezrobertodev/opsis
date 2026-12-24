@@ -24,6 +24,23 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
 - Storage: **local disk** (`data/media/`) behind a `Storage` interface. Provider inputs go through the InputStager,
   with results cached in `asset_provider_uploads`.
 
+## Keeping what someone typed, paid for or made (web)
+- `lib/kept.ts:useKept(key, initial)` is a form value that outlives the page: use it for long text and for anything paid
+  that a form still waits to use (Claude's shot plan, a rigging job, an object's mask, Faceless's settings). Each tab keeps
+  its own copy, also over a reload, and a new tab starts from what was set last (`tabStorage`, Create's drafts too). Its
+  setter also works after the page is gone, so an answer that comes late checks that what it's for is still there.
+- Clear a kept value (`undefined`) once it's been used. What goes into a film or a scene is used when the *saved* document
+  holds it, since a save can be refused (another tab saved first) and the page left before it's made.
+- A model id kept from another day goes through `studioKinds.ts:modelFor`: one replaced since is its successor.
+- Fill Create's form from elsewhere only with `lib/draft.ts:fillDraft(studio, patch, note)`: its toast has an Undo.
+- A dialog around a form passes `keepOpen`, so Escape or a click outside asks first. A delete that can't be undone asks with
+  `ui/Selection.tsx:Confirm` and says what goes with it; a film's shot is deleted at once, with an Undo
+  (`lib/cut.ts:restoreShot`).
+- What loads a file into a 3D view sits in a `ui/Boundary.tsx`, so a missing or damaged one says so and the rest goes on;
+  any other page that breaks shows `app/error.tsx`. While its file is on its way it's `<Loading>` (`SceneObjects.tsx`):
+  `renderScene` waits until none is left before the first frame, since renders feed paid models.
+- `domain/removal.py:in_use` says what still uses a file, so a delete keeps it: a new place that stores asset ids goes there.
+
 ## Non-negotiable rules
 - **Mock first.** `PROVIDER_MODE=mock` is the default. Never call a paid route in tests. Live calls only via
   `PROVIDER_MODE=mixed` + `LIVE_ROUTE_ALLOWLIST`, or `scripts/smoke_live.py` with a `--cap`. (A deployment you
@@ -328,7 +345,8 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
   inputs are redone, finished work is kept. Editing a run (`POST /pipelines/{id}/revise`, `engine.revise_run`) reruns
   only what changed. A finished step is redone only when the run's input changed since it was planned (`_run` in its
   input) or a step it depends on was redone after it started, so a deploy that changes the registry or a catalog never
-  pays for finished work again (`_adopt_moved_plans`; `revise_run` keeps a take still rendering through a deploy too).
+  pays for finished work again (`_adopt_moved_plans`, which also keeps a step the plan now files under another key;
+  `revise_run` keeps a take still rendering through a deploy too).
   A step never starts while something upstream of it is being redone. `pipeline.advance` has a queueing lock only and
   serializes on the run row; failovers of a run's takes are re-checked against what's left of its cap at submit.
 - Generate steps are normal Generations (`group_id` = run id, `pipeline_step_id` set), capped by the run's
@@ -379,6 +397,9 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
 - Revising a run while a checkpoint waits updates that checkpoint's question in place; it keeps waiting.
 
 ## Spending
+- A run's cap is `budget_policies.default_run_cap_usd` (Settings > "Limit per run") unless it's started with its own
+  `cap_usd`. A start or a retry that needs more is refused with `needs_cap_usd`; the web asks once for all of them
+  (`lib/runs.ts:askingForRoom`) and sends it again with a cap that fits.
 - Settings shows provider balances (`GET /budget/balances`, `studio/budget/balances.py`: fal, RunPod, Runway and
   ElevenLabs report one; free reads kept for a minute; the others link to their billing pages) and where the money
   went (`GET /budget/breakdown`): ledger charges by studio feature (`studio/budget/features.py`: the run's recipe, the
@@ -454,7 +475,9 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
   sandboxed (`Content-Security-Policy: sandbox`, `nosniff`) only from the caller's own folder (checked on the resolved
   path). Uploads keep a media extension (anything else is stored as `.bin`), refuse SVG and playlists or file lists
   (`hls`, `dash`, `concat`: ffmpeg would read the files they name), and are refused by `Content-Length` before the
-  body is read.
+  body is read. A clip or recording that doesn't say how long it is gets measured (`ffmpeg.measured_ms`) or refused: prices
+  and length limits count on it. One added before that has no length and is refused as an input
+  (`generations.resolve_media_kinds`) until it's uploaded again.
 
 ## Backups and schema checks
 - `scripts/schedule_tasks.ps1` registers two Windows scheduled tasks (`-Remove` takes them away): the database
@@ -462,7 +485,9 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
 - Backups (`studio/ops/backups.py`) run `pg_dump -Fc` inside the Postgres container (Docker must be up), keep 14
   days in `data/backups/`, and are only kept once `pg_restore --list` reads them. Restores never drop anything:
   `--check` uses a scratch database; `--replace --yes` (API and worker stopped) restores into a new database and
-  swaps it in, keeping the old one as `studio_before_restore_<time>`.
+  swaps it in, keeping the old one as `studio_before_restore_<time>`. It leaves a comment on the restored database, and
+  the worker's next start (`maintenance.stop_restored_work`) stops the takes that waited and the runs that were going
+  when it was dumped, so nothing made since is paid for twice.
 - **Media is not in the database.** `data/media/` (every asset) needs its own copy, e.g.
   `robocopy data\media <drive>:\opsis-media /MIR` to an external drive; a restored database pointing at missing files
   shows broken assets.
@@ -560,7 +585,8 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
   `comfy_local` route (YAML merge `<<: *wan_core`) for your own ComfyUI.
   Results go to a fal storage upload slot the adapter makes per output at submit (`uploads`, kept a day, where RunPod
   keeps an inline result 30 minutes; `WAN_CORE_INLINE_MB`, 0 from the next image, 5 MB up to 0.4.0) and are ingested
-  from its link; any whose upload fails (up to 20 MB), or all without `FAL_KEY`, come back inline as base64.
+  from its link; any whose upload fails (up to 20 MB), or all without `FAL_KEY`, come back inline as base64. The links are
+  parked with the job (ResultStore), so a job RunPod has forgotten is still found at fal.
 
 - `elevenlabs`: Eleven v4 TTS (with word timings), sound effects, music and the voice changer (speech to speech,
   `eleven-voice-changer`, op `voice_change`, $0.12/min) (`ELEVENLABS_API_KEY`). The API is synchronous, so submit

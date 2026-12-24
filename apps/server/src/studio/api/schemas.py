@@ -292,6 +292,7 @@ class ValidationProblem(ApiModel):
     code: Literal["invalid_request"] = "invalid_request"
     errors: list[str]
     candidates: list[CandidateOut] = []
+    needs_cap_usd: float | None = Field(None, description="Refused for the run's cap alone: the cap it would need")
 
 
 class ConfirmationProblem(ApiModel):
@@ -319,6 +320,7 @@ class BudgetOut(ApiModel):
     daily_cap_usd: float
     monthly_cap_usd: float
     confirm_over_usd: float
+    default_run_cap_usd: float = Field(description="Most a run may spend unless it's started with another cap")
     live_enabled: bool
     provider_mode: Literal["mock", "mixed", "live"] = Field(description="In effect: the Settings switch within .env's")
     provider_modes: list[str] = Field(description="What the switch may choose: PROVIDER_MODE in .env and safer")
@@ -415,6 +417,7 @@ class BudgetUpdate(ApiModel):
     daily_cap_usd: float | None = Field(None, ge=0)
     monthly_cap_usd: float | None = Field(None, ge=0)
     confirm_over_usd: float | None = Field(None, ge=0)
+    default_run_cap_usd: float | None = Field(None, ge=0)
     live_enabled: bool | None = None
     provider_mode: Literal["mock", "mixed", "live"] | None = Field(None, description="Within PROVIDER_MODE in .env")
     llm_mode: Literal["mock", "live"] | None = Field(None, description="Within LLM_MODE in .env")
@@ -638,6 +641,10 @@ class RunOut(RunSummary):
     input: dict[str, Any]
     output: dict[str, Any]
     steps: list[StepOut]
+
+
+class RunRetry(ApiModel):
+    cap_usd: float | None = Field(None, ge=0, description="Most the run may spend in all from now on; its cap stays if unset")
 
 
 class RunRevise(ApiModel):

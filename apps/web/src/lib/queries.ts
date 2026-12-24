@@ -342,6 +342,7 @@ export function useUpdateBudget() {
       daily_cap_usd?: number;
       monthly_cap_usd?: number;
       confirm_over_usd?: number;
+      default_run_cap_usd?: number;
       live_enabled?: boolean;
       provider_mode?: "mock" | "mixed" | "live";
       llm_mode?: "mock" | "live";
@@ -357,8 +358,8 @@ export function useUpdateBudget() {
       }
       if (body.provider_mode || body.llm_mode || body.llm_smart_model || body.llm_fast_model) {
         void qc.invalidateQueries({ queryKey: keys.claude });
-        void qc.invalidateQueries({ queryKey: ["run-estimate"] });
       }
+      if (body.live_enabled == null) void qc.invalidateQueries({ queryKey: ["run-estimate"] }); // prices, and the cap
     },
     // the switch springs back to what's saved; say so, or turning paid generations off would seem to have worked
     onError: (e) => toast.error(`Couldn't save the setting${e instanceof Error ? `: ${e.message}` : ""}`),

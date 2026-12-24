@@ -11,13 +11,14 @@ import {
   Plus, Scissors, Trash2,
 } from "lucide-react";
 import { type PointerEvent as ReactPointerEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 import { type Asset, isActive, mediaUrl } from "@/lib/api";
 import { cn, usd } from "@/lib/cn";
 import {
   allShots, type CinemaDoc, type CinemaSettings, duplicateShot, type Line, moveShot, newId, newShot, type Scene,
   type Shot, splitShot, type Take, useProjectSpend,
 } from "@/lib/cinema";
-import { clipSeconds } from "@/lib/cut";
+import { clipSeconds, restoreShot, withDeleted } from "@/lib/cut";
 import { useDebounced } from "@/lib/hooks";
 import { useModel, useRegistry, useRemove } from "@/lib/queries";
 import { useEstimateRun } from "@/lib/runs";
@@ -190,6 +191,23 @@ export function Storyboard({ projectId, doc, update, takes, launch, busy }: {
     setSelected(shot.id);
   };
 
+  const undos = useRef<(string | number)[]>([]); // offered while the storyboard is here to take the shot back
+  useEffect(() => {
+    const offered = undos.current;
+    return () => offered.forEach((id) => toast.dismiss(id));
+  }, []);
+  const gone = useRef<{ id: string; before: CinemaDoc }[]>([]);
+  const removeShot = (id: string, n: number) => {
+    const before = withDeleted(doc, gone.current);
+    gone.current.push({ id, before });
+    update((d) => ({ ...d, scenes: d.scenes.map((sc) => ({ ...sc, shots: sc.shots.filter((s) => s.id !== id) })) }));
+    setSelected(null);
+    undos.current.push(toast(`Shot ${n} deleted`, { duration: 10_000, action: { label: "Undo", onClick: () => {
+      update((d) => restoreShot(d, before, id));
+      setSelected(id);
+    } } }));
+  };
+
   // shots sent to a run that's still going: until their takes show up they'd read as waiting, at the same price
   const [sent, setSent] = useState<Record<"image" | "video", string[]>>({ image: [], video: [] });
   const [starting, setStarting] = useState(false);
@@ -312,7 +330,7 @@ export function Storyboard({ projectId, doc, update, takes, launch, busy }: {
                          onFilm={() => void send("video", [current.shot.id], () => filmFor([current.shot.id]))}
                          sending={starting} endFrames={endFrames}
                          frameCost={frameCost.one(current.shot.id)} filmCost={filmCost.one(current.shot.id)} models={models}
-                         onRemoved={() => setSelected(null)} onAdded={setSelected}
+                         onRemove={() => removeShot(current.shot.id, current.index)} onAdded={setSelected}
                          take={current.shot.take_asset_id ? assets.get(current.shot.take_asset_id) : undefined} />
         ) : (
           <FilmSettings doc={doc} update={update} />
@@ -531,11 +549,11 @@ function FilmScene({ body, model, seconds, sending, onFilm }: {
   );
 }
 
-function ShotInspector({ projectId, launch, doc, number, scene, shot, takes, patch, update, onFrames, onFilm, onRemoved,
+function ShotInspector({ projectId, launch, doc, number, scene, shot, takes, patch, update, onFrames, onFilm, onRemove,
                         onAdded, take, endFrames, frameCost, filmCost, models, sending }: {
   projectId: string; launch: Launch; doc: CinemaDoc; number: number; scene: Scene; shot: Shot; takes: Take[];
   patch: (p: Partial<Shot>) => void; update: Update; onFrames: (which: "start" | "end") => void; onFilm: () => void;
-  onRemoved: () => void; onAdded: (id: string) => void; take?: Asset; endFrames: boolean;
+  onRemove: () => void; onAdded: (id: string) => void; take?: Asset; endFrames: boolean;
   frameCost?: ShotEstimate; filmCost?: ShotEstimate; models: ReactNode; sending: boolean;
 }) {
   const [splitting, setSplitting] = useState(false);
@@ -562,10 +580,6 @@ function ShotInspector({ projectId, launch, doc, number, scene, shot, takes, pat
       return { ...sc, shots };
     }) }));
   }
-  function remove() {
-    update((d) => ({ ...d, scenes: d.scenes.map((sc) => ({ ...sc, shots: sc.shots.filter((s) => s.id !== shot.id) })) }));
-    onRemoved();
-  }
 
   return (
     <div className="flex flex-col gap-5">
@@ -581,7 +595,7 @@ function ShotInspector({ projectId, launch, doc, number, scene, shot, takes, pat
         <Button size="sm" tone="ghost" aria-label="Split shot" aria-pressed={splitting} onClick={() => setSplitting((v) => !v)}>
           <Scissors className="size-4" aria-hidden />
         </Button>
-        <Button size="sm" tone="ghost" aria-label="Delete shot" onClick={remove}><Trash2 className="size-4" aria-hidden /></Button>
+        <Button size="sm" tone="ghost" aria-label="Delete shot" onClick={onRemove}><Trash2 className="size-4" aria-hidden /></Button>
       </div>
       {splitting && (
         <SplitPanel shot={shot} take={take} durations={durations} onCancel={() => setSplitting(false)}

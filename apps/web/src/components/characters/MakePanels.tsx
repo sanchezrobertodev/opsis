@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { cn } from "@/lib/cn";
-import { useDraft } from "@/lib/draft";
+import { fillDraft, useDraft } from "@/lib/draft";
 import type { Element } from "@/lib/elements";
 import { lookSlug, styleLook } from "@/lib/mentions";
 import type { RunCreate } from "@/lib/runs";
@@ -31,7 +31,6 @@ function useRefModels() {
 export function useReferenceShot() {
   const router = useRouter();
   const current = useDraft((s) => s.image.modelId);
-  const setDraft = useDraft((s) => s.set);
   const models = useRefModels();
   const model = models.find((m) => m.id === current) ?? models.find((m) => m.id === REFS_MODEL) ?? models[0];
   const mode = model?.modes.find((m) => m.ops.includes("multi_ref"));
@@ -41,9 +40,8 @@ export function useReferenceShot() {
       return;
     }
     // the mentions bring the pictures, so earlier references would only take their room
-    setDraft("image", { modelId: model.id, mode: mode.id, media: {}, prompt });
+    fillDraft("image", { modelId: model.id, mode: mode.id, media: {}, prompt }, note);
     router.push("/create/image");
-    toast(note);
   }
   return { model, mode, open };
 }

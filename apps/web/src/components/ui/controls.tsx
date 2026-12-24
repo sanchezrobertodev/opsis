@@ -318,7 +318,7 @@ export function Dialog({
       // React re-dispatches a nested <dialog>'s close to every ancestor dialog; only react to our own, and not to one
       // shown again since (React's development double mount closes and reopens it)
       onClose={(e) => e.target === e.currentTarget && !e.currentTarget.open && onClose()}
-      onCancel={(e) => { if (keepOpen?.()) e.preventDefault(); }}
+      onCancel={(e) => { if (e.target === e.currentTarget && keepOpen?.()) e.preventDefault(); }}
       onPointerDown={(e) => { pressed.current = e.target === ref.current; }}
       // a click on the backdrop closes it, but not the end of a drag that began inside (selecting text past its edge)
       onClick={(e) => e.target === ref.current && pressed.current && !keepOpen?.() && onClose()}
@@ -327,6 +327,11 @@ export function Dialog({
       onKeyDown={(e) => {
         const t = e.target;
         if (e.key === "Enter" && t instanceof HTMLInputElement && t.form && !e.currentTarget.contains(t.form)) e.preventDefault();
+        // Chrome lets `cancel` hold only the first Escape; stopping the key itself holds them all
+        if (e.key === "Escape" && keepOpen && !e.defaultPrevented && (t as Element).closest("dialog") === e.currentTarget) {
+          e.preventDefault();
+          if (!keepOpen()) onClose();
+        }
       }}
       className={cn(
         "m-auto w-[calc(100%-2rem)] rounded-[var(--radius-panel)] border border-line bg-sheet p-0 text-chalk backdrop:bg-black/60",

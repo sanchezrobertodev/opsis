@@ -80,6 +80,7 @@ test("another take keeps the take's direction; reusing its prompt keeps what the
   expect(sent[1].media).toEqual(media); // its shots name the pictures already
 
   await cards.nth(0).getByRole("button", { name: "Reuse this prompt" }).click();
+  await page.goto("/create/image"); // a take's prompt goes back to the studio it's shown in
   await cards.nth(2).getByRole("button", { name: "Reuse this prompt" }).click();
   const drafts = await page.evaluate(() => JSON.parse(localStorage.getItem("studio-drafts") ?? "{}").state);
   expect(drafts.video.direction).toEqual({ genre: "thriller" }); // Create video shows no style or lines to clear

@@ -121,3 +121,30 @@ async def test_a_retry_drops_a_rewording_that_never_ran(client, in_memory_queue)
         after = (await s.execute(select(Generation).where(Generation.pipeline_step_id == step.id))).scalars().all()
         assert "_reword" not in (await s.get(PipelineStep, step.id)).input
     assert len(after) == len(gens) + 1
+
+
+async def test_a_run_that_ended_never_pays_for_a_rewording(client, in_memory_queue, monkeypatch):
+    """Failed on another step, or stopped after a restore: the refused take settles as refused, without asking Claude."""
+    from tests.integration.test_pipelines import drain
+
+    from studio.db.models import StepStatus
+    from studio.worker.tasks.pipeline import run_step
+
+    asked: list[int] = []
+
+    async def reword(*args):
+        asked.append(1)
+        raise StepFailed("Claude kept the prompt as it was")
+
+    monkeypatch.setattr("studio.pipelines.engine.reword", reword)
+    done, _, step = await _sequence(client, in_memory_queue, f"a fall {REFUSED}")
+    assert done["status"] == "failed" and len(asked) == 1
+    async with session_scope() as s:  # as it was when the run ended, its rewording still queued
+        st = await s.get(PipelineStep, step.id)
+        st.status, st.error = StepStatus.running, None
+        st.input = {**{k: v for k, v in st.input.items() if k != "_reworded"}, "_reword": {"reason": "refused"}}
+    await run_step(step.id)
+    await drain(in_memory_queue)
+    async with session_scope() as s:
+        st = await s.get(PipelineStep, step.id)
+    assert len(asked) == 1 and st.status == StepStatus.failed and st.error

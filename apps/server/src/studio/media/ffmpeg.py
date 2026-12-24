@@ -7,6 +7,7 @@ them). Every call goes through subprocess.run on a worker thread via anyio.
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -51,6 +52,15 @@ def font_file_arg() -> str | None:
         if Path(cand).exists():
             return cand
     return None
+
+
+async def measured_ms(path: Path) -> int | None:
+    """How long a clip or recording plays, read to its last packet (not decoded, so a few frames short at most), for a
+    file that doesn't say: a browser's own recordings (WebM) don't."""
+    proc = await run([FFMPEG, "-hide_banner", "-nostats", "-loglevel", "error", "-progress", "pipe:1", "-i", str(path),
+                      "-c", "copy", "-f", "null", "-"])
+    times = re.findall(rb"^out_time_us=(\d+)", proc.stdout, re.MULTILINE)
+    return round(int(times[-1]) / 1000) if times else None
 
 
 @dataclass

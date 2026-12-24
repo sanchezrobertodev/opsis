@@ -25,7 +25,7 @@ from studio.domain.enums import ACTIVE_STATUSES, AssetKind, AssetSource, AssetSt
 from studio.domain.removal import delete_files, remove_assets
 from studio.media import reveal
 from studio.media.derive import image_thumb, upright
-from studio.media.ffmpeg import FFmpegError, Probe, probe
+from studio.media.ffmpeg import FFmpegError, Probe, measured_ms, probe
 from studio.storage.base import asset_key
 from studio.storage.local import get_storage
 from studio.worker.tasks.assets import defer_derive
@@ -172,6 +172,14 @@ async def store_file(session: AsyncSession, user_id: uuid.UUID, tmp: Path, *, ki
             raise HTTPException(415, "could not read this file as media") from None
         if set((info.format_name or "").split(",")) & POINTS_ELSEWHERE:
             raise HTTPException(415, "playlists and lists of other files can't be uploaded; upload the media itself")
+        if kind in (AssetKind.video, AssetKind.audio) and not info.duration_ms:  # prices and length limits need it
+            try:
+                info.duration_ms = await measured_ms(tmp)
+            except FFmpegError:
+                pass
+            if not info.duration_ms:
+                raise HTTPException(415, "could not tell how long this file plays; save it as MP4, MP3 or WAV and "
+                                         "upload that")
     asset_id = uuid7()
     key = asset_key(user_id, asset_id, f"original{ext}")
     get_storage().put_file(key, tmp, move=True)

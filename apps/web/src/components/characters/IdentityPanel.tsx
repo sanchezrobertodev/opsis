@@ -11,6 +11,7 @@ import type { RunCreate } from "@/lib/runs";
 import { useModelsFor } from "@/components/create/QuickGenerate";
 import { ModelSelect, quotePrice, quoteText, useRunQuote, useStartQuoted } from "@/components/runs/RunQuote";
 import { Button, Segmented } from "@/components/ui/controls";
+import { Confirm } from "@/components/ui/Selection";
 
 // ---------------------------------------------------------------- trained identities (Soul ID), one per LoRA base
 
@@ -37,6 +38,7 @@ export function IdentityPanel({ element, onMore }: { element: Element; onMore: (
   const trainers = useModelsFor("lora_train");
   const patch = usePatchElement();
   const [again, setAgain] = useState(false);
+  const [forgetting, setForgetting] = useState<[base: string, names: string] | null>(null);
   // where focus goes when the button that had it goes: into the form it opened, or back to Train an identity
   const focus = useRef<"form" | "train" | null>(null);
   const focusOn = (to: "form" | "train") => (el: HTMLElement | null) => {
@@ -96,7 +98,7 @@ export function IdentityPanel({ element, onMore }: { element: Element; onMore: (
                   ) : `No model here loads it (it was trained for ${b}).`}
                 </p>
                 <Button type="button" size="sm" tone="ghost" disabled={patch.isPending}
-                        aria-label={`Forget the identity for ${names || b}`} onClick={() => forget(b, names || b)}>
+                        aria-label={`Forget the identity for ${names || b}`} onClick={() => setForgetting([b, names || b])}>
                   Forget
                 </Button>
               </li>
@@ -104,6 +106,12 @@ export function IdentityPanel({ element, onMore }: { element: Element; onMore: (
           })}
         </ul>
       )}
+      {/* closed before the change, so the focus it gives back can then move on */}
+      <Confirm open={forgetting !== null} onClose={() => setForgetting(null)} action="Forget it"
+               title={`Forget ${element.name}'s identity for ${forgetting?.[1]}?`}
+               onConfirm={() => { setForgetting(null); if (forgetting) forget(...forgetting); }}>
+        This can&rsquo;t be undone; training it again is a new charge. The photos stay.
+      </Confirm>
       {!training ? (
         <Button ref={focusOn("train")} type="button" size="sm" onClick={() => { focus.current = "form"; setAgain(true); }}>
           Train an identity

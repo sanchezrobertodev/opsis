@@ -40,6 +40,9 @@ const FORMAT_HINT = {
   song: "A sing-along song: each verse and chorus gets its picture, and the lyrics run as captions.",
 } as const;
 const SONG_THEMES = ["kids"]; // the themes with a song mode
+const THEME = "storytelling"; // what a new page starts on
+const STYLE = "watercolor-chronicle";
+const UNCHANGED: Partial<EpisodeSettings> = {};
 
 /** Topic or script in, narrated captioned episode out. Episodes are `faceless` runs, followed on the run page. */
 export function Faceless() {
@@ -49,10 +52,10 @@ export function Faceless() {
   const { data: channels } = useChannels();
   const startRun = useStartRun();
 
-  const [channelId, setChannelId] = useState<string>("");
-  const [theme, setTheme] = useState("storytelling");
-  const [style, setStyle] = useState("watercolor-chronicle");
-  // what's typed here outlives the page: a pasted script isn't lost by looking elsewhere
+  // what's set here outlives the page: a pasted script or a series' settings aren't lost by looking elsewhere
+  const [keptChannel, setChannelId] = useKept("faceless.channel");
+  const [theme, setTheme] = useKept("faceless.theme", THEME);
+  const [style, setStyle] = useKept("faceless.style", STYLE);
   const [own, setOwn] = useKept("faceless.own");
   const writeOwn = own === "1";
   const setWriteOwn = (v: boolean) => setOwn(v ? "1" : "");
@@ -60,29 +63,41 @@ export function Faceless() {
   const [topic, setTopic] = useKept("faceless.topic");
   const [script, setScript] = useKept("faceless.script");
   const [title, setTitle] = useKept("faceless.title");
-  const [edited, setEdited] = useState<EpisodeSettings | null>(null);
-  const [voiceTouched, setVoiceTouched] = useState(false);
+  const [edited, setEdited] = useKept<Partial<EpisodeSettings>>("faceless.settings", UNCHANGED);
+  const [voiceTouched, setVoiceTouched] = useKept("faceless.voice", false);
   const [confirm, setConfirm] = useState<number | null>(null);
 
-  const channel = channels?.find((c) => c.id === channelId);
+  const channel = channels?.find((c) => c.id === keptChannel);
+  const channelId = channels && !channel ? "" : keptChannel; // one deleted since: a one-off episode
   const themeInfo = catalog?.themes.find((t) => t.id === theme);
-  // the catalog's defaults until something is changed
-  const s = edited ?? (catalog?.defaults as unknown as EpisodeSettings | undefined) ?? null;
+  // the catalog's defaults, with what was changed; a model replaced since is its successor
+  const s = useMemo(() => {
+    if (!catalog) return null;
+    const all = { ...(catalog.defaults as unknown as EpisodeSettings), ...edited };
+    const now = (id: string) => modelFor(registry?.models ?? [], id)?.id ?? id;
+    return { ...all, voice_model: now(all.voice_model), image_model: now(all.image_model),
+             video_model: now(all.video_model), music_model: now(all.music_model) };
+  }, [catalog, edited, registry]);
   const voiceId = (s?.voice.voice_id as string | undefined) ?? themeInfo?.voice_id;
   const tier = (s?.voice.tier as string | undefined) ?? "standard";
 
-  function patch(p: Partial<EpisodeSettings>) {
-    if (s) setEdited({ ...s, ...p });
-  }
+  const patch = (p: Partial<EpisodeSettings>) => setEdited((e) => ({ ...e, ...p }));
 
   function applyChannel(c: Channel | undefined) {
-    setChannelId(c?.id ?? "");
-    if (!c || !catalog) return;
+    setChannelId(c?.id);
+    if (!c) return;
+    const defaults = c.defaults as Partial<EpisodeSettings>;
     setTheme(c.theme);
     setStyle(c.style);
-    setEdited({ ...(catalog.defaults as unknown as EpisodeSettings), ...(c.defaults as Partial<EpisodeSettings>),
-                notes: c.notes });
-    setVoiceTouched(Boolean((c.defaults as Partial<EpisodeSettings>).voice?.voice_id));
+    setEdited({ ...defaults, notes: c.notes });
+    setVoiceTouched(Boolean(defaults.voice?.voice_id));
+  }
+
+  function backToDefaults() {
+    setTheme(undefined);
+    setStyle(undefined);
+    setEdited(undefined);
+    setVoiceTouched(undefined);
   }
 
   const imageModels = (registry?.models ?? []).filter((m) => m.output_type === "image" && m.modes.some((x) => x.ops.includes("t2i")));
@@ -165,7 +180,8 @@ export function Faceless() {
             current={{ theme, style, notes: s.notes, defaults: { ...s, voice: { ...s.voice, tier,
               ...(voiceTouched && voiceId ? { voice_id: voiceId } : {}) } } }}
             onSaved={(c) => setChannelId(c.id)}
-            onDeleted={() => setChannelId("")}
+            onDeleted={() => setChannelId(undefined)}
+            onReset={theme !== THEME || style !== STYLE || voiceTouched || Object.keys(edited).length > 0 ? backToDefaults : undefined}
           />
 
           <section className="flex flex-col gap-3">
@@ -443,13 +459,14 @@ function TopicPicker({ theme, channelId, topic, onTopic, notes }: {
   );
 }
 
-function ChannelBar({ channels, channel, onPick, current, onSaved, onDeleted }: {
+function ChannelBar({ channels, channel, onPick, current, onSaved, onDeleted, onReset }: {
   channels: Channel[];
   channel: Channel | undefined;
   onPick: (id: string) => void;
   current: { theme: string; style: string; notes: string; defaults: EpisodeSettings };
   onSaved: (c: Channel) => void;
   onDeleted: () => void;
+  onReset?: () => void; // something is set differently from a new page
 }) {
   const save = useSaveChannel();
   const remove = useDeleteChannel();
@@ -499,6 +516,11 @@ function ChannelBar({ channels, channel, onPick, current, onSaved, onDeleted }: 
           ))}
         </select>
         <div className="ml-auto flex gap-2">
+          {!channel && onReset && (
+            <Button size="sm" tone="ghost" onClick={onReset} title="Theme, style, voice, notes and settings">
+              Back to the defaults
+            </Button>
+          )}
           {channel && (
             <Button size="sm" tone="ghost" onClick={() => void store(channel.id)} disabled={save.isPending}>
               Save settings to channel

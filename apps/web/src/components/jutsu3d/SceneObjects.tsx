@@ -2,13 +2,15 @@
 
 import { useGLTF } from "@react-three/drei";
 import { type ThreeEvent, useFrame } from "@react-three/fiber";
-import { forwardRef, Suspense, useCallback, useLayoutEffect, useMemo, useRef } from "react";
+import { forwardRef, type ReactNode, Suspense, useCallback, useLayoutEffect, useMemo, useRef } from "react";
+import { toast } from "sonner";
 import * as THREE from "three";
 import { clone as cloneRigged } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { mediaUrl } from "@/lib/api";
-import { type Animation, clipTime, type SceneObject, type Vec3 } from "@/lib/jutsu3d";
+import { type Animation, clipTime, type SceneObject, useScene, type Vec3 } from "@/lib/jutsu3d";
 import { useAsset } from "@/lib/queries";
 import { OPENCV_TO_Y_UP, Splat } from "@/components/three/Splat";
+import { Boundary } from "@/components/ui/Boundary";
 
 type Props = {
   o: SceneObject; selected: boolean; onSelect: (e: ThreeEvent<MouseEvent>) => void; helpers: boolean;
@@ -41,26 +43,46 @@ function Body({ o, selected, helpers, time }: { o: SceneObject; selected: boolea
       return <mesh receiveShadow rotation={[-Math.PI / 2, 0, 0]}><planeGeometry args={[4, 4]} />{material}</mesh>;
     case "mannequin": return <Mannequin pose={o.pose} color={o.color} selected={selected} />;
     case "model": return o.asset_id ? (
-      <Suspense fallback={<Placeholder />}><Model assetId={o.asset_id} animation={o.animation ?? null} time={time} /></Suspense>
+      <Boundary key={`${o.asset_id} ${o.animation?.source_asset_id ?? ""}`} fallback={<Placeholder color="#e5484d" />}
+                onCatch={() => unloaded(o.id, "A model", "It shows as a red box")}>
+        <Suspense fallback={<Loading><Placeholder /></Loading>}><Model assetId={o.asset_id} animation={o.animation ?? null} time={time} /></Suspense>
+      </Boundary>
     ) : null;
-    case "world": return o.asset_id ? <World splatId={o.asset_id} colliderId={o.collider_asset_id ?? null} /> : null;
+    case "world": return o.asset_id ? (
+      <Boundary key={o.asset_id} fallback={null} onCatch={() => unloaded(o.id, "A world", "Renders leave it out")}>
+        <World id={o.id} splatId={o.asset_id} colliderId={o.collider_asset_id ?? null} />
+      </Boundary>
+    ) : null;
     case "sun": case "point_light": case "spot_light": return <LightNode o={o} helpers={helpers} selected={selected} />;
     case "camera": return helpers ? <CameraGlyph o={o} selected={selected} /> : null;
   }
 }
 
-function Placeholder() {
-  return <mesh><boxGeometry args={[0.4, 0.4, 0.4]} /><meshBasicMaterial color="#45464c" wireframe /></mesh>;
+function Placeholder({ color = "#45464c" }: { color?: string }) {
+  return <mesh><boxGeometry args={[0.4, 0.4, 0.4]} /><meshBasicMaterial color={color} wireframe /></mesh>;
+}
+
+/** Stands where a file's object will be while it's on its way: a render waits until none is left. */
+function Loading({ children }: { children?: ReactNode }) {
+  return <group userData={{ loading: true }}>{children}</group>;
+}
+
+/** Says an object's file (or `part` of it) couldn't be loaded, and what that means for the scene. */
+function unloaded(id: string, kind: string, so: string, part = "") {
+  const name = useScene.getState().doc?.objects.find((o) => o.id === id)?.name || kind;
+  toast.error(`${name}${part} couldn't be loaded. ${so}; reload the page to try again, or delete it.`, { id: id + part, duration: 10_000 });
 }
 
 function Model({ assetId, animation, time }: { assetId: string; animation: Animation | null; time: number | null }) {
-  const { data: asset } = useAsset(assetId);
-  const { data: source } = useAsset(animation?.source_asset_id ?? undefined);
+  const { data: asset, error } = useAsset(assetId);
+  const { data: source, error: sourceError } = useAsset(animation?.source_asset_id ?? undefined);
+  if (error && !asset) throw error; // the Boundary around it says so
   const url = asset ? mediaUrl(asset.url) : undefined;
-  if (!url) return <Placeholder />;
+  if (!url) return <Loading><Placeholder /></Loading>;
   if (!animation) return <Gltf url={url} />;
   const clipUrl = animation.source_asset_id ? (source ? mediaUrl(source.url) : undefined) : url;
-  return clipUrl ? <Animated url={url} clipUrl={clipUrl} animation={animation} time={time} /> : <Gltf url={url} />;
+  if (clipUrl) return <Animated url={url} clipUrl={clipUrl} animation={animation} time={time} />;
+  return <>{!sourceError && <Loading />}<Gltf url={url} /></>;
 }
 
 /**
@@ -122,17 +144,22 @@ function paused(action: THREE.AnimationAction): THREE.AnimationAction {
  * A Gaussian-splat world. Its collision mesh, when it has one, stays hidden: the depth pass draws it in place of the
  * splats (which have no surface to measure).
  */
-function World({ splatId, colliderId }: { splatId: string; colliderId: string | null }) {
-  const { data: splat } = useAsset(splatId);
-  const { data: collider } = useAsset(colliderId ?? undefined);
+function World({ id, splatId, colliderId }: { id: string; splatId: string; colliderId: string | null }) {
+  const { data: splat, error } = useAsset(splatId);
+  const { data: collider, error: colliderError } = useAsset(colliderId ?? undefined);
+  if (error && !splat) throw error; // the Boundary around it says so
   const url = splat ? mediaUrl(splat.url) : undefined;
   const mesh = collider ? mediaUrl(collider.url) : undefined;
+  const fail = useCallback(() => unloaded(id, "A world", "Renders leave it out"), [id]);
   return (
     <group rotation={OPENCV_TO_Y_UP}>
-      {url && <Splat key={url} url={url} />}
+      {url && <Splat key={url} url={url} onFail={fail} />}
+      {(!url || (colliderId && !mesh && !colliderError)) && <Loading />}
       {mesh && (
         <group visible={false} userData={{ depthOnly: true }}>
-          <Suspense fallback={null}><Gltf url={mesh} shadows={false} /></Suspense>
+          <Boundary key={mesh} fallback={null} onCatch={() => unloaded(id, "A world", "Depth renders leave the world out", "'s collision mesh")}>
+            <Suspense fallback={<Loading />}><Gltf url={mesh} shadows={false} /></Suspense>
+          </Boundary>
         </group>
       )}
     </group>

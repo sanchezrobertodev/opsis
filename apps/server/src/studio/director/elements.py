@@ -246,6 +246,10 @@ async def resolve_mentions(
     used = sum(1 for m in existing_media if m.get("role") == ref_role)
     capacity = max(0, (slot.max if slot else 0) - used)
     next_index = used + 1
+    # pictures already on the request, by asset id: a mention that has one shares it by its number, never a second copy
+    numbers: dict[str, int] = {}
+    for n, m in enumerate((m for m in existing_media if m.get("role") == ref_role), start=1):
+        numbers.setdefault(str(m.get("asset_id")), n)
     lora_slot = mode.slot("lora") if mode else None
     lora_room = max(0, (lora_slot.max if lora_slot else 0) - sum(1 for m in existing_media if m.get("role") == "lora"))
     lora_base = str((spec.elements or {}).get("lora_base") or "")
@@ -279,22 +283,29 @@ async def resolve_mentions(
         nonlocal capacity, next_index, vnext, lora_room
         label, shown = element.name, False
         pictures = [*(images.get((element.id, look), []) if look else []), *images.get((element.id, None), [])]
-        if strategy == "refs_native" and slot is not None and capacity > 0:
-            mine = [str(a) for a in pictures[: min(want, capacity)]]
-            res.media.extend({"role": ref_role, "asset_id": a} for a in mine)
-            attached += mine
-            capacity -= len(mine)
+        if strategy == "refs_native" and slot is not None:
+            mine: list[str] = []
+            for picture in map(str, pictures):
+                if len(mine) == want:
+                    break
+                if picture not in numbers:
+                    if capacity <= 0:
+                        continue
+                    res.media.append({"role": ref_role, "asset_id": picture})
+                    attached.append(picture)
+                    numbers[picture] = next_index
+                    next_index += 1
+                    capacity -= 1
+                mine.append(picture)
             shown = bool(mine)
             if mine and token:
-                label = f"{element.name} ({', '.join(token.format(n=next_index + i) for i in range(len(mine)))})"
-            next_index += len(mine)
-            if not pictures:
-                res.warnings.append(f"@{element.slug} has no reference images yet; described in words")
-        elif strategy == "refs_native" and slot is None:
+                label = f"{element.name} ({', '.join(token.format(n=numbers[a]) for a in mine)})"
+            if not mine:
+                res.warnings.append(f"no reference slots left for @{element.slug}; described in words" if capacity <= 0
+                                    else f"@{element.slug} has no reference images yet; described in words")
+        elif strategy == "refs_native":
             res.warnings.append(f"{spec.name} {mode.label if mode else mode_id} can't take reference images, so "
                                 f"@{element.slug} is described in words. Use a mode with reference images for its look.")
-        elif strategy == "refs_native" and capacity <= 0:
-            res.warnings.append(f"no reference slots left for @{element.slug}; described in words")
         elif strategy == "lora":
             lora = identities(element.lora).get(lora_base) or {}
             weights = str(lora.get("low") or "")
