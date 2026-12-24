@@ -1,5 +1,6 @@
 from decimal import Decimal
 
+import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
@@ -63,6 +64,13 @@ def test_video_token_quantity_expression():
 def test_formula_basis():
     p = Pricing(basis="formula", formula="0.1 + duration * 0.02")
     assert estimate(p, {"duration": 10}).usd == Decimal("0.3")
+
+
+def test_a_choice_missing_from_a_price_table_is_a_pricing_error():
+    p = Pricing(basis="formula", formula="{'720p': 1, '1080p': 2}[resolution]")
+    assert estimate(p, {"resolution": "720p"}).usd == 1
+    with pytest.raises(ValueError, match="price expression"):
+        estimate(p, {"resolution": "4k"})
 
 
 @given(st.floats(min_value=0, max_value=60), st.floats(min_value=0, max_value=60),

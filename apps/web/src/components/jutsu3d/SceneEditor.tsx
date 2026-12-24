@@ -11,7 +11,7 @@ import {
   addObject, duplicateObject, evaluate, KIND_LABEL, keyObject, loadScene, newObject, type ObjectKind, patchObject, redo,
   removeObject, type SceneDoc, type SceneObject, trackOf, type Transform, undo, useSaveScene, useScene, useSceneProject,
 } from "@/lib/jutsu3d";
-import { Button, Segmented } from "@/components/ui/controls";
+import { Button, LoadFailed, Segmented } from "@/components/ui/controls";
 import { HistoryDialog } from "@/components/cinema/Editor";
 import { AddModel, AddWorld } from "./AddModel";
 import { RigJobs } from "./AnimationEditor";
@@ -27,7 +27,7 @@ const ASPECT: Record<SceneDoc["settings"]["aspect_ratio"], string> = {
 
 /** The 3D blocking editor: a scene of primitives, figures, lights and cameras, keyframed over time. */
 export function SceneEditor({ id }: { id: string }) {
-  const { data: project, isLoading, refetch } = useSceneProject(id);
+  const { data: project, isLoading, error, refetch } = useSceneProject(id);
   const save = useSaveScene(id);
   const doc = useScene((s) => s.doc);
   const selected = useScene((s) => s.selected);
@@ -120,6 +120,9 @@ export function SceneEditor({ id }: { id: string }) {
   });
 
   if (isLoading) return null;
+  if (!project && !(error instanceof ApiError && error.status === 404)) {
+    return <div className="p-6"><LoadFailed what="this scene" error={error} retry={refetch} /></div>;
+  }
   if (!project) return <div className="p-6 text-sm text-muted">This scene doesn&rsquo;t exist or was removed.</div>;
   if (!doc) return null;
 

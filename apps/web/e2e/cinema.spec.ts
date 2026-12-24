@@ -35,6 +35,9 @@ test("Cinema: script, Claude's shot plan, film every shot, pick takes, export th
   const length = (await page.getByLabel("Film length").textContent())!;
   await page.getByRole("button", { name: "Export the film" }).click();
   await expect(page.getByText(`Exported, ${length}.`)).toBeVisible({ timeout: 60_000 });
+  await page.reload(); // still there on another visit
+  await page.getByRole("radio", { name: "Cut" }).first().click();
+  await expect(page.getByText(`Exported, ${length}.`)).toBeVisible();
 });
 
 test("Cinema: light and feeling on a shot, a scene in one take, then continue a take", async ({ page }) => {
@@ -156,13 +159,52 @@ test("Cinema: pick an opening and a closing frame, then film from one to the oth
   await page.getByRole("button", { name: /^Make 4( ·|$)/ }).first().click();
   await page.getByRole("button", { name: "Opening frame option", exact: true }).first().click({ timeout: 60_000 });
   const closing = page.getByRole("region", { name: "Closing frame" });
+  const asked = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/pipelines"));
   await closing.getByRole("button", { name: /^Make 4( ·|$)/ }).click();
+  expect((await asked).postDataJSON().input.shots[0].start_asset_id).toBeTruthy(); // drawn from the opening one
   await closing.getByRole("button", { name: "Closing frame option", exact: true }).first().click({ timeout: 60_000 });
   await expect(closing.getByRole("button", { name: "Closing frame option", exact: true })).toHaveCount(4);
   await expect(page.getByText("Ends on the picked closing frame.")).toBeVisible();
 
   await page.getByRole("button", { name: /^Film \d( ·|$)/ }).click();
   await expect(page.getByRole("button", { name: "Use this take" }).first()).toBeVisible({ timeout: 90_000 });
+});
+
+test("Cinema: lengths follow the film's model, scenes move and come back, and what renders can be stopped", async ({ page, request }) => {
+  const headers = { origin: "http://localhost:3000" };
+  const film = await (await request.post(`${API}/projects`, { headers, data: { kind: "cinema", title: `e2e lengths ${Date.now()}`,
+    document: { settings: { model_id: "veo-3.1", takes_per_shot: 1 }, scenes: [
+      { id: "cone", heading: "EXT. PIER", shots: [{ id: "sone", action: "A pier at dawn [[mock:slow]]", duration: 5 }] },
+      { id: "ctwo", heading: "INT. BOAT", shots: [{ id: "stwo", action: "Ropes on a deck [[mock:slow]]", duration: 8 }] }] } } })).json();
+  await page.goto(`/cinema/${film.id}`);
+
+  // Veo makes 4, 6 and 8 s: a 5 s shot is filmed at 6
+  const pier = page.getByRole("button", { name: /A pier at dawn/ });
+  await expect(pier).toContainText("6 s");
+  await pier.click();
+  await expect(page.getByLabel("Length")).toHaveValue("6");
+  await expect(page.getByText("Veo 3.1 doesn’t make 5 s")).toBeVisible();
+  // what that can't settle says which shot it is, where the shots are filmed from
+  await page.getByRole("button", { name: "Film settings", exact: true }).click();
+  await page.getByRole("radio", { name: "1080p" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "“Shot 1”: Veo 3.1 renders 1080p and 4K only at 8 seconds." })).toBeVisible();
+  await page.getByRole("radio", { name: "720p" }).click();
+  await expect(page.getByText(/“Shot 1”/)).toHaveCount(0);
+
+  const headings = page.getByLabel("Scene heading");
+  await page.getByRole("button", { name: "Move the scene later" }).first().click();
+  await expect(headings.first()).toHaveValue("INT. BOAT");
+  await page.getByRole("button", { name: "Delete the scene" }).first().click();
+  await expect(headings).toHaveCount(1);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(headings.first()).toHaveValue("INT. BOAT");
+  await expect(headings).toHaveCount(2);
+
+  await page.getByRole("button", { name: /^Film 2 unfilmed shots/ }).click();
+  await page.getByRole("button", { name: /^Rendering 1$/ }).click();
+  const running = page.getByRole("dialog", { name: "Rendering now" });
+  await running.getByRole("button", { name: /^Cancel / }).click();
+  await expect(running.getByText("Nothing is rendering.")).toBeVisible();
 });
 
 test("Cinema: the AI Director proposes changes as a diff, applied only when asked", async ({ page }) => {

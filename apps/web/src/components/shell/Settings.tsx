@@ -9,7 +9,7 @@ import { api, unwrap } from "@/lib/api";
 import { usd } from "@/lib/cn";
 import { useBudget, useHealth, useRegistry, useResolveUnknown, useUpdateBudget } from "@/lib/queries";
 import { CheckAgain } from "@/components/takes/CheckAgain";
-import { Button, Field, Segmented, Select, Switch } from "@/components/ui/controls";
+import { Button, Field, LoadFailed, Segmented, Select, Switch } from "@/components/ui/controls";
 
 const MODE_TEXT: Record<string, string> = {
   mock: "Every generation runs on the mock provider. Nothing is sent to a provider and nothing is billed.",
@@ -29,8 +29,9 @@ const CLAUDE_ROLES = [
 /** Settings › General: which modes generations and Claude run in, messages on the phone, the look, and whether the
  * studio's parts are up. */
 export function GeneralSettings() {
-  const { data: budget } = useBudget();
+  const { data: budget, error, refetch } = useBudget();
   const update = useUpdateBudget();
+  if (error && !budget) return <LoadFailed what="the settings" error={error} retry={refetch} className="mt-0" />;
 
   return (
     <>
@@ -110,7 +111,7 @@ const newTopic = () => `https://ntfy.sh/opsis-${
 /** Where messages about runs are posted: an address the ntfy app on the user's phone listens to. */
 function Phone() {
   const qc = useQueryClient();
-  const { data } = useQuery({ queryKey: ["phone"], queryFn: () => unwrap(api.GET("/settings/phone")) });
+  const { data, error, refetch } = useQuery({ queryKey: ["phone"], queryFn: () => unwrap(api.GET("/settings/phone")) });
   const [draft, setDraft] = useState<string | null>(null);
   const save = useMutation({
     mutationFn: (url: string) => unwrap(api.PUT("/settings/phone", { body: { url } })),
@@ -121,7 +122,7 @@ function Phone() {
     },
     onError: (e) => toast.error(e instanceof Error ? e.message : "Couldn't save the address"),
   });
-  if (!data) return null;
+  if (!data) return error && <LoadFailed what="the phone settings" error={error} retry={refetch} className="mt-0" />;
   const url = draft ?? data.url;
   return (
     <section className="space-y-4" aria-labelledby="phone-title">
@@ -178,8 +179,8 @@ function Phone() {
 /** Whether the studio's parts are up: the database, ffmpeg, the registry, your ComfyUI and Claude. */
 function Status() {
   const { data: registry } = useRegistry();
-  const { data: health } = useHealth();
-  if (!health) return null;
+  const { data: health, error, refetch } = useHealth();
+  if (!health) return error && <LoadFailed what="the status" error={error} retry={refetch} className="mt-0" />;
   const engine = health.local_engine;
   return (
     <section className="space-y-4" aria-labelledby="status-title">
@@ -238,8 +239,9 @@ function Status() {
 
 /** Settings › Spending: what's been spent, the switch that stops paid work, the limits, and where the money went. */
 export function SpendingSettings() {
-  const { data: budget } = useBudget();
+  const { data: budget, error, refetch } = useBudget();
   const update = useUpdateBudget();
+  if (error && !budget) return <LoadFailed what="your spending" error={error} retry={refetch} className="mt-0" />;
 
   return (
     <>
@@ -376,7 +378,7 @@ function WhereItWent() {
   const qc = useQueryClient();
   const [period, setPeriod] = useState<Period>("month");
   const [checking, setChecking] = useState(false);
-  const { data } = useQuery({
+  const { data, error, refetch } = useQuery({
     queryKey: ["spend-breakdown", period],
     queryFn: () => unwrap(api.GET("/budget/breakdown", { params: { query: { period } } })),
   });
@@ -428,7 +430,7 @@ function WhereItWent() {
           <SpendTable title="By model" groups={data.models} total={data.total_usd} />
         </div>
         </>
-      ) : null}
+      ) : error && <LoadFailed what="the split" error={error} retry={refetch} className="mt-0" />}
     </section>
   );
 }
@@ -470,9 +472,9 @@ const TIME = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-di
 
 /** Every charge, newest first, grouped by day, with this month's split by provider. */
 function SpendHistory() {
-  const { data } = useQuery({ queryKey: ["spend-history"], queryFn: () => unwrap(api.GET("/budget/history")) });
+  const { data, error, refetch } = useQuery({ queryKey: ["spend-history"], queryFn: () => unwrap(api.GET("/budget/history")) });
   const [all, setAll] = useState(false);
-  if (!data) return null;
+  if (!data) return error && <LoadFailed what="the spend history" error={error} retry={refetch} className="mt-0" />;
   const days = new Map<string, typeof data.entries>();
   for (const e of data.entries) {
     const day = DAY.format(new Date(e.created_at));

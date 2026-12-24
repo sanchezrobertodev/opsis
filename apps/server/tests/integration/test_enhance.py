@@ -175,6 +175,13 @@ async def test_live_call_is_structured_charged_and_cached(client, live):
     assert history[0]["kind"] == "claude" and history[0]["label"] == "Claude: enhance"
 
 
+async def test_a_mock_answer_isnt_served_once_claude_is_live(client, live):
+    payload = {"model_id": "seedance-2.6", "mode": "t2v", "prompt": "a kite over the marsh"}
+    assert (await client.post("/llm/enhance", json=payload)).json()["mock"] is True
+    live(fake_response())
+    assert (await client.post("/llm/enhance", json=payload)).json()["mock"] is False
+
+
 async def test_a_fallback_books_the_declined_attempt_too(client, live):
     """After a refusal fallback, top-level usage is only the attempt that answered; each attempt in `iterations` is
     booked on the model that ran it."""

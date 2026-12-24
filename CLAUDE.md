@@ -14,7 +14,7 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
 ## Stack
 - `apps/web`: Next.js 16 App Router (Turbopack, async `params`), React 19, strict TypeScript, Tailwind v4,
   TanStack Query, Zustand, sonner. UI primitives are hand-built in `src/components/ui/controls.tsx` (native
-  elements, no shadcn) to keep the grading-suite look; see the tokens in `src/app/globals.css`.
+  elements, no shadcn; `LoadFailed` for a list or page that couldn't load, never its empty text) to keep the grading-suite look; see the tokens in `src/app/globals.css`.
   Next 16 differs from older versions: read `apps/web/node_modules/next/dist/docs/` before using a new API.
 - `apps/server`: one Python 3.12 package `studio` (uv) with two entrypoints: `api` (FastAPI) and `worker`
   (procrastinate). SQLAlchemy 2 (asyncpg) + Alembic on Postgres 18.
@@ -61,7 +61,9 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
   booked (`budget/reconcile.py`, which books `unknown` takes too; that bill is then the take's only charge). An
   `unknown` take with a provider job id can be asked about again ("Check again", `check-again`: one more poll).
   A cancel the provider can't confirm (its `cancel()` returns False or raises) is charged the estimate. A take whose
-  only routes left have an open circuit breaker waits for one (`route_resting`) instead of failing.
+  only routes left have an open circuit breaker waits for one (`route_resting`) instead of failing. An attempt keeps
+  the route it was sent on (`payload.route`), so a take survives an update that takes that route out of the registry.
+  A route's failure counts (`domain/health.py`) are the day's (UTC): the next day's first result starts them again.
 - **Ingest every provider output to disk immediately.** Veo deletes after 2 days, Replicate after 1 hour.
 - **Status changes go through `domain/fsm.transition()` only.** It writes the status, a `job_events` row and
   `pg_notify` in one transaction.
@@ -203,6 +205,7 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
   the pictures are its references, `attributes.style = {category, summary}` (PATCH merges `attributes` by key; the
   summary is Claude's and kept only while the look is the one it described, `lib/styles.ts:claudeSummary`).
   `direction.style: "@slug"` names one: `generations.plan()` (so `/registry/estimate`) and `POST /director/compile`
+  (which takes `params` too, so a virtual model's preview is its engine's prompt)
   take it out of the compiler's direction and end the prompt with `In the style of @slug.`, so mention resolution
   phrases its look in and attaches up to two of its pictures where the mode takes references (`IMAGES_PER_KIND`). The
   stored request keeps `direction.style`; a multi-shot take names it in its last shot (a shot's own `@slug` style
@@ -392,7 +395,9 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
   Generate-step outputs include `duration_ms`, so a recipe can size what follows (a clip as long as its narration).
 - A `PlannedJob` can name inputs that already exist (`media=((role, asset_id), ...)`), so the run estimate prices
   them at their real length. Narration is estimated from `prompt_chars`; inputs a run makes first (speech from a
-  script) are priced at a guessed length with `planned_seconds=((role, seconds), ...)`.
+  script) are priced at a guessed length with `planned_seconds=((role, seconds), ...)`. Its `label` goes before what
+  the estimate says is wrong with it ("Shot 2: …"), so name jobs people tell apart. A length the user picked goes
+  through `fit_duration` (web: `lib/cut.ts:fitLength`), since a film or sequence can move to a model without it.
 - A recipe's `claude_calls(input)` names the Claude calls a run makes (ledger purposes); the estimate prices each at
   its typical size (`llm/pricing.py:TYPICAL_CALLS`) on the model Settings picks. That's in `estimate_usd` only while
   Claude is live (its charges count against the run cap), always in `live_estimate_usd`, and shown as `claude_usd` /
@@ -722,6 +727,8 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
 - Runs never write the document. `cinema_frames` (hero frames: grids up to 3 x 3, opening or closing frames,
   split into calls the image model can make) and `cinema_takes` (takes, chained from the previous shot's last frame
   where a shot continues, and ending on the shot's picked closing frame `end_asset_id` with the model's start+end mode) make generations tagged `project_id` + `shot_key`
+  (a closing frame is drawn from the frame its take opens on, `start_asset_id` or `continue_from_asset_id`, as the
+  image model's first reference picture)
   (`GET /projects/{id}/takes`); the editor picks them into the document.
 - The cut is `document.cut`: picture items (shots, whose picked takes play trimmed as the shot says, and title
   cards) in order, and audio clips on dialogue, music and SFX tracks; with no items, picked takes play in story

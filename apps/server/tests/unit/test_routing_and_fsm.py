@@ -132,3 +132,13 @@ def test_runpod_video_routes_need_a_host_for_their_inputs():
     without = run(fal=False)
     assert not without.eligible and "FAL_KEY" in without.reason and "video" in without.reason
     assert run(fal=True).eligible
+
+
+def test_a_route_kept_with_its_take_reads_back_the_same():
+    """What a take in flight falls back on when an update removes its route."""
+    from studio.registry.loader import get_registry
+    from studio.registry.schema import Route
+
+    for spec in get_registry().models.values():
+        for r in spec.routes:
+            assert Route.model_validate(r.model_dump(mode="json", exclude_defaults=True)) == r, r.id

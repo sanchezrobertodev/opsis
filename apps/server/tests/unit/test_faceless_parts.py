@@ -185,6 +185,8 @@ def test_visual_prompt_carries_recurring_looks_and_the_style():
     p = visual_prompt("Wide shot of Ada running.", roster, "A wet northern town", "watercolor illustration")
     assert p == ("Wide shot of Ada running. Ada: a girl in a yellow raincoat. A wet northern town. "
                  "watercolor illustration. no text, letters or logos in the image.")
+    assert "raincoat" not in visual_prompt("A canoe crosses a lake in Canada.", roster, "", "")  # not Ada
+    assert "raincoat" in visual_prompt("ADA's boots in the mud.", roster, "", "")
 
 
 def test_validation_names_what_is_wrong():

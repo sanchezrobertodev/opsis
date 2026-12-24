@@ -9,7 +9,10 @@ test("a two-shot sequence continues from the last frame and joins the cut", asyn
   await page.getByLabel("Shot 1 prompt").fill(`e2e ${tag}: a lantern lit in a dark barn`);
   await page.getByLabel("Shot 2 prompt").fill("an owl lands on the beam above it");
   await expect(page.getByText(/2 takes, free/)).toBeVisible();
+  await page.getByRole("radio", { name: "9:16" }).click(); // the model's own settings, for every shot
+  const asked = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/pipelines"));
   await page.getByRole("button", { name: "Shoot the sequence" }).click();
+  expect((await asked).postDataJSON().input.params.aspect_ratio).toBe("9:16");
 
   await expect(page).toHaveURL(/\/runs\/[0-9a-f-]+$/);
   await expect(page.getByText(`Sequence: e2e ${tag}`)).toBeVisible();

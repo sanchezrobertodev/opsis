@@ -1,6 +1,6 @@
 "use client";
 
-import type { Asset } from "./api";
+import type { Asset, Param } from "./api";
 import type { CinemaDoc, Scene, Shot, Take } from "./cinema";
 
 /** Mirrors studio/cinema/document.py (Cut) and the frame plan in studio/media/timeline.py. */
@@ -45,6 +45,20 @@ export function clipSeconds(full: number, trimIn: number, trimOut: number | null
   return [start, Math.max(MIN_SECONDS, end - start)];
 }
 
+/** The lengths a model films, shortest first: what its `duration` setting offers. */
+export function lengthsOf(model: { parameters: Param[] } | undefined): number[] {
+  const p = model?.parameters.find((x) => x.name === "duration");
+  if (p?.type === "enum") return p.options.map(Number).filter((n) => !Number.isNaN(n)).sort((a, b) => a - b);
+  if (p?.type !== "int") return [];
+  return Array.from({ length: Math.floor((p.max - p.min) / (p.step ?? 1)) + 1 }, (_, i) => p.min + i * (p.step ?? 1));
+}
+
+/** The length filmed for `seconds`: the shortest offered that covers them, else the longest (the server's
+ * `fit_duration`). A length picked for one model stays with the shot when the film moves to another. */
+export function fitLength(offered: number[], seconds: number): number {
+  return offered.find((d) => d >= seconds) ?? offered.at(-1) ?? seconds;
+}
+
 /** One place on the picture track, resolved: a picked take or a title card, with its frames on the film. */
 export type Entry = {
   item: CutItem;
@@ -82,6 +96,12 @@ export function restoreShot(doc: CinemaDoc, before: CinemaDoc, shotId: string): 
     items: was.items.filter((i) => i.shot_id === shotId).reduce((now, i) => putBack(now, was.items, i), cut.items),
     audio: was.audio.filter((a) => a.shot_id === shotId).reduce((now, a) => putBack(now, was.audio, a), cut.audio),
   } };
+}
+
+/** Undoes a scene's deletion the same way: it goes back to its place with the shots it had. */
+export function restoreScene(doc: CinemaDoc, before: CinemaDoc, scene: Scene): CinemaDoc {
+  return scene.shots.reduce((d, s) => restoreShot(d, before, s.id),
+                            { ...doc, scenes: putBack(doc.scenes, before.scenes, { ...scene, shots: [] }) });
 }
 
 /** A film as it was with every shot of `gone` in it (the ones deleted so far, oldest first): what the next deletion

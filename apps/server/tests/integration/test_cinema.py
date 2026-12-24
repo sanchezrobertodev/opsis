@@ -16,6 +16,7 @@ from studio.db.models import Generation, GenerationAttempt, SpendLedger
 from studio.db.session import session_scope
 from studio.domain.enums import AttemptStatus, LedgerEntry
 from studio.media.ffmpeg import ffmpeg, probe
+from studio.pipelines.recipes.cinema import CinemaFramesRecipe, CinemaTakesRecipe
 from studio.registry.loader import get_registry
 from studio.storage.local import get_storage
 
@@ -821,6 +822,73 @@ async def test_a_three_by_three_grid_and_closing_frames(client, in_memory_queue)
     async with session_scope() as s:
         gen = await s.get(Generation, uuid.UUID(filmed["steps"][0]["generation_id"]))
     assert {m["role"]: m["asset_id"] for m in gen.request["media"]} == {"start_image": opening, "end_image": closing}
+
+
+async def test_a_closing_frame_is_drawn_from_the_shots_opening_one(client, in_memory_queue):
+    """Drawn from words alone, it showed other people in another place, and the take morphed from one to the other."""
+    pid = (await new_project(client))["id"]
+    opens = await start(client, "cinema_frames", project_id=pid, count=1, shots=[{"key": "sabc", "prompt": "A pier at dawn"}])
+    filmed = await start(client, "cinema_takes", project_id=pid, model_id="kling-4.0", takes=1, shots=[
+        {"key": "sabc", "prompt": "A pier at dawn", "duration": 5}])
+    await drain(in_memory_queue)
+    opening = (await get(client, opens["id"]))["output"]["frames"]["sabc"][0]
+    take = (await get(client, filmed["id"]))["output"]["takes"]["sabc"][0]
+
+    # the second shot continues the first's take, so it opens on that take's last frame
+    ends = await start(client, "cinema_frames", project_id=pid, count=1, which="end", shots=[
+        {"key": "sabc", "prompt": "A pier at dawn", "start_asset_id": opening},
+        {"key": "stwo", "prompt": "The boats leave", "continue_from_asset_id": take}])
+    await drain(in_memory_queue)
+    ended = await get(client, ends["id"])
+    assert ended["status"] == "succeeded", ended["error"]
+    steps = {s["key"]: s for s in ended["steps"]}
+    assert set(steps) == {"ends[sabc]", "chain[stwo]", "ends[stwo]"}
+    last = steps["chain[stwo]"]["output"]["asset_id"]
+    async with session_scope() as s:
+        for key, picture in (("ends[sabc]", opening), ("ends[stwo]", last)):
+            request = (await s.get(Generation, uuid.UUID(steps[key]["generation_id"]))).request
+            assert request["mode"] == "edit"
+            assert [(m["role"], m["asset_id"]) for m in request["media"]] == [("image_references", picture)]
+            assert "The first picture is the shot's opening frame" in request["prompt"]
+    kinds = {t["asset"]["id"]: t["frame"] for t in (await client.get(f"/projects/{pid}/takes")).json() if t["asset"]}
+    assert all(kinds[a] == "end" for shot in ended["output"]["frames"].values() for a in shot)
+
+    # a model that takes no pictures draws it from the words, as before
+    recipe = CinemaFramesRecipe()
+    plain = recipe.Input(project_id=uuid.UUID(pid), which="end", image_model_id="flux-3-klein", count=1, shots=[
+        {"key": "sabc", "prompt": "A pier at dawn", "start_asset_id": opening}])
+    step, = recipe.plan(plain, {}, get_registry())
+    assert step.input["mode"] == "t2i" and step.input["media"] == [] and "first picture" not in step.input["prompt"]
+
+
+async def test_a_length_the_films_model_doesnt_make_is_filmed_at_the_nearest_it_does(client):
+    """Changing the film's model left lengths it can't make, and one such shot refused the whole film."""
+    pid = (await new_project(client))["id"]
+    shots = [{"key": "sone", "prompt": "A pier at dawn", "duration": 5}, {"key": "stwo", "prompt": "Gulls", "duration": 30},
+             {"key": "stri", "prompt": "Waves"}]
+    recipe = CinemaTakesRecipe()
+    inp = recipe.Input(project_id=uuid.UUID(pid), model_id="veo-3.1", takes=1, shots=shots)
+    lengths = [s.input["params"].get("duration") for s in recipe.plan(inp, {}, get_registry())]
+    assert lengths == [6, 8, None]  # the shortest that covers it, else its longest; none picked: the model's own
+    body = {"recipe": "cinema_takes", "input": {"project_id": pid, "model_id": "veo-3.1", "takes": 1, "shots": shots}}
+    assert (await client.post("/pipelines/estimate", json=body)).status_code == 200
+    # what fitting can't settle says which shot it is
+    body["input"]["params"] = {"resolution": "1080p"}
+    r = await client.post("/pipelines/estimate", json=body)
+    assert r.status_code == 422 and r.json()["errors"][0].startswith("“A pier at dawn”: "), r.text
+
+
+async def test_the_prompt_preview_shows_what_cinema_studios_choices_add(client):
+    body = {"model_id": "cinema-studio", "mode": "t2v", "prompt": "A pier at dawn",
+            "params": {"engine": "veo", "era": "new_hollywood_1970s", "lens": "anamorphic", "duration": 6}}
+    preview = await client.post("/director/compile", json=body)
+    assert preview.status_code == 200, preview.text
+    gen = (await client.post("/generations", json=body)).json()
+    assert "1970s film look" in preview.json()["prompt"] and preview.json()["prompt"] == gen["request"]["compiled_prompt"]
+    assert preview.json()["max_chars"] == get_registry().models["veo-3.1"].prompt.max_chars
+    await client.post(f"/generations/{gen['id']}/cancel")
+    bad = await client.post("/director/compile", json={**body, "params": {"engine": "nope"}})
+    assert bad.status_code == 422 and "has no engine" in bad.text
 
 
 async def test_a_closing_frame_needs_an_opening_one_and_a_model_that_takes_both(client):

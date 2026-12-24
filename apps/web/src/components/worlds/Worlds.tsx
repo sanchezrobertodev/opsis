@@ -15,7 +15,7 @@ import { uploadFile, useAssets, useGeneration, useRemove } from "@/lib/queries";
 import { canvasPicture, saveThumbnail } from "@/lib/thumbs";
 import { useFilmWorld, useWorldParts } from "@/lib/worlds";
 import { QuickGenerate, useModelsFor } from "@/components/create/QuickGenerate";
-import { Button, Dialog, Field } from "@/components/ui/controls";
+import { Button, Dialog, Field, LoadFailed } from "@/components/ui/controls";
 import { ConfirmDelete, reportRemoval, SelectButton, SelectionBar, SelectMark, useSelection } from "@/components/ui/Selection";
 import type { ViewerHandle } from "./Viewers";
 import { ZoomButton } from "@/components/ui/PictureViewer";
@@ -87,9 +87,9 @@ export function Worlds() {
         ) : (
           <div><SelectButton onClick={selection.start} /></div>
         ))}
-        <Shelf title="Worlds" icon={Globe2} items={worlds.data?.items ?? []} loading={worlds.isLoading} open={open}
+        <Shelf title="Worlds" icon={Globe2} query={worlds} open={open}
                kind="world" onOpen={setOpen} empty="Worlds you make, or upload to the Library as .spz or .ply, appear here." selection={selection} />
-        <Shelf title="Panoramas" icon={Orbit} items={panos.data?.items ?? []} loading={panos.isLoading} open={open}
+        <Shelf title="Panoramas" icon={Orbit} query={panos} open={open}
                kind="pano" onOpen={setOpen} empty="Your 360 panoramas appear here." selection={selection} />
         <ConfirmDelete open={confirming} count={picked.length} noun={["world or panorama", "worlds and panoramas"]}
                        pending={removal.isPending} onConfirm={removePicked} onClose={() => setConfirming(false)}>
@@ -134,14 +134,17 @@ function Pending({ id, onSettled }: { id: string; onSettled: (genId: string, mad
   );
 }
 
-function Shelf({ title, icon: Icon, items, loading, open, kind, onOpen, empty, selection }: {
-  title: string; icon: typeof Globe2; items: Asset[]; loading: boolean; open: Open | null; kind: Open["kind"];
+function Shelf({ title, icon: Icon, query, open, kind, onOpen, empty, selection }: {
+  title: string; icon: typeof Globe2; query: ReturnType<typeof useAssets>; open: Open | null; kind: Open["kind"];
   onOpen: (o: Open) => void; empty: string; selection: ReturnType<typeof useSelection>;
 }) {
+  const items = query.data?.items ?? [];
   return (
     <section className="flex flex-col gap-2" aria-label={title}>
       <h2 className="text-xs text-muted">{title}</h2>
-      {!loading && !items.length && <p className="text-2xs text-faint">{empty}</p>}
+      {query.error && !query.data
+        ? <LoadFailed what={`your ${title.toLowerCase()}`} error={query.error} retry={query.refetch} className="mt-0" />
+        : !query.isLoading && !items.length && <p className="text-2xs text-faint">{empty}</p>}
       <ul className="grid grid-cols-2 gap-2">
         {items.map((a) => (
           <li key={a.id}>

@@ -25,6 +25,7 @@ import hashlib
 import json
 import logging
 import mimetypes
+import re
 import tempfile
 import time
 from pathlib import Path
@@ -299,15 +300,17 @@ async def _upload_slots(kinds: list[str], client_ref: str) -> list[dict[str, str
     return slots
 
 
+DATA_LINK = re.compile(r"data:([\w.+-]+/[\w.+-]+);base64,")  # a file sent inline, not a prompt that starts with "data:"
+
+
 def _to_file(value: Any, inputs: list[dict[str, str]]) -> Any:
     """Swap staged links/data URIs for worker-side file names, recording what the worker must fetch."""
     if isinstance(value, list):
         return [_to_file(v, inputs) for v in value]
     if not isinstance(value, str):
         return value
-    if value.startswith("data:"):
-        mime = value[5:value.index(";")] if ";" in value else "application/octet-stream"
-        name = f"{hashlib.sha256(value.encode()).hexdigest()[:16]}{mimetypes.guess_extension(mime) or ''}"
+    if file := DATA_LINK.match(value):
+        name = f"{hashlib.sha256(value.encode()).hexdigest()[:16]}{mimetypes.guess_extension(file[1]) or ''}"
         inputs.append({"name": name, "data": value.split(",", 1)[1]})
         return name
     if value.startswith(("http://", "https://")) and NAME_MARK in value:

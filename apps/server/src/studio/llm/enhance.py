@@ -152,7 +152,8 @@ async def enhance(
     warnings = [f"@{m} was dropped; add it back if you need it"
                 for m in worn(prompt) if m not in worn(out.prompt)]
 
-    _cache[key] = result
+    if not result.mock:  # free to make again, and wrong to serve once Claude is switched to live
+        _cache[key] = result
     if len(_cache) > CACHE_SIZE:
         _cache.popitem(last=False)
     return result, warnings

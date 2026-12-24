@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { api, unwrap, type Balance, type ProviderKey as Key } from "@/lib/api";
 import { cn, usd } from "@/lib/cn";
 import { keys as queryKeys } from "@/lib/queries";
-import { Button } from "@/components/ui/controls";
+import { Button, LoadFailed } from "@/components/ui/controls";
 
 /** Settings › Providers: each provider's key (pasted here instead of .env, kept encrypted, never sent back) and what's
  * left on its account, one row each. */
@@ -24,6 +24,8 @@ export function Providers() {
     setRefreshing(true);
     try {
       qc.setQueryData(["balances"], await unwrap(api.GET("/budget/balances", { params: { query: { refresh: true } } })));
+    } catch (err) {
+      toast.error(err instanceof Error ? `Couldn't check the balances: ${err.message}` : "Couldn't check the balances");
     } finally {
       setRefreshing(false);
     }
@@ -49,7 +51,8 @@ export function Providers() {
         </Button>
       </div>
       {!keys.data ? (
-        <p className="text-sm text-muted">Loading&hellip;</p>
+        keys.error ? <LoadFailed what="your keys" error={keys.error} retry={keys.refetch} className="mt-4" />
+          : <p className="text-sm text-muted">Loading&hellip;</p>
       ) : (
         <>
           {(set.length > 0 || keyless.length > 0) && (

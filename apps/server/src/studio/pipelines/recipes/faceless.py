@@ -133,7 +133,8 @@ def clip_key(i: int) -> str:
 
 def visual_prompt(visual: str, roster: list[dict[str, Any]], world: str, style: str) -> str:
     """One block's image prompt: the shot, the look of anyone recurring in it, the world, then the style."""
-    looks = [f"{r['name']}: {r['look']}" for r in roster if r.get("name") and r["name"].lower() in visual.lower()]
+    looks = [f"{r['name']}: {r['look']}" for r in roster  # whole words: Ada isn't in "Canada"
+             if r.get("name") and re.search(rf"(?<!\w){re.escape(r['name'])}(?!\w)", visual, re.IGNORECASE)]
     parts = [visual.strip().rstrip("."), *looks, world.strip().rstrip("."), style.strip().rstrip("."),
              "no text, letters or logos in the image"]
     return ". ".join(p for p in parts if p) + "."

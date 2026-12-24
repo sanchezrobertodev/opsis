@@ -592,6 +592,16 @@ async def test_runpod_comfy_sends_the_rendered_workflow_and_prices_run_time(wan_
     assert dest.read_bytes() == b"mp4-bytes" and mime == "video/mp4"
 
 
+def test_a_prompt_that_starts_with_data_isnt_taken_for_a_file():
+    from studio.providers.runpod_comfy import _to_file
+
+    files: list[dict[str, str]] = []
+    assert [_to_file(p, files) for p in ("data: neon city, rain", "data:")] == ["data: neon city, rain", "data:"]
+    assert not files
+    assert _to_file("data:image/png;base64,iVBO", files) == files[0]["name"] and files[0]["name"].endswith(".png")
+    assert files[0]["data"] == "iVBO"
+
+
 @respx.mock
 async def test_runpod_comfy_failures_still_report_gpu_time(wan_core, monkeypatch):
     respx.get(f"{RP}/ep1/status/j2").respond(200, json={

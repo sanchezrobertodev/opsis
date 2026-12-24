@@ -85,6 +85,16 @@ export function moveShot(doc: CinemaDoc, shotId: string, sceneId: string, index:
   }) });
 }
 
+/** Moves a scene one place earlier or later. */
+export function moveScene(doc: CinemaDoc, sceneId: string, delta: -1 | 1): CinemaDoc {
+  const from = doc.scenes.findIndex((sc) => sc.id === sceneId);
+  const to = from + delta;
+  if (from < 0 || to < 0 || to >= doc.scenes.length) return doc;
+  const scenes = [...doc.scenes];
+  scenes.splice(to, 0, ...scenes.splice(from, 1));
+  return openOnCut({ ...doc, scenes });
+}
+
 /** Puts `added` right after the shot `afterId`, in its scene and, if the cut lists that shot, in the cut too. */
 function insertAfter(doc: CinemaDoc, afterId: string, added: Shot, replaced?: Shot): CinemaDoc {
   const scenes = doc.scenes.map((sc) => {
@@ -321,15 +331,15 @@ export function useRunsActive(ids: string[]) {
     enabled: ids.length > 0,
     refetchInterval: (q) => ((q.state.data ?? []).some((r) => r.status === "running") ? 2000 : false),
   });
-  return { active: ids.length > 0 && (!data || data.some((r) => r.status === "running")), runs: data ?? [] };
+  return ids.length > 0 && (!data || data.some((r) => r.status === "running"));
 }
 
-/** Whether any run for this film is still going, wherever it started (a region edit in Object swap, too). */
-export function useProjectRunsActive(id: string) {
+/** The film's runs that are still going, wherever they started (a region edit in Object swap, too). */
+export function useProjectRunning(id: string) {
   const { data } = useQuery({
-    queryKey: ["project-runs", id],
+    queryKey: ["runs", "running", id], // under "runs", so starting or canceling one asks again
     queryFn: () => unwrap(api.GET("/pipelines", { params: { query: { project_id: id, status: "running", limit: 20 } } })),
     refetchInterval: (q) => ((q.state.data ?? []).length ? 2000 : 8000),
   });
-  return (data ?? []).length > 0;
+  return data ?? [];
 }

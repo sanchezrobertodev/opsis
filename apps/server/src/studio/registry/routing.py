@@ -236,6 +236,7 @@ def cheapest_live_estimate(cands: list[Candidate]) -> Candidate | None:
     # estimate is None when the route lacks the requested mode, so this keeps only comparable routes; a free local
     # route that can't run here (no model files), an endpoint of yours without them, or a free one whose runner is down,
     # isn't a price this machine would pay
+    today = datetime.now(UTC).date()
     live = [c for c in cands if c.route.provider != MOCK_PROVIDER and c.estimate is not None and c.route.enabled
-            and c.reachable and (c.provider_kind != "local" or c.eligible)]
+            and not c.route.retired(today) and c.reachable and (c.provider_kind != "local" or c.eligible)]
     return min(live, key=lambda c: c.estimate.usd) if live else None
