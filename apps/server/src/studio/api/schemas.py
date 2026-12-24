@@ -617,6 +617,8 @@ class StepOut(ApiModel):
     progress: float | None = None
     held: bool = False  # its take was stopped while its send may have gone through: money held until marked checked
     assets: list[AssetOut] = []
+    earlier: AssetOut | None = Field(None, description="The take before this one: what it replaces while it's made, then "
+                                                          "what `redo` with `earlier` brings back")
     started_at: datetime | None
     finished_at: datetime | None
 
@@ -650,6 +652,15 @@ class RunRetry(ApiModel):
 
 class RunRevise(ApiModel):
     input: dict[str, Any]
+    cap_usd: float | None = Field(None, ge=0, description="Most the run may spend in all from now on; its cap stays if unset")
+
+
+class StepRedo(ApiModel):
+    prompt: str | None = Field(None, max_length=20_000, description="Other words for it (a picture's description, a line "
+                                                                    "to say); the same as now if unset")
+    earlier: bool = Field(False, description="Go back to the take before this one instead: free, with all that was made "
+                                             "from it")
+    cap_usd: float | None = Field(None, ge=0, description="Most the run may spend in all from now on; its cap stays if unset")
 
 
 class CheckpointAnswer(ApiModel):

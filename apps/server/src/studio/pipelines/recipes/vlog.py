@@ -23,10 +23,11 @@ from studio.db.models import StepKind
 from studio.director.elements import SLUG
 from studio.faceless.catalog import get_catalog
 from studio.llm.client import LLMError, LLMResult, model_for, structured
-from studio.media.assemble import GAP_S
+from studio.media.assemble import GAP_S, MAX_SLOWDOWN
 from studio.media.speech import CHARS_PER_SECOND
 from studio.pipelines.recipe import PlannedJob, Recipe, Settled, StepSpec, ok
 from studio.pipelines.recipes.common import (
+    LOOPED,
     Footage,
     LookFirst,
     clip_params,
@@ -34,7 +35,9 @@ from studio.pipelines.recipes.common import (
     look_first,
     mode_with_op,
     music_params,
+    shown,
     start_frame_mode,
+    timed_by,
     with_param,
 )
 from studio.pipelines.recipes.keyframe import ref_mode
@@ -288,9 +291,11 @@ class VlogRecipe(Recipe):
         voice_keys = tuple(voice_key(i) for i in range(1, len(shots) + 1))
         frame_keys = tuple(frame_key(i) for i in range(1, len(shots) + 1))
         look, held = look_first(settled, frame_keys, voice_keys) if inp.review_pictures else ([], False)
+        looked = tuple(s.key for s in look)
         for i, shot in enumerate(shots, 1):
+            drawn = frame_prompt(shot, inp.character)
             specs.append(StepSpec(frame_key(i), StepKind.generate, f"Shot {i}: picture", {
-                "model_id": image.id, "mode": refs.id, "prompt": frame_prompt(shot, inp.character),
+                "model_id": image.id, "mode": refs.id, "prompt": drawn,
                 "params": self._frame_params(inp, reg),
                 "media": [{**m, "role": (image.elements or {}).get("ref_role", m["role"])} for m in inp.refs]},
                 after))
@@ -300,7 +305,7 @@ class VlogRecipe(Recipe):
             frame, spoken = ok(settled, frame_key(i)), ok(settled, voice_key(i))
             if not (frame and spoken) or held:
                 continue
-            deps = (frame_key(i), voice_key(i), *(s.key for s in look))
+            deps = (frame_key(i), voice_key(i), *looked)
             if shot["on_camera"]:  # a failed lip sync falls back to the picture with the voice over it
                 specs.append(StepSpec(lip_key(i), StepKind.generate, f"Shot {i}: talking", {
                     "model_id": lips.id, "mode": sync.id,
@@ -308,14 +313,17 @@ class VlogRecipe(Recipe):
                     "params": film_at(lips, sync.id, {}, inp.footage),
                     "media": [{"role": "character_image", "asset_id": frame["asset_id"]},
                               {"role": "input_audio", "asset_id": spoken["asset_id"]}]},
-                    deps, optional=True))
+                    deps, optional=True, soft=looked))
             else:
                 seconds = (spoken.get("duration_ms") or 0) / 1000 + GAP_S
+                seen = shown(frame, drawn, shot["visual"]).strip().rstrip(".")
                 specs.append(StepSpec(clip_key(i), StepKind.generate, f"Shot {i}: cutaway", {
                     "model_id": video.id, "mode": i2v.id,
-                    "prompt": f"{shot['visual'].strip().rstrip('.')}. {shot.get('motion') or 'gentle handheld motion'}",
+                    "prompt": f"{seen}. {shot.get('motion') or 'gentle handheld motion'}",
                     "params": clip_params(video, inp.aspect_ratio, seconds, size=inp.footage),
-                    "media": [{"role": "start_image", "asset_id": frame["asset_id"]}]}, deps, optional=True))
+                    "media": [{"role": "start_image", "asset_id": frame["asset_id"]}]}, deps, optional=True,
+                    # a line read again leaves its clip, slowed or cut to it, unless even the slowest is too short
+                    soft=(*timed_by(settled.get(clip_key(i)), seconds, MAX_SLOWDOWN, voice_key(i)), *looked)))
 
         specs += look
         voices = [ok(settled, k) for k in voice_keys]
@@ -327,7 +335,8 @@ class VlogRecipe(Recipe):
             specs.append(StepSpec("music", StepKind.generate, "Music", {
                 "model_id": music.id, "mode": mode_with_op(music, "music").id,  # type: ignore[union-attr]
                 "prompt": "light, upbeat lifestyle vlog background music, no vocals",
-                "params": music_params(reg.models[inp.music_model], total), "media": []}, voice_keys, optional=True))
+                "params": music_params(reg.models[inp.music_model], total), "media": []}, voice_keys, optional=True,
+                soft=timed_by(settled.get("music"), total, LOOPED, *voice_keys)))
 
         blocks = [self._block(settled, i, shot) for i, shot in enumerate(shots, 1)]
         if not all(blocks) or (inp.music and "music" not in settled):
@@ -344,7 +353,8 @@ class VlogRecipe(Recipe):
         if inp.captions and cut:
             specs.append(StepSpec("captions", StepKind.local, "Burn in captions", {
                 "op": "captions", "video": cut["asset_id"], "voices": [v["asset_id"] for v in voices if v],
-                "narrations": [s["line"] for s in shots], "starts": cut["starts"], "style": inp.caption_style,
+                "narrations": [v.get("prompt") or s["line"] for v, s in zip(voices, shots, strict=True) if v],
+                "starts": cut["starts"], "style": inp.caption_style,
                 "title": script["title"]}, ("cut",)))
         return specs
 

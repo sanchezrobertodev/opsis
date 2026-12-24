@@ -47,18 +47,21 @@ from studio.faceless.writer import (
     song_from_text,
     song_lines,
 )
-from studio.media.assemble import CLIP_SOUND_DB, GAP_S, timeline
+from studio.media.assemble import CLIP_SOUND_DB, GAP_S, MAX_SLOWDOWN, timeline
 from studio.media.speech import CHARS_PER_SECOND
 from studio.pipelines.recipe import PlannedJob, Recipe, Settled, StepSpec, ok
 from studio.pipelines.recipes.common import (
+    LOOPED,
     Footage,
     LookFirst,
     clip_params,
     look_first,
     mode_with_op,
     music_params,
+    shown,
     start_frame_mode,
     text_mode,
+    timed_by,
     with_param,
 )
 from studio.pipelines.recipes.vlog import frame_mode
@@ -329,9 +332,9 @@ class FacelessRecipe(Recipe):
                 "op": "faceless_song" if song else "faceless_script", "topic": inp.topic, "theme": theme.id,
                 "minutes": inp.minutes, "language": inp.language, "notes": inp.notes,
                 **({"character": inp.character} if inp.character and not song else {}), **opens,
-                # the voice's own pace and the cut's pauses size the script
-                **({} if song else {"format": inp.format, "voice_model": inp.voice_model,
-                                    "voice_id": self._voice_params(inp, reg, theme).get("voice_id", "")})}))
+                # the voice's own pace sizes the script too, but another narrator doesn't write another one: the op
+                # reads who that is from the run
+                **({} if song else {"format": inp.format})}))
         written = self._script(inp, settled)
         if written is None:
             return specs
@@ -361,7 +364,7 @@ class FacelessRecipe(Recipe):
         voice_spec, image_spec = reg.models[inp.voice_model], reg.models[inp.image_model]
         tts, t2i = mode_with_op(voice_spec, "tts"), text_mode(image_spec)
         assert tts is not None and t2i is not None
-        voice_params = self._voice_params(inp, reg, theme)
+        voice_params = self.voice_params(inp, reg, theme)
         voice_keys = tuple(voice_key(i) for i in range(1, len(blocks) + 1))
         voices = [ok(settled, k) for k in voice_keys]
         still_keys = tuple(still_key(i) for i, _ in shots)
@@ -377,10 +380,10 @@ class FacelessRecipe(Recipe):
             stars = bool(inp.character and block.get("star"))
             pic = self._picture_mode(inp, reg)[0] if stars else t2i
             visual = starring(block["visual"], inp.character) if stars and inp.character else block["visual"]
+            drawn = visual_prompt(visual, plan.get("roster", []), plan.get("world", ""), style.prompt)
             specs.append(StepSpec(still_key(i), StepKind.generate, f"Image {i}" if i else "Opening image", {
                 "model_id": image_spec.id, "mode": pic.id, "params": self._image_params(inp, reg, pic), "media": [],
-                "prompt": visual_prompt(visual, plan.get("roster", []), plan.get("world", ""), style.prompt),
-            }, ("plan",)))
+                "prompt": drawn}, ("plan",)))
             if inp.format == "motion" and not held:
                 still, voice = ok(settled, still_key(i)), voices[i - 1] if i else {}
                 if still and voice is not None:
@@ -388,14 +391,18 @@ class FacelessRecipe(Recipe):
                     seconds = (voice.get("duration_ms") or 0) / 1000 + GAP_S if i else inp.open_seconds
                     motion = block.get("motion") or "subtle natural motion, slow camera drift"
                     sound = f". {CLIP_SOUND_PROMPT}" if inp.clip_sound else ""
-                    shot = named(block["visual"], plan.get("star"), plan.get("star_look", "")).strip().rstrip(".")
+                    shot = named(shown(still, drawn, block["visual"]), plan.get("star"),
+                                 plan.get("star_look", "")).strip().rstrip(".")
+                    # a line read again leaves its clip, slowed or cut to it, unless even the slowest is too short
+                    line = timed_by(settled.get(clip_key(i)), seconds, MAX_SLOWDOWN, *((voice_key(i),) if i else ()))
+                    looked = tuple(s.key for s in stops if s.key == "pictures")
                     specs.append(StepSpec(clip_key(i), StepKind.generate, f"Clip {i}" if i else "Opening clip", {
                         "model_id": video.id, "mode": start_frame_mode(video).id,
                         "prompt": f"{shot}. {motion}{sound}",
                         "params": self._clip_params(inp, reg, seconds),
                         "media": [{"role": "start_image", "asset_id": still["asset_id"]}],
-                    }, (still_key(i), *((voice_key(i),) if i else ()), *(s.key for s in stops if s.key == "pictures")),
-                        optional=True))  # a failed clip falls back to its still
+                    }, (still_key(i), *((voice_key(i),) if i else ()), *looked), optional=True,  # falls back to its still
+                        soft=(*line, *looked)))
 
         specs += self._thumb_steps(inp, settled, reg, title, plan.get("world", ""), style.prompt, ("plan",),
                                    star=inp.character)
@@ -408,7 +415,8 @@ class FacelessRecipe(Recipe):
             music_spec = reg.models[inp.music_model]
             specs.append(StepSpec("music", StepKind.generate, "Music", {
                 "model_id": music_spec.id, "mode": mode_with_op(music_spec, "music").id, "prompt": theme.music,
-                "params": music_params(reg.models[inp.music_model], total), "media": []}, voice_keys, optional=True))
+                "params": music_params(reg.models[inp.music_model], total), "media": []}, voice_keys, optional=True,
+                soft=timed_by(settled.get("music"), total, LOOPED, *voice_keys)))
 
         visuals = [self._visual(inp, settled, i) for i, _ in shots]
         if not all(visuals) or (inp.music and "music" not in settled):
@@ -427,11 +435,12 @@ class FacelessRecipe(Recipe):
         if inp.captions and cut:
             specs.append(StepSpec("captions", StepKind.local, "Burn in captions", {
                 "op": "captions", "video": cut["asset_id"], "voices": [v["asset_id"] for v in voices if v],
-                "narrations": [b["narration"] for b in blocks], "starts": cut["starts"][-len(blocks):], "style": style.id,
+                "narrations": [v.get("prompt") or b["narration"] for v, b in zip(voices, blocks, strict=True) if v],
+                "starts": cut["starts"][-len(blocks):], "style": style.id,
                 "title": title}, ("cut",)))
         return specs
 
-    def _voice_params(self, inp: FacelessInput, reg: Registry, theme: Any) -> dict[str, Any]:
+    def voice_params(self, inp: FacelessInput, reg: Registry, theme: Any) -> dict[str, Any]:
         params = dict(inp.voice)
         voices = reg.models[inp.voice_model].param("voice_id")
         if isinstance(voices, EnumParam):

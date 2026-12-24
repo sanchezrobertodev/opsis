@@ -2,10 +2,9 @@ from __future__ import annotations
 
 import json
 import uuid
-from collections.abc import Iterable, Sequence
+from collections.abc import Sequence
 from datetime import datetime
 from decimal import Decimal
-from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import ValidationError
@@ -24,6 +23,7 @@ from studio.api.schemas import (
     RunRevise,
     RunSummary,
     StepOut,
+    StepRedo,
     ValidationProblem,
 )
 from studio.api.serializers import asset_out
@@ -51,9 +51,12 @@ from studio.domain.generations import (
 from studio.llm import pricing
 from studio.pipelines.engine import (
     Effects,
+    ToMake,
     cancel_run,
     dropped_steps,
+    earlier_take,
     emit_run,
+    redo_step,
     resolve_checkpoint,
     retry_run,
     revise_run,
@@ -235,7 +238,7 @@ async def run_out(session: AsyncSession, run: PipelineRun) -> RunOut:
         Generation.id.in_([s.generation_id for s in steps if s.generation_id])))).scalars()} if steps else {}
     ids: list[str | None] = [run.output.get("asset_id")]
     for st in steps:
-        ids += [st.output.get("asset_id"), *st.output.get("asset_ids", [])]
+        ids += [st.output.get("asset_id"), *st.output.get("asset_ids", []), earlier_take(st).get("asset_id")]
         if st.kind == StepKind.checkpoint:  # pick options are asset ids; approve options are plain words
             ids += [v for o in st.input.get("options", []) if _is_uuid(v := str(o.get("value")))]
     assets = await _assets(session, run.user_id, ids)
@@ -255,6 +258,7 @@ async def run_out(session: AsyncSession, run: PipelineRun) -> RunOut:
             generation_status=gen.status.value if gen else None, progress=gen.progress if gen else None,
             held=bool(gen and gen.id in held),
             assets=[asset_out(assets[i]) for i in mine if i in assets],
+            earlier=asset_out(was) if (was := assets.get(earlier_take(st).get("asset_id") or "")) else None,
             started_at=st.started_at, finished_at=st.finished_at,
         )
 
@@ -303,16 +307,17 @@ async def _retry_estimate(session: AsyncSession, user: User, run: PipelineRun) -
     steps = (await session.execute(select(PipelineStep).where(PipelineStep.run_id == run.id)
                                    .order_by(PipelineStep.sort))).scalars().all()
     dropped = dropped_steps(run, list(steps))
-    return await _steps_estimate(session, user, run, ((st.kind, st.input) for st in steps if st.key not in dropped
-                                                      and st.status in (StepStatus.failed, StepStatus.canceled, StepStatus.pending)))
+    return await _steps_estimate(session, user, run, [(st.key, st.kind, st.input) for st in steps if st.key not in dropped
+                                                      and st.status in (StepStatus.failed, StepStatus.canceled, StepStatus.pending)])
 
 
-async def _steps_estimate(session: AsyncSession, user: User, run: PipelineRun,
-                          steps: Iterable[tuple[StepKind, dict[str, Any]]]) -> RunEstimateOut:
-    """What those steps' takes and Claude's writing cost, by each step's kind and input."""
-    reg = get_registry()
+async def _steps_estimate(session: AsyncSession, user: User, run: PipelineRun, steps: list[ToMake],
+                          lengths: dict[str, float] | None = None) -> RunEstimateOut:
+    """What those steps' takes and Claude's writing cost. `lengths`: the inputs that don't exist yet, and the seconds
+    each will run."""
+    reg, lengths = get_registry(), lengths or {}
     jobs, claude = [], []
-    for kind, inp in steps:
+    for key, kind, inp in steps:
         if kind == StepKind.llm:
             claude.append(".".join(inp["op"].rsplit("_", 1)))  # faceless_script -> its ledger purpose
         if kind != StepKind.generate:
@@ -324,8 +329,9 @@ async def _steps_estimate(session: AsyncSession, user: User, run: PipelineRun,
             # @mentions attach their pictures when the take is made, so price them like the recipes' jobs() do
             roles += mention_refs(spec, inp["mode"], characters=len(mentions(prompt)),
                                   style=(inp.get("direction") or {}).get("style"), have=roles)
-        jobs.append(PlannedJob(inp["model_id"], inp["mode"], inp.get("params") or {}, roles,
-                               prompt_chars=len(prompt), media=tuple(media)))
+        jobs.append(PlannedJob(inp["model_id"], inp["mode"], inp.get("params") or {}, roles, prompt_chars=len(prompt),
+                               media=tuple(m for m in media if m[1] not in lengths),
+                               planned_seconds=tuple((r, lengths[a]) for r, a in media if a in lengths), key=key))
     policy = await guard.get_policy(session, user.id)
     cap = run.cap_usd if run.cap_usd is not None else policy.default_run_cap_usd
     return await _priced(session, user, jobs, json.dumps(run.input), reg, cap, claude)
@@ -365,12 +371,40 @@ async def retry(run_id: uuid.UUID, body: RunRetry | None = None, session: AsyncS
     return await run_out(session, run)
 
 
+async def _next_estimate(session: AsyncSession, user: User, run: PipelineRun) -> RunEstimateOut:
+    return await _steps_estimate(session, user, run, *await still_to_make(session, run))
+
+
+async def _next_must_fit(session: AsyncSession, user: User, run: PipelineRun) -> None:
+    try:
+        est = await _next_estimate(session, user, run)
+    except Exception:  # a run that can't be planned or priced any more says why itself when it goes on
+        return
+    await _check_room(session, user, run, est)
+
+
+@router.post("/{run_id}/revise/estimate", response_model=RunEstimateOut, responses={422: {"model": ValidationProblem}})
+async def revise_estimate(run_id: uuid.UUID, body: RunRevise, session: AsyncSession = Depends(get_session),
+                          user: User = Depends(current_user)) -> RunEstimateOut:
+    """What a run would make again with that input, without changing it."""
+    run = await _owned(session, user, run_id)
+    with session.no_autoflush:  # changed in this session only: a write would hold rows the run's next step needs
+        await _revise(session, user, run, body)
+        return await _next_estimate(session, user, run)
+
+
 @router.post("/{run_id}/revise", response_model=RunOut, responses={422: {"model": ValidationProblem}})
 async def revise(run_id: uuid.UUID, body: RunRevise, session: AsyncSession = Depends(get_session),
                  user: User = Depends(current_user)) -> RunOut:
-    """Change a run's input (e.g. rewrite shot 3). Steps whose inputs are unchanged keep their results;
-    only the changed ones, and whatever depends on them, run again."""
+    """Change a run's input (e.g. rewrite shot 3). Steps whose inputs are unchanged keep their results; only the changed
+    ones, and whatever depends on them, run again. A finished run keeps its result until there's a new one. Refused
+    (`needs_cap_usd`) when what it makes again doesn't fit in the run's cap."""
     run = await _owned(session, user, run_id, lock=True)
+    await _revise(session, user, run, body)
+    return await _go_on(session, user, run, body.cap_usd)
+
+
+async def _revise(session: AsyncSession, user: User, run: PipelineRun, body: RunRevise) -> None:
     recipe = _recipe(run.recipe)
     try:
         inp = recipe.Input.model_validate(body.input)
@@ -383,13 +417,48 @@ async def revise(run_id: uuid.UUID, body: RunRevise, session: AsyncSession = Dep
     if run.status == RunStatus.canceled:
         raise HTTPException(409, "a canceled run can't be revised; start a new one")
     await revise_run(session, run, inp.model_dump(mode="json"))
+
+
+async def _go_on(session: AsyncSession, user: User, run: PipelineRun, cap_usd: float | None) -> RunOut:
+    """Start what a change to the run makes, if it fits in its cap."""
+    if cap_usd is not None:
+        run.cap_usd = Decimal(str(cap_usd))
+    await _next_must_fit(session, user, run)
+    await emit_run(session, run)
     await session.commit()
     await defer_advance(run.id)
     return await run_out(session, run)
 
 
-async def _next_estimate(session: AsyncSession, user: User, run: PipelineRun, key: str, choice: str) -> RunEstimateOut:
-    return await _steps_estimate(session, user, run, ((sp.kind, sp.input) for sp in await still_to_make(session, run, {key: choice})))
+@router.post("/{run_id}/steps/{key}/redo/estimate", response_model=RunEstimateOut,
+             responses={422: {"model": ValidationProblem}})
+async def redo_estimate(run_id: uuid.UUID, key: str, body: StepRedo, session: AsyncSession = Depends(get_session),
+                        user: User = Depends(current_user)) -> RunEstimateOut:
+    """What making that take again costs, with whatever is made from it (`by_key`), without starting it."""
+    run = await _owned(session, user, run_id)
+    with session.no_autoflush:  # changed in this session only: a write would hold rows the run's next step needs
+        await _redo(session, run, key, body)
+        return await _next_estimate(session, user, run)
+
+
+@router.post("/{run_id}/steps/{key}/redo", response_model=RunOut, responses={422: {"model": ValidationProblem}})
+async def redo(run_id: uuid.UUID, key: str, body: StepRedo, session: AsyncSession = Depends(get_session),
+               user: User = Depends(current_user)) -> RunOut:
+    """Make one finished take of a run (a picture, a clip, a line) again, or go back to the one before it. What was made
+    from it is made again too, and the rest is kept. If the new take fails, the one there was stays. Refused
+    (`needs_cap_usd`) when it doesn't fit in the run's cap."""
+    run = await _owned(session, user, run_id, lock=True)
+    await _redo(session, run, key, body)
+    return await _go_on(session, user, run, body.cap_usd)
+
+
+async def _redo(session: AsyncSession, run: PipelineRun, key: str, body: StepRedo) -> None:
+    try:
+        await redo_step(session, run, key, prompt=body.prompt, earlier=body.earlier)
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
 
 
 @router.get("/{run_id}/checkpoints/{key}/estimate", response_model=RunEstimateOut,
@@ -403,7 +472,10 @@ async def answer_estimate(run_id: uuid.UUID, key: str, session: AsyncSession = D
                                                              PipelineStep.status == StepStatus.waiting))).scalar_one_or_none()
     if step is None:
         raise HTTPException(404, f"no question {key!r} waiting in this run")
-    return await _next_estimate(session, user, run, key, str((step.input.get("options") or [{}])[0].get("value", "approve")))
+    with session.no_autoflush:  # answered in this session only: a write would hold rows the run's next step needs
+        step.status = StepStatus.succeeded
+        step.output = {"choice": str((step.input.get("options") or [{}])[0].get("value", "approve"))}
+        return await _next_estimate(session, user, run)
 
 
 @router.post("/{run_id}/checkpoints/{key}", response_model=RunOut, responses={422: {"model": ValidationProblem}})
@@ -420,12 +492,7 @@ async def answer_checkpoint(run_id: uuid.UUID, key: str, body: CheckpointAnswer,
         raise HTTPException(404, str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
-    try:
-        est = await _next_estimate(session, user, run, key, body.choice)
-    except Exception:  # a run that can't be planned or priced any more says why itself when it goes on
-        est = None
-    if est:
-        await _check_room(session, user, run, est)
+    await _next_must_fit(session, user, run)
     await session.commit()
     await defer_advance(run.id)
     return await run_out(session, run)

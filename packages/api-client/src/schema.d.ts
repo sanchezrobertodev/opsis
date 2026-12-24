@@ -621,6 +621,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/pipelines/{run_id}/revise/estimate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Revise Estimate
+         * @description What a run would make again with that input, without changing it.
+         */
+        post: operations["revise_estimate_pipelines__run_id__revise_estimate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/pipelines/{run_id}/revise": {
         parameters: {
             query?: never;
@@ -632,10 +652,53 @@ export interface paths {
         put?: never;
         /**
          * Revise
-         * @description Change a run's input (e.g. rewrite shot 3). Steps whose inputs are unchanged keep their results;
-         *     only the changed ones, and whatever depends on them, run again.
+         * @description Change a run's input (e.g. rewrite shot 3). Steps whose inputs are unchanged keep their results; only the changed
+         *     ones, and whatever depends on them, run again. A finished run keeps its result until there's a new one. Refused
+         *     (`needs_cap_usd`) when what it makes again doesn't fit in the run's cap.
          */
         post: operations["revise_pipelines__run_id__revise_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/pipelines/{run_id}/steps/{key}/redo/estimate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Redo Estimate
+         * @description What making that take again costs, with whatever is made from it (`by_key`), without starting it.
+         */
+        post: operations["redo_estimate_pipelines__run_id__steps__key__redo_estimate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/pipelines/{run_id}/steps/{key}/redo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Redo
+         * @description Make one finished take of a run (a picture, a clip, a line) again, or go back to the one before it. What was made
+         *     from it is made again too, and the rest is kept. If the new take fails, the one there was stays. Refused
+         *     (`needs_cap_usd`) when it doesn't fit in the run's cap.
+         */
+        post: operations["redo_pipelines__run_id__steps__key__redo_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4443,6 +4506,11 @@ export interface components {
             input: {
                 [key: string]: unknown;
             };
+            /**
+             * Cap Usd
+             * @description Most the run may spend in all from now on; its cap stays if unset
+             */
+            cap_usd?: number | null;
         };
         /**
          * RunStatus
@@ -5017,10 +5085,31 @@ export interface components {
              * @default []
              */
             assets: components["schemas"]["AssetOut"][];
+            /** @description The take before this one: what it replaces while it's made, then what `redo` with `earlier` brings back */
+            earlier?: components["schemas"]["AssetOut"] | null;
             /** Started At */
             started_at: string | null;
             /** Finished At */
             finished_at: string | null;
+        };
+        /** StepRedo */
+        StepRedo: {
+            /**
+             * Prompt
+             * @description Other words for it (a picture's description, a line to say); the same as now if unset
+             */
+            prompt?: string | null;
+            /**
+             * Earlier
+             * @description Go back to the take before this one instead: free, with all that was made from it
+             * @default false
+             */
+            earlier: boolean;
+            /**
+             * Cap Usd
+             * @description Most the run may spend in all from now on; its cap stays if unset
+             */
+            cap_usd?: number | null;
         };
         /** StoryboardChange */
         StoryboardChange: {
@@ -6657,6 +6746,41 @@ export interface operations {
             };
         };
     };
+    revise_estimate_pipelines__run_id__revise_estimate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunRevise"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunEstimateOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationProblem"];
+                };
+            };
+        };
+    };
     revise_pipelines__run_id__revise_post: {
         parameters: {
             query?: never;
@@ -6669,6 +6793,78 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RunRevise"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationProblem"];
+                };
+            };
+        };
+    };
+    redo_estimate_pipelines__run_id__steps__key__redo_estimate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StepRedo"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunEstimateOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationProblem"];
+                };
+            };
+        };
+    };
+    redo_pipelines__run_id__steps__key__redo_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StepRedo"];
             };
         };
         responses: {

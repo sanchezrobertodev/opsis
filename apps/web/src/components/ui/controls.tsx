@@ -174,6 +174,20 @@ export function Switch({
   );
 }
 
+/** A switch with its name and what it does beside it. */
+export function Toggle({ label, hint, checked, onChange }: { label: string; hint: string; checked: boolean;
+                                                     onChange: (v: boolean) => void }) {
+  return (
+    <label className="flex items-center justify-between gap-4 text-sm">
+      <span>
+        {label}
+        <span className="block text-2xs text-faint">{hint}</span>
+      </span>
+      <Switch label={label} checked={checked} onChange={onChange} />
+    </label>
+  );
+}
+
 // ---------------------------------------------------------------- Slider
 
 export function Slider({
