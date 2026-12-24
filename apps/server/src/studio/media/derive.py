@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import io
 from pathlib import Path
 
-from PIL import Image
+from PIL import ExifTags, Image, ImageOps, JpegImagePlugin
 
 from studio.media.ffmpeg import Probe, ffmpeg
 
@@ -33,6 +34,25 @@ def open_picture(src: Path) -> Image.Image:
         im.close()
         raise ValueError(f"picture too large ({w} x {h})")
     return im
+
+
+def upright(src: Path) -> bytes | None:
+    """A photo turned the way its camera held it, when only a note in its EXIF says so (phones): browsers and ffmpeg
+    follow the note, Pillow and many models don't. None when there's nothing to turn."""
+    try:
+        with open_picture(src) as im:
+            exif = Image.Exif()
+            exif.load(im.info.get("exif", b""))  # not `getexif()`: that also reads XMP, which the others don't follow
+            if im.format not in ("JPEG", "MPO") or exif.get(ExifTags.Base.Orientation) not in range(2, 9):
+                return None
+            out = io.BytesIO()
+            # compressed as it was, so it stays about as big: a model's file limit mustn't refuse it for being turned
+            ImageOps.exif_transpose(im).save(out, "JPEG", qtables=im.quantization,
+                                             subsampling=JpegImagePlugin.get_sampling(im),
+                                             icc_profile=im.info.get("icc_profile"))
+    except Exception:  # not a picture Pillow reads, too big to decode, or damaged EXIF: kept as it was sent
+        return None
+    return out.getvalue()
 
 
 def image_thumb(src: Path, dest: Path, width: int = THUMB_WIDTH) -> None:

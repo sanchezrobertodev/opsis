@@ -162,17 +162,22 @@ def to_ass(items: list[Cue], look: CaptionLook, width: int, height: int) -> str:
     scale = min(width, height) / 1080
     size = round(look.size * scale)
     outline = max(2, round(4 * scale))
-    margin_v = round((140 if look.position == "bottom" else 60) * scale)
+    tall, bottom = height > width, look.position == "bottom"
+    # phone apps draw their title and buttons over a tall video: Google asks to keep the bottom 25% and right 10% clear,
+    # Meta the bottom 35% and top 14% (their guides for ads, read 2026-12-24)
+    margin_v = round((0.35 if bottom else 0.14) * height if tall else (140 if bottom else 60) * scale)
+    margin_h = round(0.1 * width if tall else 80 * scale)
     align = {"bottom": 2, "middle": 5, "top": 8}[look.position]
     header = "\n".join([
-        "[Script Info]", "ScriptType: v4.00+", f"PlayResX: {width}", f"PlayResY: {height}", "WrapStyle: 2",
+        "[Script Info]", "ScriptType: v4.00+", f"PlayResX: {width}", f"PlayResY: {height}",
+        f"WrapStyle: {0 if tall else 2}",  # tall: a line too wide for the clear part breaks
         "ScaledBorderAndShadow: yes", "", "[V4+ Styles]",
         "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, "
         "Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, "
         "MarginR, MarginV, Encoding",
         f"Style: Default,{look.font},{size},{ass_color(look.color)},{ass_color(look.highlight)},"
         f"{ass_color(look.outline)},{ass_color(look.outline, 0x60)},{-1 if look.bold else 0},0,0,0,100,100,0,0,1,"
-        f"{outline},{max(1, outline // 2)},{align},{round(80 * scale)},{round(80 * scale)},{margin_v},1",
+        f"{outline},{max(1, outline // 2)},{align},{margin_h},{margin_h},{margin_v},1",
         "", "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
     ])
     hi = ass_color(look.highlight)

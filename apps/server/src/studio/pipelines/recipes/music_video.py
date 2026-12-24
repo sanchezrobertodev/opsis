@@ -36,6 +36,7 @@ from studio.faceless.writer import _mock_song as mock_song
 from studio.llm.client import LLMError, LLMResult, model_for, structured
 from studio.pipelines.recipe import PlannedJob, Recipe, Settled, StepSpec, ok
 from studio.pipelines.recipes.common import (
+    Footage,
     clip_params,
     mode_with_op,
     start_frame_mode,
@@ -65,6 +66,7 @@ class MusicVideoInput(BaseModel):
     character: str | None = Field(None, pattern=SLUG, description="Or a saved character's @handle to star")
     aspect_ratio: Literal["9:16", "16:9"] = "9:16"
     resolution: Literal["720p", "1080p"] = "1080p"
+    footage: Footage = None
     max_shots: int = Field(24, ge=4, le=40)
     transcribe_model: str = "scribe-v2"
     image_model: str = "nano-banana-3"
@@ -319,8 +321,9 @@ class MusicVideoRecipe(Recipe):
         roles = (self._ref_role(reg, inp),) if inp.star else ()  # a saved character's pictures come with the mention
         out += [PlannedJob(image.id, pic.id, self._frame_params(inp, reg), roles, media=refs)
                 for _ in range(n)]
-        out += [PlannedJob(video.id, start_frame_mode(video).id, clip_params(reg.models[inp.video_model], inp.aspect_ratio, target),  # type: ignore[union-attr]
-                           ("start_image",)) for _ in range(n)]
+        filmed = clip_params(video, inp.aspect_ratio, target, size=inp.footage)
+        out += [PlannedJob(video.id, start_frame_mode(video).id, filmed, ("start_image",))  # type: ignore[union-attr]
+                for _ in range(n)]
         return out
 
     def plan(self, inp: MusicVideoInput, settled: Settled, reg: Registry) -> list[StepSpec]:
@@ -368,7 +371,8 @@ class MusicVideoRecipe(Recipe):
                 specs.append(StepSpec(clip_key(i), StepKind.generate, f"Shot {i}: motion", {
                     "model_id": video.id, "mode": i2v.id,
                     "prompt": f"{shot['visual'].strip().rstrip('.')}. {shot['motion']}",
-                    "params": clip_params(reg.models[inp.video_model], inp.aspect_ratio, section["end"] - section["start"]),
+                    "params": clip_params(video, inp.aspect_ratio, section["end"] - section["start"],
+                                          size=inp.footage),
                     "media": [{"role": "start_image", "asset_id": frame["asset_id"]}]}, (frame_key(i),), optional=True))
 
         parts = (ok(settled, "parts") or {}).get("asset_ids")

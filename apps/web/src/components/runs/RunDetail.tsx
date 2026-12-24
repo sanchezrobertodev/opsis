@@ -16,7 +16,7 @@ import {
   useRetryRun,
   useRun,
 } from "@/lib/runs";
-import { PlanBlocks, ScriptReview } from "@/components/faceless/ScriptReview";
+import { ScriptReview, WrittenParts } from "@/components/faceless/ScriptReview";
 import { CheckAgain } from "@/components/takes/CheckAgain";
 import { Button, LoadFailed } from "@/components/ui/controls";
 import { type Quote, quotePrice, quoteText } from "./RunQuote";
@@ -151,13 +151,17 @@ function RunHeader({ run }: { run: Run }) {
   );
 }
 
+const plays = (asset: Asset) => asset.kind === "video" || asset.kind === "mask_video";
+
 function Media({ asset, className }: { asset: Asset; className?: string }) {
-  return asset.kind === "video" ? (
+  return plays(asset) ? (
     <video
       src={mediaUrl(asset.proxy_url ?? asset.url)}
       poster={mediaUrl(asset.poster_url)}
+      aria-label={asset.title ?? undefined}
       controls
       playsInline
+      preload={asset.poster_url ? "none" : undefined} // a run can list dozens of clips
       className={cn("bg-black", className)}
     />
   ) : asset.kind === "audio" ? (
@@ -170,8 +174,9 @@ function Media({ asset, className }: { asset: Asset; className?: string }) {
   );
 }
 
-/** A step's result, small: a picture where there is one, a player for sound, else its name. */
+/** A step's result, small: a player for a clip or sound, a picture where there is one, else its name. */
 function StepAsset({ asset }: { asset: Asset }) {
+  if (plays(asset)) return <Media asset={asset} className="h-36 min-w-44 max-w-full rounded-[var(--radius-frame)]" />;
   const picture = pictureOf(asset);
   if (picture) {
     const still = asset.kind === "image" || asset.kind === "mask";
@@ -253,6 +258,9 @@ function StepRow({ run, step }: { run: Run; step: Step }) {
   const running = step.status === "running" && step.kind === "generate";
   // unknown while it runs, or stopped (the run canceled) while its send may have gone through
   const held = (running && step.generation_status === "unknown") || step.held;
+  // a question about what this step wrote is waiting (an episode's opens in its own editor)
+  const asked = run.recipe !== "faceless" && run.steps.some(
+    (s) => s.kind === "checkpoint" && s.status === "waiting" && s.depends_on.includes(step.key));
   return (
     <li className="rounded-[var(--radius-panel)] bg-panel p-3">
       <div className="flex items-center gap-3">
@@ -298,7 +306,7 @@ function StepRow({ run, step }: { run: Run; step: Step }) {
           ))}
         </div>
       )}
-      {run.recipe === "faceless" && step.key === "plan" && step.status === "succeeded" && <PlanBlocks step={step} />}
+      {step.kind === "llm" && step.status === "succeeded" && <WrittenParts step={step} open={asked} />}
       {step.kind === "checkpoint" && step.status === "waiting" && !(step.options ?? []).some((o) => o.asset) && (
         run.recipe === "faceless" && (step.key === "review" || step.key === "length") ? (
           <ScriptReview run={run} step={step} />

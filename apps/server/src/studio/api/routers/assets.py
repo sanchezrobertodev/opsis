@@ -24,7 +24,7 @@ from studio.domain.derived import frame_of
 from studio.domain.enums import ACTIVE_STATUSES, AssetKind, AssetSource, AssetStatus
 from studio.domain.removal import delete_files, remove_assets
 from studio.media import reveal
-from studio.media.derive import image_thumb
+from studio.media.derive import image_thumb, upright
 from studio.media.ffmpeg import FFmpegError, Probe, measured_ms, probe
 from studio.storage.base import asset_key
 from studio.storage.local import get_storage
@@ -163,6 +163,9 @@ async def store_file(session: AsyncSession, user_id: uuid.UUID, tmp: Path, *, ki
             raise HTTPException(415, f"this doesn't look like a {'GLB' if kind == AssetKind.model3d else 'splat'} file")
         info = unprobed
     else:
+        if kind == AssetKind.image and (turned := await anyio.to_thread.run_sync(upright, tmp)):
+            await anyio.Path(tmp).write_bytes(turned)
+            size, content_hash = len(turned), hashlib.sha256(turned).hexdigest()
         try:
             info = await probe(tmp)
         except FFmpegError:

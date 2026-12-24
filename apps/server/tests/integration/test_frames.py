@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import io
 import os
 import shutil
+import struct
 import uuid
 from pathlib import Path
 
 import httpx
 import pytest
+from PIL import ExifTags, Image
 
 from studio.api.main import app as api
 from studio.api.routers import assets
@@ -70,6 +73,45 @@ async def test_last_frame_becomes_an_image_asset_once(client):
 
     not_video = await client.post(f"/assets/{frame['id']}/frames", json={"at": "first"})
     assert not_video.status_code == 422
+
+
+async def test_upright_phone_clips_and_photos_are_measured_as_they_look(client):
+    """A phone stores both lying down with a note to turn them: swaps came out stretched, models were asked for 16:9."""
+    clip = bytearray(CLIP.read_bytes())
+    at = clip.index(b"tkhd") + 44  # the track's display matrix: a quarter turn
+    clip[at:at + 36] = struct.pack(">9i", 0, 1 << 16, 0, -(1 << 16), 0, 0, 0, 0, 1 << 30)
+    video = (await client.post("/uploads", files={"file": ("phone.mp4", bytes(clip), "video/mp4")})).json()
+    assert (video["width"], video["height"]) == (480, 854)
+    frame = (await client.post(f"/assets/{video['id']}/frames", json={"at": "first"})).json()
+    assert (frame["width"], frame["height"]) == (480, 854)
+
+    async def sent_and_kept(**note) -> tuple[bytes, bytes, dict]:
+        buf = io.BytesIO()
+        photo.save(buf, "JPEG", quality=60, **note)
+        r = await client.post("/uploads", files={"file": ("phone.jpg", buf.getvalue(), "image/jpeg")})
+        assert r.status_code == 201
+        kept = (await client.get(r.json()["url"])).content
+        assert r.json()["size_bytes"] == len(kept)
+        return buf.getvalue(), kept, r.json()
+
+    photo, exif = Image.effect_noise((640, 320), 60).convert("RGB"), Image.Exif()
+    photo.paste("red", (0, 0, 640, 80))
+    photo.paste("blue", (0, 0, 80, 320))  # its left edge: the top, once turned
+    exif[ExifTags.Base.Orientation] = 6
+    sent, kept, asset = await sent_and_kept(exif=exif)
+    assert (asset["width"], asset["height"]) == (320, 640)
+    # stored turned, so a model that ignores the note gets it right too, and about as big, so none finds it too large
+    turned = Image.open(io.BytesIO(kept))
+    assert turned.size == (320, 640) and not turned.getexif().get(ExifTags.Base.Orientation)
+    top, right = turned.getpixel((160, 20)), turned.getpixel((300, 400))
+    assert top[2] > 200 > 60 > top[0] and right[0] > 200 > 60 > right[2]
+    assert len(kept) < 1.1 * len(sent)
+    # one that needs no turning is kept as it was sent, also when only XMP says otherwise (browsers don't read that)
+    exif[ExifTags.Base.Orientation] = 0
+    xmp = b'<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:Description tiff:Orientation="6"/></x:xmpmeta>'
+    for note in ({}, {"exif": exif}, {"xmp": xmp}):
+        sent, kept, asset = await sent_and_kept(**note)
+        assert kept == sent and (asset["width"], asset["height"]) == (640, 320), note
 
 
 async def test_frame_positions(tmp_path):

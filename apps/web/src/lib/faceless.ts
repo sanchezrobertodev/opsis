@@ -22,6 +22,8 @@ export type EpisodeSettings = {
   image_params: Record<string, unknown>;
   video_model: string;
   video_params: Record<string, unknown>;
+  /** The size the clips are filmed at; null leaves it to the model. */
+  footage: string | null;
   music: boolean;
   music_model: string;
   captions: boolean;

@@ -589,7 +589,8 @@ export interface paths {
         /**
          * Retry Estimate
          * @description What a retry makes: the takes and Claude's writing of the failed and canceled steps, and of those that never
-         *     started. Steps the plan adds once those finish aren't known yet; they start only within the run's cap.
+         *     started, less those an edit took out. Steps the plan adds once those finish aren't known yet; they start only within
+         *     the run's cap.
          */
         get: operations["retry_estimate_pipelines__run_id__retry_estimate_get"];
         put?: never;
@@ -2037,7 +2038,7 @@ export interface components {
             notes: string;
             /**
              * Defaults
-             * @description Episode settings: aspect_ratio, captions, character, clip_sound, format, image_model, image_params, language, max_seconds, minutes, music, music_model, notes, resolution, review_script, thumbnail, video_model, video_params, voice, voice_model
+             * @description Episode settings: aspect_ratio, captions, character, clip_sound, footage, format, image_model, image_params, language, max_seconds, minutes, music, music_model, notes, resolution, review_script, thumbnail, video_model, video_params, voice, voice_model
              */
             defaults?: {
                 [key: string]: unknown;
@@ -2892,6 +2893,13 @@ export interface components {
              * @default {}
              */
             replaced: {
+                [key: string]: string;
+            };
+            /**
+             * Sizes
+             * @default {}
+             */
+            sizes: {
                 [key: string]: string;
             };
             /** Comfy Choices */

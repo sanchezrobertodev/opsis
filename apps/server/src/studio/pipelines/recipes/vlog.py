@@ -27,7 +27,9 @@ from studio.media.assemble import GAP_S
 from studio.media.speech import CHARS_PER_SECOND
 from studio.pipelines.recipe import PlannedJob, Recipe, Settled, StepSpec, ok
 from studio.pipelines.recipes.common import (
+    Footage,
     clip_params,
+    film_at,
     mode_with_op,
     music_params,
     start_frame_mode,
@@ -52,6 +54,7 @@ class VlogInput(BaseModel):
     shots: int = Field(5, ge=3, le=8)
     aspect_ratio: Literal["9:16", "16:9"] = "9:16"
     resolution: Literal["720p", "1080p"] = "1080p"
+    footage: Footage = None
     language: str = Field("English", max_length=40)
     notes: str = Field("", max_length=1000, description="Guidance for the writer")
     voice_model: str = "eleven-v4"
@@ -236,15 +239,17 @@ class VlogRecipe(Recipe):
         video, lips = reg.models[inp.video_model], reg.models[inp.lipsync_model]
         seconds = LINE_CHARS / CHARS_PER_SECOND
         on = math.ceil(inp.shots / 2)
+        sync = lipsync_mode(lips, "image").id  # type: ignore[union-attr]
         known = tuple((m["role"], m["asset_id"]) for m in inp.refs)
         out = [PlannedJob(image.id, ref_mode(image).id, self._frame_params(inp, reg), ("image_references",),  # type: ignore[union-attr]
                           media=known) for _ in range(inp.shots)]
         out += [PlannedJob(voice.id, mode_with_op(voice, "tts").id, dict(inp.voice), prompt_chars=LINE_CHARS)  # type: ignore[union-attr]
                 for _ in range(inp.shots)]
-        out += [PlannedJob(lips.id, lipsync_mode(lips, "image").id, {}, ("character_image", "input_audio"),  # type: ignore[union-attr]
+        out += [PlannedJob(lips.id, sync, film_at(lips, sync, {}, inp.footage), ("character_image", "input_audio"),
                            planned_seconds=(("input_audio", seconds),)) for _ in range(on)]
-        out += [PlannedJob(video.id, start_frame_mode(video).id, clip_params(reg.models[inp.video_model], inp.aspect_ratio, seconds + GAP_S),  # type: ignore[union-attr]
-                           ("start_image",)) for _ in range(inp.shots - on)]
+        filmed = clip_params(video, inp.aspect_ratio, seconds + GAP_S, size=inp.footage)
+        out += [PlannedJob(video.id, start_frame_mode(video).id, filmed, ("start_image",))  # type: ignore[union-attr]
+                for _ in range(inp.shots - on)]
         if inp.music:
             music = reg.models[inp.music_model]
             out.append(PlannedJob(music.id, mode_with_op(music, "music").id,  # type: ignore[union-attr]
@@ -294,15 +299,16 @@ class VlogRecipe(Recipe):
                 specs.append(StepSpec(lip_key(i), StepKind.generate, f"Shot {i}: talking", {
                     "model_id": lips.id, "mode": sync.id,
                     "prompt": "A person talking naturally to their phone camera." if sync.prompt != "none" else "",
-                    "params": {}, "media": [{"role": "character_image", "asset_id": frame["asset_id"]},
-                                            {"role": "input_audio", "asset_id": spoken["asset_id"]}]},
+                    "params": film_at(lips, sync.id, {}, inp.footage),
+                    "media": [{"role": "character_image", "asset_id": frame["asset_id"]},
+                              {"role": "input_audio", "asset_id": spoken["asset_id"]}]},
                     deps, optional=True))
             else:
                 seconds = (spoken.get("duration_ms") or 0) / 1000 + GAP_S
                 specs.append(StepSpec(clip_key(i), StepKind.generate, f"Shot {i}: cutaway", {
                     "model_id": video.id, "mode": i2v.id,
                     "prompt": f"{shot['visual'].strip().rstrip('.')}. {shot.get('motion') or 'gentle handheld motion'}",
-                    "params": clip_params(reg.models[inp.video_model], inp.aspect_ratio, seconds),
+                    "params": clip_params(video, inp.aspect_ratio, seconds, size=inp.footage),
                     "media": [{"role": "start_image", "asset_id": frame["asset_id"]}]}, deps, optional=True))
 
         voices = [ok(settled, voice_key(i)) for i in range(1, len(shots) + 1)]

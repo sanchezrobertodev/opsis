@@ -68,6 +68,11 @@ parameters:
   - {name: palette, label: Color grade, type: enum, director: palettes}
   - {name: seed, type: seed, group: advanced}
 
+rules:  # the engine checks its own; this one is for runs that pick a clip size (recipes/common.py:film_at)
+  - when: {engine: veo, resolution: "1080p"}
+    require: {duration: [8]}
+    message: Veo 3.1 renders 1080p only at 8 seconds.
+
 modes:
   - id: t2v
     label: Text to video

@@ -76,6 +76,8 @@ class EnumParam(_ParamBase):
     open: bool = False
     # retired option -> the one used instead, so values saved before it went keep working
     replaced: dict[str, str] = {}
+    # option -> the size it films at, when the options that set it are names ("pro": "1080p")
+    sizes: dict[str, str] = {}
     # "Node.input": the form lists what your ComfyUI offers for that node input (its LoRA files); takes any value
     comfy_choices: str | None = Field(default=None, pattern=r"^\w+\.\w+$")
 

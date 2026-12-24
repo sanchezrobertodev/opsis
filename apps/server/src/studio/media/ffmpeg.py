@@ -95,9 +95,13 @@ async def probe(path: Path) -> Probe:
     audio = next((s for s in streams if s.get("codec_type") == "audio"), None)
     fmt = data.get("format", {})
     duration = fmt.get("duration") or (video or audio or {}).get("duration")
+    width, height = ((int(video[side]) if video and video.get(side) else None) for side in ("width", "height"))
+    # a phone stores an upright clip lying down with a note to turn it, which players and ffmpeg itself follow
+    if any(round(float(d.get("rotation") or 0)) % 180 == 90 for d in (video or {}).get("side_data_list") or []):
+        width, height = height, width
     return Probe(
-        width=int(video["width"]) if video and video.get("width") else None,
-        height=int(video["height"]) if video and video.get("height") else None,
+        width=width,
+        height=height,
         duration_ms=int(float(duration) * 1000) if duration not in (None, "N/A") else None,
         fps=_fps(video.get("avg_frame_rate")) if video else None,
         has_audio=audio is not None,

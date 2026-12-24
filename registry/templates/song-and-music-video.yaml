@@ -17,10 +17,16 @@ fields:
     placeholder: golden-hour road trip, film grain, sea glimpses
     required: false
     max_chars: 500
+  - key: size
+    label: Clip size
+    default: "720p"
+    options: ["720p", "1080p"]
+    option_labels: {"720p": "720p, scaled up to 1080p", "1080p": "1080p: sharper, up to half as much again"}
 input:
   brief: "{brief}"
   style: "{style}"
   idea: "{idea}"
   minutes: 1.5
+  footage: "{size}"
   aspect_ratio: "9:16"
 tags: [music, lyrics, vertical]

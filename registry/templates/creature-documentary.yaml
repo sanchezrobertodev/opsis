@@ -17,6 +17,11 @@ fields:
       kling-4.0: "Kling 4.0: about $0.16/s at 720p, with sound"
       seedance-2.6-flash: "Seedance 2.6 Flash: cheapest, about $0.10/s at 720p, with sound"
       veo-3.1: "Veo 3.1: best, about $0.40/s with sound"
+  - key: size
+    label: Clip size
+    default: "720p"
+    options: ["720p", "1080p"]
+    option_labels: {"720p": "720p, scaled up to 1080p", "1080p": "1080p: sharper, up to twice the price"}
   - key: length
     label: Length
     default: "60"
@@ -40,5 +45,6 @@ input:
   max_seconds: "{length}"  # held to it; the script is written for it too
   voice: {voice_id: "{narrator}"}
   video_model: "{footage}"
+  footage: "{size}"
   aspect_ratio: "{shape}"
 tags: [character, story]

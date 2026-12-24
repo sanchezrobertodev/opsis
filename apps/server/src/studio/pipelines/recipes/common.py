@@ -2,11 +2,22 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
+from typing import Annotated
+
+from pydantic import Field
 
 from studio.director.elements import IMAGES_PER_KIND, style_slug
-from studio.registry.schema import Mode, ModelSpec, PathsParam
+from studio.registry.pricing import dims_for
+from studio.registry.schema import EnumParam, Mode, ModelSpec, Param, PathsParam
+from studio.registry.validate import applies
 from studio.registry.virtual import fit_duration
+
+# a run's input: how big its clips are filmed (`film_at`)
+Footage = Annotated[str | None, Field(pattern=r"^\d+[pkPK]$", description="The size the clips are filmed at (720p, 1080p), "
+                                      "fitted to what the model makes; without it, the model's own. Smaller clips are "
+                                      "scaled up to `resolution`.")]
 
 
 def text_mode(spec: ModelSpec) -> Mode | None:
@@ -31,11 +42,52 @@ def mode_for(spec: ModelSpec, roles: set[str]) -> Mode | None:
     return text_mode(spec)
 
 
-def clip_params(spec: ModelSpec, aspect: str, seconds: float, base: dict | None = None) -> dict:
-    """A clip from a start frame: the frame's shape and as close to `seconds` as the model's durations allow."""
+def clip_params(spec: ModelSpec, aspect: str, seconds: float, base: dict | None = None, size: str | None = None) -> dict:
+    """A clip from a start frame: the frame's shape, as close to `seconds` as the model's durations allow, at `size`."""
     mode = start_frame_mode(spec).id  # type: ignore[union-attr]
     params = with_param(spec, mode, dict(base or {}), "aspect_ratio", aspect)
-    return with_param(spec, mode, params, "duration", fit_duration(spec, mode, seconds))
+    params = with_param(spec, mode, params, "duration", fit_duration(spec, mode, seconds))
+    return film_at(spec, mode, params, size, seconds)
+
+
+def _short_sides(p: Param) -> dict[str | int, int]:
+    """Option -> the short side of what it films, for the param that sets a take's size; nothing for any other."""
+    if not isinstance(p, EnumParam):
+        return {}
+    sizes = {o: p.sizes.get(str(o), str(o)) for o in p.options}
+    if not all(re.fullmatch(r"\d+[pk]", s, re.IGNORECASE) for s in sizes.values()):
+        return {}
+    return {o: min(dims_for(s, "16:9")) for o, s in sizes.items()}
+
+
+def film_at(spec: ModelSpec, mode_id: str, params: dict, size: str | None, seconds: float = 0) -> dict:
+    """These params, filmed at `size` ("1080p"): the smallest the model makes that's as big, else its biggest. Where a
+    rule ties that size to some lengths (Veo: 8 s), the take gets the shortest of them that covers `seconds`; when
+    none does, or something else rules it out, the next size down. A take that would be filmed at that size anyway
+    isn't changed, so asking for it doesn't film it again."""
+    specs = spec.params_for(mode_id)
+    param, sides = next(((p, s) for p in specs if (s := _short_sides(p))), (None, {}))
+    if size is None or param is None:
+        return params
+    want = min(dims_for(size, "16:9"))
+    own = params.get(param.name, param.default)
+    top = min((s for s in sides.values() if s >= want), default=max(sides.values()))
+    floor = min(top, sides.get(own, 0))
+    for option in sorted((o for o in sides if floor <= sides[o] <= top), key=sides.__getitem__, reverse=True):
+        if option == own:
+            break
+        out = {**params, param.name: option}
+        values = {p.name: p.default for p in specs} | out | {"mode": mode_id}
+        for rule in spec.rules:
+            broken = [k for k, allowed in rule.require.items() if values.get(k) not in allowed] if applies(rule, values) else []
+            if broken:
+                lengths = [d for d in rule.require["duration"] if float(d) >= seconds] if broken == ["duration"] else []
+                if not lengths:
+                    break
+                out["duration"] = min(lengths, key=float)
+        else:
+            return out
+    return params
 
 
 def music_params(spec: ModelSpec, seconds: float) -> dict:

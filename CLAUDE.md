@@ -116,9 +116,15 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
   (`MotionPathsField`); a route transform converts them (Wan-Move: `transforms/comfy.py:wan_move_tracks`).
 - `type: points` params are clicks on an image (`[[x, y, label]]`, 0-1, label 1 = this, 0 = not this); routes turn
   them into pixels using the input's `width`/`height` on the request media (SAM: `transforms/segment.py`).
-- Enum params can carry `labels` (option -> what the user sees) for options that are ids, e.g. voices.
+- Enum params can carry `labels` (option -> what the user sees) for options that are ids, e.g. voices, and `sizes`
+  (option -> `720p`, `1080p`) when options that aren't sizes themselves set how big the output is (Kling Avatar's
+  `standard` and `pro`).
   `replaced` (retired option -> its replacement) keeps values saved before an option went working: the request uses the
   new one with a warning, and the pickers show it (ElevenLabs' Default voices, gone after 2026-12-31).
+- A run's `footage` (`recipes/common.py:Footage`; Faceless clips, vlogs, music videos) is the size its clips and talking
+  shots are filmed at; `film_at` fits it to each model and its rules, in the estimate and the plan alike. Without it a
+  model uses its own size (720p mostly) and the cut scales up to `resolution`. It reads the model's own rules only, so a
+  virtual model repeats the ones of its engines that tie a size to something (Cinema Studio on Veo).
 - Media kinds include `mask` and `mask_video` (white = the selected object), so a matte is never passed where a
   picture is expected. Outputs of `output_type: mask` models are stored with those kinds.
 - Ops for audio and selection: `tts`, `sfx`, `music`, `segment`, `track`. Edit modes that can change one object in a
@@ -463,6 +469,8 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
   `pnpm dev` adds `--reload`, so saving server code restarts the API and drops requests in flight (`/health`
   reports `reloads_on_change`). For a long live run, start it without `--reload` or don't edit `apps/server/src`
   meanwhile; `smoke_live.py` retries dropped requests either way. Generations aren't affected: the worker runs them.
+- Pictures are stored upright (`media/derive.py:upright`: a photo's EXIF turn is applied on upload, so every provider
+  gets it the way it looks) and clips are measured as they play (`ffmpeg.probe` counts a phone's rotation).
 - Media is served by the API at `/media/{key}` with Range support; files live under `data/media/`. Files are served
   sandboxed (`Content-Security-Policy: sandbox`, `nosniff`) only from the caller's own folder (checked on the resolved
   path). Uploads keep a media extension (anything else is stored as `.bin`), refuse SVG and playlists or file lists
@@ -607,7 +615,8 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
   style, notes and episode defaults; episodes are `faceless` runs whose input names the channel
   (`GET /pipelines?channel_id=`).
 - Assembly is `media/assemble.py` (Ken Burns stills, clips fitted to their narration, ducked music, -14 LUFS) and
-  captions `media/captions.py` (cues from word timings, SRT + ASS burned in with libass). ffmpeg 5's scheduler
+  captions `media/captions.py` (cues from word timings, SRT + ASS burned in with libass; on tall videos they stay clear
+  of what Reels, Shorts and TikTok draw over them: 35% from the bottom, 10% at the sides). ffmpeg 5's scheduler
   deadlocks on concat -> asplit -> sidechaincompress in one graph, so the voice track is rendered to a WAV first.
 - The Kids song mode is Faceless `format: song` (offered for the Kids theme): Claude writes lyrics in sections, each
   with a picture (`writer.write_song`; or your own lyrics, a section per paragraph, `[Chorus]` names one), Eleven Music

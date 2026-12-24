@@ -10,7 +10,13 @@ fields:
     placeholder: a road trip at golden hour that ends at the sea
     required: false
     max_chars: 500
+  - key: size
+    label: Clip size
+    default: "720p"
+    options: ["720p", "1080p"]
+    option_labels: {"720p": "720p, scaled up to 1080p", "1080p": "1080p: sharper, up to half as much again"}
 input:
   idea: "{idea}"
+  footage: "{size}"
   aspect_ratio: "9:16"
 tags: [music, lyrics, vertical]
