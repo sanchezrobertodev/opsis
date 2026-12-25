@@ -27,7 +27,7 @@ modes:
     ops: [instruction_edit, restyle, relight, reframe, object_replace]
     medias:
       - {role: input_video, kinds: [video], label: Clip to edit, required: true, max_duration_s: 30}
-  - id: from_frame   # `keyframes`, verified 2026-12-24 against Runway's OpenAPI; not tried live yet
+  - id: from_frame   # `keyframes`, verified 2026-12-24 against Runway's OpenAPI and live 2026-12-25
     label: From a changed frame
     ops: [frame_edit]
     prompt: optional

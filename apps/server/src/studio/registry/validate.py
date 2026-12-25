@@ -225,7 +225,8 @@ def _cannot_finish(draft: dict[str, str], spec: ModelSpec) -> str | None:
         return f"only a draft made by {spec.name} can be finished with it"
     until = datetime.fromisoformat(draft["until"])
     if until <= datetime.now(UTC):
-        return f"that draft could be finished until {until.day} {until:%B %Y}; make the take again in full instead"
+        return (f"that draft could be finished until {until.day} {until:%B %Y, %H:%M} UTC; "
+                "make the take again in full instead")
     return None
 
 

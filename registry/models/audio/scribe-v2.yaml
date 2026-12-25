@@ -16,7 +16,7 @@ modes:
     ops: [transcribe]
     prompt: none
     medias:
-      - {role: input_audio, kinds: [audio, video], label: Audio, required: true}
+      - {role: input_audio, kinds: [audio], label: Audio, required: true}  # fal refuses a video (422, 2026-12-25)
 
 routes:
   - id: scribe-v2@fal

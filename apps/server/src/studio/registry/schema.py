@@ -319,7 +319,7 @@ class DraftSpec(_Strict):
     when: dict[str, Scalar | list[Scalar]]  # the params that make one, e.g. {resolution: "480p"}
     id: str  # dotted path to its id in the answer
     until: str | None = None  # dotted path to when it runs out (Unix ms); without one, `days` after it was sent
-    days: int = 14
+    days: float = 14  # how long it's usually kept: a draft goes first to the route that keeps it longest
 
 
 class OutputSpec(_Strict):

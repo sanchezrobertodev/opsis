@@ -7,7 +7,7 @@ family: kling
 vendor: kuaishou
 description: >-
   3–45 second clips with native sound and dialogue, from text, a start and end frame, or reference pictures. A 480p
-  draft costs about a quarter as much; for two weeks, the ones you keep can be finished as the same clip at 1080p.
+  draft costs about a quarter as much, and the ones you keep can be finished as the same clip at 1080p.
 output_type: video
 status: preview
 license_tier: commercial_api
@@ -19,7 +19,7 @@ duration: {min: 3, max: 45, default: 5}
 parameters:
   - {name: duration, label: Duration (s), type: int, min: 3, max: 45, default: 5, ui: slider, modes: [t2v, i2v, reference]}
   - {name: resolution, label: Resolution, type: enum, options: ["480p", "1080p"], labels: {"480p": "Draft (480p)"}, default: "1080p",
-     ui: segmented, modes: [t2v, i2v, reference], help: "A draft can be finished at 1080p for two weeks; it’s the same clip."}
+     ui: segmented, modes: [t2v, i2v, reference], help: "A draft can be finished at 1080p as the same clip. Runway keeps it two weeks, fal an hour; the take says until when."}
   - {name: aspect_ratio, label: Aspect, type: enum, options: *aspects, default: "16:9", ui: aspect, modes: [t2v, reference],
      help: "Auto lets the model choose the shape."}
 
@@ -99,7 +99,8 @@ routes:
     output:
       path: video.url
       kind: video
-      draft: {when: {resolution: "480p"}, id: draft_id, until: draft_expires_at}
+      # its page says 14 days, its answer an hour (live, 2026-12-25)
+      draft: {when: {resolution: "480p"}, id: draft_id, until: draft_expires_at, days: 0.04}
 
 examples:
   - name: draft_smoke

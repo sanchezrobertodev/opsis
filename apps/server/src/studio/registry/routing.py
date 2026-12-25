@@ -14,7 +14,7 @@ from typing import Any, Literal
 from studio.registry.loader import MOCK_PROVIDER, Registry
 from studio.registry.pricing import CostEstimate, estimate, eta_seconds
 from studio.registry.schema import ModelSpec, Route
-from studio.registry.validate import NormalizedRequest
+from studio.registry.validate import NormalizedRequest, applies
 
 ProviderMode = Literal["mock", "mixed", "live"]
 
@@ -221,7 +221,9 @@ def candidates(
     def sort_key(c: Candidate) -> tuple:
         h = env.health.get(c.route.id) or RouteHealth()
         usd = float(c.estimate.usd) if c.estimate else float("inf")
-        return (not c.eligible, usd, h.failure_rate, h.p50_latency_ms or 10**9)
+        draft = c.route.output.draft  # made to be finished later, so how long it's kept counts before a cent's difference
+        kept = draft.days if draft and applies(draft, {**req.params, "mode": req.mode}) else 0
+        return (not c.eligible, -kept, usd, h.failure_rate, h.p50_latency_ms or 10**9)
 
     out.sort(key=sort_key)
     if policy.startswith("pinned:"):

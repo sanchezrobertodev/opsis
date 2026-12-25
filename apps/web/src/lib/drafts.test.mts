@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Take } from "./cinema.ts";
-import { inFull } from "./drafts.ts";
+import { inFull, untilDay } from "./drafts.ts";
 
 const UNTIL = "2027-01-07T12:00:00Z";
 const take = (id: string, made_by = "model", parent: string | null = null, draft = false, status = "succeeded", said = "hello") => ({
@@ -19,6 +19,12 @@ test("a draft can be finished until it has been", () => {
   assert.equal(inFull("draft", [take("full", "finish", "draft"), draft])?.made?.id, "full");
   assert.equal(inFull("full", [take("full", "finish", "draft"), draft]), null);
   assert.equal(inFull(null, [draft]), null);
+});
+
+test("an end that's close is shown with its time", () => {
+  const inHours = (h: number) => untilDay(new Date(Date.now() + h * 3_600_000).toISOString());
+  assert.match(inHours(1), /\d:\d\d/);
+  assert.doesNotMatch(inHours(14 * 24), /:/);
 });
 
 test("lines lip-synced onto a draft are said again over the finished clip", () => {

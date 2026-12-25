@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=../../schema/model.schema.json
 # Field names, limits and price verified 2026-12-24 against fal's OpenAPI and model page
-# (mirelo-ai/sfx2.1/video-to-video). Not tried live yet.
+# (mirelo-ai/sfx2.1/video-to-video). Live 2026-12-25: the picture comes back untouched, and so does the speech.
 id: mirelo-sfx-2.1
 name: Mirelo SFX 2.1
 family: mirelo

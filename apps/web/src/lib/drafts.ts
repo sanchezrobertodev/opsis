@@ -7,8 +7,10 @@ export type Draft = { id: string; until: string };
 export const draftOf = (asset?: Pick<Asset, "metadata"> | null): Draft | null =>
   (asset?.metadata as { draft?: Draft } | undefined)?.draft ?? null;
 
-const DAY = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "long" });
-export const untilDay = (until: string) => DAY.format(new Date(until));
+const DAY = { day: "numeric", month: "long" } as const;
+/** The day a draft is kept until, with the time when that's within two days: some are kept for an hour only. */
+export const untilDay = (until: string) => new Intl.DateTimeFormat(undefined,
+  Date.parse(until) - Date.now() < 2 * 86_400_000 ? { ...DAY, hour: "numeric", minute: "2-digit" } : DAY).format(new Date(until));
 
 const SETTLED = ["succeeded", "failed", "canceled"];
 

@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=../../schema/model.schema.json
 # Field names, limits and prices verified 2026-12-24 against fal's OpenAPI and model page
-# (lightricks/ltx-2.5/shot-edit). Not tried live yet; whether it keeps the clip's sound isn't stated.
+# (lightricks/ltx-2.5/shot-edit). Live 2026-12-25: a whole 4 s clip follows its changed frame.
 id: ltx-2.5-shot-edit
 name: LTX-2.5 Shot Edit
 family: ltx

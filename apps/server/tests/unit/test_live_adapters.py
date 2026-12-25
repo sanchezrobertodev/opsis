@@ -918,9 +918,8 @@ def test_a_drafts_id_and_date_come_with_its_clip():
     answer = {"video": clip, "draft_id": "d-1", "draft_expires_at": 1799366400000}
     assert kept(fal, answer) == {"id": "d-1", "until": "2027-01-08T00:00:00+00:00"}
     # Runway names no date: two weeks from when it was asked for. Nor does an odd one lose the paid clip
-    fortnight = "2027-01-07T12:00:00+00:00"
-    assert kept(runway, {"id": "t-1", "output": ["https://x/a.mp4"]}) == {"id": "t-1", "until": fortnight}
-    assert kept(fal, {**answer, "draft_expires_at": "soon"}) == {"id": "d-1", "until": fortnight}
+    assert kept(runway, {"id": "t-1", "output": ["https://x/a.mp4"]}) == {"id": "t-1", "until": "2027-01-07T12:00:00+00:00"}
+    assert kept(fal, {**answer, "draft_expires_at": "soon"})["until"] < "2026-12-24T13:00:00"  # fal's usual hour
     # a take in full isn't one, whatever the answer holds
     assert kept(runway, {"id": "t-1", "output": ["https://x/a.mp4"]}, "1080p") is None
     assert kept(fal, {"video": clip, "draft_id": None}, "1080p") is None

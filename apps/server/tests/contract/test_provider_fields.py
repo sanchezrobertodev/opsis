@@ -403,6 +403,10 @@ def test_only_the_route_that_made_a_draft_finishes_it():
     edit = normalize(REG.model("kling-4.0"), "edit", "snow", {}, [replace(clip(), draft=made)])
     assert edit.media[0].draft is None and "draft" not in edit.as_dict()["media"][0]
     assert finish(made).as_dict()["media"][0]["draft"] == made
+    # a draft is made where it's kept longest, a cent dearer or not; a take in full goes by its price
+    for resolution, first in (("480p", "kling-4.5@runway"), ("1080p", "kling-4.5@fal")):
+        take = normalize(spec, "t2v", "an otter", {"duration": 4, "resolution": resolution}, [])
+        assert candidates(REG, spec, take, env)[0].route.id == first, resolution
 
 
 def test_runpod_public_endpoints():

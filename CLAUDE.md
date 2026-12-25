@@ -162,7 +162,9 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
 - Drafts: `output.draft` (`{when: {resolution: "480p"}, id, until}`, or `days` when the provider gives no date) marks the
   takes a provider can make in full later. Ingest keeps `{id, until}` on the asset (`metadata.draft`), and a mode with
   a `draft` slot (op `finish`, `prompt: none`) sends that id, not the file. Only the route that made a draft finishes
-  it, until that date and once (`domain/generations.py:finish_of`), as the same clip comes out again.
+  it, until that date and once (`domain/generations.py:finish_of`), as the same clip comes out again. `days` also says
+  how long a route usually keeps them: a draft goes first to the one that keeps it longest, before price (Kling 4.5:
+  14 days on Runway; fal's page says that too, but its answers give an hour).
 - `kind: virtual` models (Cinema Studio) have no routes: `virtual.engines` maps each mode to `base-model/mode`, and
   `registry/virtual.py:resolve` swaps the request for the engine's before mentions, compiling, routing and pricing.
   Shared params are fitted (durations rounded, unknown values dropped with a warning); `virtual.director` params
