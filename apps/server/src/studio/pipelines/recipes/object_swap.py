@@ -161,7 +161,7 @@ class ObjectSwapRecipe(Recipe):
             needs_matte = mode.slot("mask") is not None
             if needs_matte and matte is None:
                 continue  # this model takes the matte itself; wait for tracking
-            key = edit_key(i, spec.id)
+            key = edit_key(i, entry.model_id)  # as asked for: a retired id's successor answers to it
             keys.append(key)
             # with the background kept, the composite is the take; otherwise the edit itself is
             project = {"project_id": str(inp.project_id)} if inp.project_id else {}
@@ -173,7 +173,7 @@ class ObjectSwapRecipe(Recipe):
             }, (*gate, "track"), optional=True))  # the cheap track first: if it fails, no edit is paid for
             edited = ok(settled, key)
             if inp.keep_background and edited and matte:
-                specs.append(StepSpec(keep_key(i, spec.id), StepKind.local, f"{spec.name}: keep the rest as filmed", {
+                specs.append(StepSpec(keep_key(i, entry.model_id), StepKind.local, f"{spec.name}: keep the rest as filmed", {
                     "op": "keep_background", "original": str(inp.video_asset_id), "edited": edited["asset_id"],
                     "matte": matte, "feather": inp.feather, "grow": inp.grow, "title": self.title(inp),
                     **inp.take_of(),

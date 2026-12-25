@@ -33,6 +33,7 @@ from studio.api.routers import (
     registry,
     renders,
     templates,
+    youtube,
 )
 from studio.api.routers.assets import MAX_UPLOAD_BYTES
 from studio.api.schemas import CandidateOut, ConfirmationProblem, ValidationProblem
@@ -85,7 +86,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(
     title="Opsis API",
-    version="0.6.0",
+    version="0.7.0",
     lifespan=lifespan,
     description="Self-hosted AI video studio: model registry, generations, assets and live events.",
 )
@@ -147,7 +148,8 @@ app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(mcp_tools.hosts()))
 
 @app.exception_handler(GenerationRequestError)
 async def _invalid(_: Request, exc: GenerationRequestError) -> JSONResponse:
-    body = ValidationProblem(errors=exc.errors, candidates=[CandidateOut(**c) for c in exc.candidates])
+    body = ValidationProblem(errors=exc.errors, candidates=[CandidateOut(**c) for c in exc.candidates],
+                             needs_cap_usd=exc.needs_cap_usd)
     return JSONResponse(status_code=422, content=body.model_dump(mode="json"))
 
 
@@ -182,4 +184,5 @@ app.include_router(keys.router)
 app.include_router(model_storage.router)
 app.include_router(local_engine.router)
 app.include_router(codex.router)
+app.include_router(youtube.router)
 app.router.routes.append(mcp_tools.route)  # the MCP server, for the Claude apps

@@ -209,6 +209,22 @@
   "listed": "$1 per unit",
   "text": "Text/thinking tokens (per 1M): $1.764 input, $8.823 output. Image tokens (per 1M): $1.764 input, $35.294 output. Changing the resolution parameter significantly affects cost; by default we use 1K."
  },
+ "kling/v4.5-preview/draft-to-video": {
+  "listed": "$0.246 per second",
+  "text": "Converting a 480p draft to 1080p costs $0.246 per second of output video. A 5-second conversion costs $1.23. The original draft is billed separately."
+ },
+ "kling/v4.5-preview/image-to-video": {
+  "listed": "$0.246 per second",
+  "text": "Video generation costs $0.066 per second of output at 480p (Draft Mode) and $0.246 per second at 1080p. A 5-second video costs $0.33 in Draft Mode or $1.23 at 1080p."
+ },
+ "kling/v4.5-preview/reference-to-video": {
+  "listed": "$0.246 per second",
+  "text": "Video generation costs $0.066 per second of output at 480p (Draft Mode) and $0.246 per second at 1080p. A 5-second video costs $0.33 in Draft Mode or $1.23 at 1080p."
+ },
+ "kling/v4.5-preview/text-to-video": {
+  "listed": "$0.246 per second",
+  "text": "Video generation costs $0.066 per second of output at 480p (Draft Mode) and $0.246 per second at 1080p. A 5-second video costs $0.33 in Draft Mode or $1.23 at 1080p."
+ },
  "kling/v4/flash/image-to-video": {
   "listed": "$0.094 per second",
   "text": "Video costs $0.094 per second at 720p."
@@ -248,6 +264,10 @@
  "lightricks/ltx-2.5/layout-to-render": {
   "listed": "$0.15 per unit",
   "text": "Billing is based on the shorter side of the output video. Each second costs $0.15 up to 720 px, $0.20 from 721 to 1080 px, or $0.30 from 1081 to 1920 px. A 5-second video costs $0.75, $1.00, or $1.50, respectively. Fractional seconds are billed proportionally."
+ },
+ "lightricks/ltx-2.5/shot-edit": {
+  "listed": "$0.12 per input second",
+  "text": "Billing is per second of input video: $0.12 up to 720p and $0.17 above 720p, up to 1080p. The tier is determined by the input video’s shorter side. A 5-second input costs $0.60 at 720p or $0.85 at 1080p."
  },
  "lightricks/ltx-2.5/text-to-video/fast": {
   "listed": "$0.01 per unit",
@@ -292,6 +312,10 @@
  "minimax/h3/text-to-video": {
   "listed": "$0.05 per second",
   "text": "Video costs $0.05 per second at 480p, $0.06 per second at 768p, $0.13 per second at 2K and $0.16 per second at 4K."
+ },
+ "mirelo-ai/sfx2.1/video-to-video": {
+  "listed": "$0.02 per second",
+  "text": "$0.020 per second of generated audio, per sample."
  },
  "openai/gpt-image-2.6/flare/edit": {
   "listed": "$1 per unit",

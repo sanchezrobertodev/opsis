@@ -8,7 +8,7 @@ import type { Schemas } from "@opsis/api-client";
 import { api, unwrap } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { mentionsIn } from "@/lib/mentions";
-import { Dialog, Segmented } from "@/components/ui/controls";
+import { Dialog, OptionRow, Segmented } from "@/components/ui/controls";
 import { EmotionWheel, FAMILY_COLOR } from "./director/EmotionWheel";
 import { LightingConsole } from "./director/LightingConsole";
 import { PalettePicker } from "./director/PalettePicker";
@@ -150,19 +150,21 @@ export function DirectorPanel({
               {moves.map((choice, i) => {
                 const move = moveById.get(choice.id);
                 return (
-                  <li key={`${choice.id}-${i}`} className="flex items-center gap-2 rounded-[var(--radius-control)] bg-bay px-2.5 py-1.5">
+                  <li key={`${choice.id}-${i}`} className="flex items-center gap-2 rounded-[var(--radius-control)] bg-bay px-2.5 py-1.5 max-sm:flex-wrap">
                     <MoveGlyph move={move} small />
                     <span className="min-w-0 flex-1 truncate text-sm">{move?.label ?? choice.id}</span>
                     {move?.speeds && (
-                      <Segmented
-                        label={`${move.label} speed`}
-                        value={choice.speed ?? "normal"}
-                        options={["slow", "normal", "fast"] as const}
-                        render={(s) => s.charAt(0).toUpperCase() + s.slice(1)}
-                        onChange={(speed) =>
-                          onChange({ ...direction, camera_moves: moves.map((m, j) => (j === i ? { ...m, speed } : m)) })
-                        }
-                      />
+                      <div className="max-sm:order-last max-sm:w-full">
+                        <Segmented
+                          label={`${move.label} speed`}
+                          value={choice.speed ?? "normal"}
+                          options={["slow", "normal", "fast"] as const}
+                          render={(s) => s.charAt(0).toUpperCase() + s.slice(1)}
+                          onChange={(speed) =>
+                            onChange({ ...direction, camera_moves: moves.map((m, j) => (j === i ? { ...m, speed } : m)) })
+                          }
+                        />
+                      </div>
                     )}
                     <button
                       type="button"
@@ -226,11 +228,11 @@ export function DirectorPanel({
 
       {section("performance", "Performance", performanceSummary, (
         <div className="flex flex-col gap-3">
-          <div role="tablist" aria-label="Whose feeling" className="flex flex-wrap gap-1.5">
+          <OptionRow label="Whose feeling" className="flex flex-wrap gap-1.5">
             {people.map((p) => {
               const feeling = emotionOf(feelingOf(p));
               return (
-                <button key={p} type="button" role="tab" aria-selected={p === current} onClick={() => setWho(p)}
+                <button key={p} type="button" role="radio" aria-checked={p === current} onClick={() => setWho(p)}
                         className={cn("flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs",
                                       p === current ? "border-tungsten/60 bg-raised text-chalk" : "border-line-soft text-muted hover:text-chalk")}>
                   {feeling && <span className="size-2 rounded-full" style={{ background: FAMILY_COLOR[feeling.family] }} aria-hidden />}
@@ -238,7 +240,7 @@ export function DirectorPanel({
                 </button>
               );
             })}
-          </div>
+          </OptionRow>
           <EmotionWheel emotions={lib.emotions} value={feelingOf(current)} who={current === SUBJECT ? SUBJECT : current}
                         onChange={(id) => setFeeling(current, id)} />
           {cast.length === 0 && (

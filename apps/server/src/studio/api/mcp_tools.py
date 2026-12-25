@@ -34,8 +34,12 @@ spend real money: start it only after the user agrees. When it says needs_confir
 start_run. With both modes "mock" nothing is billed and results are stand-ins.
 
 Runs take minutes. Check them with get_run; a run waiting_for_you needs an answer (answer_review): show the user the
-question, the media it's about and the options first. Media inputs are asset ids (from upload or find_media) or a saved character's
-@handle. Links point at the studio, which opens only on the user's tailnet."""
+question, the media it's about and the options first. Fix a run rather than start it over, since what's finished is kept:
+retry_run (what failed), redo_take (one picture, clip or line), change_run (its script or settings). Each only says what
+it would cost until it's given confirm_cost_usd, the price the user agreed to.
+
+Media inputs are asset ids (from upload or find_media) or a saved character's @handle (catalog(kind="characters")), which
+also works in any prompt. Links point at the studio, which opens only on the user's tailnet."""
 
 server = MCPServer(name="opsis", title="Opsis studio", instructions=INSTRUCTIONS)
 
@@ -109,8 +113,10 @@ def _run(r: dict[str, Any], base: str) -> dict[str, Any]:
             "key": s["key"], "question": s["label"],
             "options": [{"value": o["value"], "label": o.get("label"), "media": _media(o.get("asset"), base)}
                         for o in s["options"]],
-            # what to read or look at before answering: the script Claude wrote, the tracked mask
-            "context": {d["key"]: d["output"] for d in deps if d["kind"] == "llm"},
+            # what to read or look at before answering: the script (the user's own before the one Claude wrote), the
+            # tracked mask
+            "context": {d["key"]: d["output"] for d in deps if d["kind"] == "llm"} | (
+                {"script": {"title": r["input"].get("title"), "script": own}} if (own := r["input"].get("script")) else {}),
             "media": [_media(a, base) for d in deps for a in d.get("assets") or [] if a["id"] not in shown],
         }
 
@@ -120,6 +126,9 @@ def _run(r: dict[str, Any], base: str) -> dict[str, Any]:
         "spent_usd": r["spent_usd"], "estimate_usd": r["estimate_usd"], "cap_usd": r["cap_usd"],
         "steps_done": r["steps_done"], "steps_total": r["steps_total"],
         "result": _media(r.get("output_asset"), base),
+        "result_is_current": r["output_current"],  # false: how it was before a change that isn't finished
+        "files": {k: _media(a, base) for k, a in r["files"].items()},
+        "posting_texts": next((s["output"] for s in steps if s["key"] == "post" and s["status"] == "succeeded"), None),
         "waiting_for_you": waiting,
         "working_on": [s["label"] for s in steps if s["status"] == "running"],
         "failed_steps": [{"key": s["key"], "label": s["label"], "error": s["error"]}
@@ -134,7 +143,11 @@ async def _run_body(template_id: str | None, fields: dict[str, str] | None, inpu
         body = await _api("POST", f"/templates/{quote(template_id, safe='')}/render",
                           json={"fields": fields or {}, "media": inputs or {}})
     elif recipe:
-        body = {"recipe": recipe, "input": recipe_input or {}}
+        given = recipe_input or {}
+        if recipe == "faceless" and given.get("channel_id"):  # the channel's settings, under what this episode says
+            ch = await _api("GET", f"/faceless/channels/{quote(str(given['channel_id']), safe='')}")
+            given = {**ch["defaults"], **{k: ch[k] for k in ("theme", "style", "notes")}, **given}
+        body = {"recipe": recipe, "input": given}
     else:
         raise ToolError("Name a template_id (see catalog), or a recipe with its input.")
     if title:
@@ -144,12 +157,45 @@ async def _run_body(template_id: str | None, fields: dict[str, str] | None, inpu
     return body
 
 
+async def _film(film_id: str) -> dict[str, Any]:
+    project = await _api("GET", f"/projects/{quote(film_id, safe='')}")
+    if project["kind"] != "cinema":
+        raise ToolError("That's a 3D blocking scene, not a film.")
+    return project
+
+
+async def _quote(est: dict[str, Any]) -> dict[str, Any]:
+    """What to tell the user before anything is spent."""
+    budget = await _api("GET", "/budget")
+    return {
+        "estimate_usd": est["estimate_usd"], "live_estimate_usd": est["live_estimate_usd"],
+        "mode": budget["provider_mode"], "claude_mode": budget["llm_mode"],
+        "billed": budget["provider_mode"] != "mock" or budget["llm_mode"] != "mock",
+        "generations": est["generations"], "models": est["models"], "claude_usd": est["claude_usd"],
+        "cap_usd": est["cap_usd"], "confirm_over_usd": budget["confirm_over_usd"],
+        "left_today_usd": round(budget["daily_cap_usd"] - budget["today_usd"] - budget["reserved_usd"], 2),
+        "left_this_month_usd": round(budget["monthly_cap_usd"] - budget["month_usd"] - budget["reserved_usd"], 2),
+    }
+
+
+async def _change(ctx: Context, run_id: str, what: str, body: dict[str, Any], agreed: float | None,
+                  cap_usd: float | None) -> dict[str, Any]:
+    """Change a run once it's called with a price that covers what it costs now; until then, just say the price."""
+    path = f"/pipelines/{quote(run_id, safe='')}/{what}"
+    est = await (_api("POST", f"{path}/estimate", json=body) if body else _api("GET", f"{path}/estimate"))
+    if agreed is not None and est["estimate_usd"] <= agreed:
+        return _run(await _api("POST", path, json={**body, "cap_usd": cap_usd}), _base(ctx))
+    return {**await _quote(est), "next": "Nothing has changed yet. Tell the user what it costs; if they agree, call this "
+                                         f"again with confirm_cost_usd={est['estimate_usd']}."}
+
+
 # ---------------------------------------------------------------- tools
 
 
 @server.tool()
-async def catalog(kind: Literal["templates", "recipes", "models", "styles"] = "templates") -> list[dict[str, Any]]:
-    """What the studio can make.
+async def catalog(ctx: Context, kind: Literal["templates", "recipes", "models", "styles", "characters", "channels",
+                                              "films", "scenes"] = "templates") -> list[dict[str, Any]]:
+    """What the studio can make, and what the user has saved to make it with.
 
     templates: the easy way in, a recipe with most choices made. Each asks for `fields` (answers; a field with
     `choices` takes one of them) and `inputs` (media by key: an asset id, or a character's @handle for kind
@@ -157,7 +203,25 @@ async def catalog(kind: Literal["templates", "recipes", "models", "styles"] = "t
     recipes: the run types, with the JSON schema of their input, for runs no template covers.
     models: what runs render with (id, what it makes, its modes).
     styles: picture styles; a `direction` takes one by its id as `style`.
+    characters: saved characters, and the places, props, styles, voices and casts (groups) beside them. The handle goes
+    in a prompt or a `character` input, `@handle:look` in a prompt for one of its looks; a character with a voice_id
+    speaks in that voice when a run names none, and a voice_id also goes in a voice field.
+    channels: series of Faceless episodes. For a new episode use the recipe faceless with channel_id and a topic: the
+    channel's settings fill in the rest.
+    films: Cinema Studio projects (get_film reads one). scenes: 3D blocking projects.
     """
+    base = _base(ctx)
+    if kind == "characters":
+        return [{"handle": e["handle"], "name": e["name"], "kind": e["kind"], "description": e["description"],
+                 "looks": [f"{e['handle']}:{look}" for look in e["looks"]], "members": [m["handle"] for m in e["members"]],
+                 "voice_id": ((e["voice"] or {}).get("params") or {}).get("voice_id"), "picture": _media(e["cover"], base)}
+                for e in await _api("GET", "/elements")]
+    if kind == "channels":
+        return await _api("GET", "/faceless/channels")
+    if kind in ("films", "scenes"):
+        counts = ("scenes", "shots", "shots_with_takes") if kind == "films" else ("objects",)
+        return [{**{k: p[k] for k in ("id", "title", *counts, "updated_at")}, "picture": _media(p["cover"], base)}
+                for p in await _api("GET", "/projects", params={"kind": "cinema" if kind == "films" else "jutsu3d"})]
     if kind == "templates":
         return [{k: t[k] for k in ("id", "name", "summary", "makes", "fields", "inputs")}
                 for t in await _api("GET", "/templates")]
@@ -185,19 +249,9 @@ async def estimate_run(template_id: str | None = None, fields: dict[str, str] | 
     this month's caps.
     """
     body = await _run_body(template_id, fields, inputs, recipe, recipe_input, title, cap_usd)
-    est = await _api("POST", "/pipelines/estimate", json=body)
-    budget = await _api("GET", "/budget")
-    needs = est["estimate_usd"] > budget["confirm_over_usd"]
-    return {
-        "estimate_usd": est["estimate_usd"], "live_estimate_usd": est["live_estimate_usd"],
-        "mode": budget["provider_mode"], "claude_mode": budget["llm_mode"],
-        "billed": budget["provider_mode"] != "mock" or budget["llm_mode"] != "mock",
-        "generations": est["generations"], "models": est["models"], "claude_usd": est["claude_usd"],
-        "cap_usd": est["cap_usd"], "needs_confirmation": needs,
-        "confirm_cost_usd": est["estimate_usd"] if needs else None,
-        "left_today_usd": round(budget["daily_cap_usd"] - budget["today_usd"] - budget["reserved_usd"], 2),
-        "left_this_month_usd": round(budget["monthly_cap_usd"] - budget["month_usd"] - budget["reserved_usd"], 2),
-    }
+    est = await _quote(await _api("POST", "/pipelines/estimate", json=body))
+    needs = est["estimate_usd"] > est["confirm_over_usd"]
+    return {**est, "needs_confirmation": needs, "confirm_cost_usd": est["estimate_usd"] if needs else None}
 
 
 @server.tool()
@@ -214,10 +268,28 @@ async def start_run(ctx: Context, template_id: str | None = None, fields: dict[s
 
 
 @server.tool()
-async def get_run(ctx: Context, run_id: str) -> dict[str, Any]:
-    """A run's status: steps done, what it's working on, what failed, its result, and any review waiting for the
-    user (waiting_for_you: answer with answer_review)."""
-    return _run(await _api("GET", f"/pipelines/{quote(run_id, safe='')}"), _base(ctx))
+async def get_run(ctx: Context, run_id: str, details: bool = False) -> dict[str, Any]:
+    """A run's status: steps done, what it's working on, what failed, its result with the files beside it (the clean
+    version, captions, thumbnail) and the texts to post it with, and any review waiting for the user (waiting_for_you:
+    answer with answer_review). A review's next_usd is what the steps right after it cost (later ones come on top; null
+    when it can't be priced): tell the user before answering.
+    details adds what the run was started with (`input`, which change_run changes) and every picture, clip and line it
+    made with the words each was made from (`takes`, by the key redo_take takes)."""
+    path, base = f"/pipelines/{quote(run_id, safe='')}", _base(ctx)
+    raw = await _api("GET", path)
+    run = _run(raw, base)
+    if details:
+        run["input"] = raw["input"]
+        run["takes"] = [{"key": s["key"], "label": s["label"], "status": s["status"], "prompt": s["prompt"],
+                         "media": [_media(a, base) for a in s["assets"]], "earlier": _media(s["earlier"], base)}
+                        for s in raw["steps"] if s["kind"] == "generate"]
+    for review in run["waiting_for_you"]:
+        try:
+            est = await _api("GET", f"{path}/checkpoints/{quote(review['key'], safe='')}/estimate")
+        except ToolError:
+            est = {}
+        review["next_usd"] = est.get("estimate_usd")
+    return run
 
 
 @server.tool()
@@ -235,20 +307,100 @@ async def list_runs(ctx: Context, limit: int = 10,
 
 
 @server.tool()
-async def answer_review(ctx: Context, run_id: str, key: str, choice: str) -> dict[str, Any]:
+async def answer_review(ctx: Context, run_id: str, key: str, choice: str, cap_usd: float | None = None) -> dict[str, Any]:
     """Answer a run's waiting review: `key` from waiting_for_you, `choice` one of its options' values (approve, or
-    the picked take's id). Ask the user first; then the run goes on."""
+    the picked take's id). Ask the user first; then the run goes on. Refused when what comes next doesn't fit in the
+    run's cap: cap_usd raises this run's own cap, only when the user agreed to that."""
     path = f"/pipelines/{quote(run_id, safe='')}/checkpoints/{quote(key, safe='')}"
-    return _run(await _api("POST", path, json={"choice": choice}), _base(ctx))
+    return _run(await _api("POST", path, json={"choice": choice, "cap_usd": cap_usd}), _base(ctx))
 
 
 @server.tool()
-async def find_media(ctx: Context, kind: Literal["video", "image", "audio", "model3d", "splat"] | None = None,
+async def cancel_run(ctx: Context, run_id: str) -> dict[str, Any]:
+    """Stop a run, when the user asks to. What it made stays, and retry_run goes on from there; a take the provider is
+    already making may still be billed."""
+    return _run(await _api("POST", f"/pipelines/{quote(run_id, safe='')}/cancel"), _base(ctx))
+
+
+@server.tool()
+async def retry_run(ctx: Context, run_id: str, confirm_cost_usd: float | None = None,
+                    cap_usd: float | None = None) -> dict[str, Any]:
+    """Go on with a failed or canceled run: what failed or never started is made, what's finished is kept. It only says
+    what that costs until it's given confirm_cost_usd, the price the user agreed to. Refused when it doesn't fit in the
+    run's cap: cap_usd raises this run's own cap, only when the user agreed to that."""
+    return await _change(ctx, run_id, "retry", {}, confirm_cost_usd, cap_usd)
+
+
+@server.tool()
+async def change_run(ctx: Context, run_id: str, changes: dict[str, Any], confirm_cost_usd: float | None = None,
+                     cap_usd: float | None = None) -> dict[str, Any]:
+    """Change what a run was started with: `changes` holds the settings to replace, by their name in its input (see
+    get_run with details), e.g. {"script": "..."} for an episode waiting for its script to be approved, or {"captions":
+    false}. Only what that touches is made again. It only says what that costs until it's given confirm_cost_usd, the
+    price the user agreed to. cap_usd raises this run's own cap, only when the user agreed to that."""
+    run = await _api("GET", f"/pipelines/{quote(run_id, safe='')}")
+    known = {r["id"]: r["input_schema"]["properties"] for r in await _api("GET", "/pipelines/recipes")}[run["recipe"]]
+    if unknown := sorted(set(changes) - set(known)):  # the recipe would drop it without a word
+        raise ToolError(f"This run has no setting called {', '.join(unknown)}. It has {', '.join(known)}.")
+    return await _change(ctx, run_id, "revise", {"input": {**run["input"], **changes}}, confirm_cost_usd,
+                         cap_usd)
+
+
+@server.tool()
+async def redo_take(ctx: Context, run_id: str, key: str, prompt: str | None = None, earlier: bool = False,
+                    confirm_cost_usd: float | None = None, cap_usd: float | None = None) -> dict[str, Any]:
+    """Make one finished take of a run again: a picture, a clip or a spoken line, by its `key` in get_run's takes (with
+    details), or `post`, its posting texts. prompt gives it other words (the same as now if left out); earlier=true goes
+    back to the take before this one instead, for free. What was made from it is made again too, and the rest is kept. It
+    only says what that costs until it's given confirm_cost_usd, the price the user agreed to. cap_usd raises this run's own
+    cap, only when the user agreed to that."""
+    return await _change(ctx, run_id, f"steps/{quote(key, safe='')}/redo", {"prompt": prompt, "earlier": earlier},
+                         confirm_cost_usd, cap_usd)
+
+
+@server.tool()
+async def get_film(film_id: str) -> dict[str, Any]:
+    """A film (an id from catalog(kind="films")): its script, cast, settings, scenes of shots and cut. The cinema_*
+    recipes work on it by this id and a shot's id (`key`, shot_key); what they make waits as takes of that shot, for the
+    user to pick from in the studio."""
+    film = await _film(film_id)
+    return {"id": film["id"], "title": film["title"], "updated_at": film["updated_at"], **film["document"]}
+
+
+@server.tool()
+async def add_to_film(film_id: str, asset_id: str) -> dict[str, Any]:
+    """Put a file of the library in a film: a clip as a shot of its own at the end, a picture as the opening frame of a new
+    shot there, a sound on the cut's music, dialogue or effects track from the start. Returns the film."""
+    film = await _film(film_id)
+    asset = await _api("GET", f"/assets/{quote(asset_id, safe='')}")
+    doc, name = film["document"], asset["title"] or ""
+    # as the web app adds one (lib/cinema.ts:addOwn, lib/cut.ts:newSound)
+    if asset["kind"] == "audio":
+        made = (asset["metadata"] or {}).get("mode")
+        track = "dialogue" if made in ("tts", "clone", "change", "dub") else "sfx" if made == "sfx" else "music"
+        soft = {"volume": 0.6, "fade_in": 1, "fade_out": 2} if track == "music" else {}
+        doc["cut"]["audio"].append({"track": track, "asset_id": asset["id"], "label": name[:120], **soft})
+    elif asset["kind"] in ("image", "video"):
+        if not doc["scenes"]:
+            doc["scenes"].append({"shots": []})
+        doc["scenes"][-1]["shots"].append({"action": name, "take_asset_id" if asset["kind"] == "video" else "hero_asset_id":
+                                           asset["id"]})
+    else:
+        raise ToolError("A film takes pictures, clips and sounds.")
+    await _api("PUT", f"/projects/{film['id']}", json={"version": film["version"], "document": doc,
+                                                       "note": f"Added {name or 'a file'} from Claude"[:300]})
+    return await get_film(film_id)
+
+
+@server.tool()
+async def find_media(ctx: Context, search: str | None = None,
+                     kind: Literal["video", "image", "audio", "model3d", "splat"] | None = None,
                      source: Literal["upload", "generation"] | None = None, favorite: bool | None = None,
                      limit: int = 20) -> list[dict[str, Any]]:
-    """The library, newest first: results and uploads with their links and ids (usable as run inputs)."""
+    """The library, newest first: results and uploads with their links and ids (usable as run inputs). search finds files
+    whose name, prompt, tags or saved character's name hold every word of it."""
     params: dict[str, Any] = {"limit": max(1, min(limit, 100))}
-    params |= {k: v for k, v in {"kind": kind, "source": source}.items() if v}
+    params |= {k: v for k, v in {"q": search, "kind": kind, "source": source}.items() if v}
     if favorite is not None:
         params["favorite"] = str(favorite).lower()
     page = await _api("GET", "/assets", params=params)

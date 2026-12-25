@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Box, Check, Circle, LoaderCircle, Minus, X } from "lucide-react";
 import Link from "next/link";
 import { toast } from "sonner";
-import { api, ApiError, type Asset, ASSET_KIND, mediaUrl, pictureOf, unwrap } from "@/lib/api";
+import { api, ApiError, type Asset, mediaUrl, unwrap } from "@/lib/api";
 import { cn, usd } from "@/lib/cn";
 import { useRegistry, useResolveUnknown } from "@/lib/queries";
 import {
@@ -16,19 +16,24 @@ import {
   useRetryRun,
   useRun,
 } from "@/lib/runs";
-import { PlanBlocks, ScriptReview } from "@/components/faceless/ScriptReview";
+import { Research } from "@/components/faceless/Research";
+import { ScriptReview, WrittenParts } from "@/components/faceless/ScriptReview";
 import { CheckAgain } from "@/components/takes/CheckAgain";
 import { Button, LoadFailed } from "@/components/ui/controls";
-import { type Quote, quotePrice, quoteText } from "./RunQuote";
+import { Viewers } from "@/components/youtube/Viewers";
+import { ChangeVideo } from "./ChangeVideo";
+import { Files, Posting } from "./Finished";
+import { PicturesReview } from "./PicturesReview";
+import { canRedo, Redo } from "./Redo";
+import { asQuote, type Quote, quotePrice, quoteText } from "./RunQuote";
 import { statusTone, WHEN } from "./Runs";
-import { OpensFullSize } from "@/components/ui/PictureViewer";
+import { Media, plays, StepAsset } from "./StepAsset";
 
 const OUTPUT_TEXT: Record<string, string> = {
   sequence: "The joined cut.",
   compare: "The take you kept.",
   keyframe: "The animated shot; its opening frame is in the library too.",
   object_swap: "The take you kept. The other takes and the tracked mask are in the library too.",
-  faceless: "The finished episode. The clean master, the captions file and the thumbnail are in the library too.",
   character_figure: "The 3D figure, with its skeleton when it could be rigged.",
 };
 
@@ -39,6 +44,17 @@ const KIND_TEXT: Record<string, string> = {
   checkpoint: "Your call",
 };
 
+/** What a run waits for an answer to, the question about most of its steps on top (the pictures, then the thumbnail
+ * pick, which holds nothing up). */
+const questions = (run: Run) => run.steps.filter((s) => s.kind === "checkpoint" && s.status === "waiting")
+  .sort((a, b) => b.depends_on.length - a.depends_on.length);
+
+/** Those questions on their own, to answer where the run was started. */
+export function RunAsks({ id }: { id: string }) {
+  const { data: run } = useRun(id);
+  return run && <ol className="mt-2 flex flex-col gap-2">{questions(run).map((s) => <StepRow key={s.key} run={run} step={s} />)}</ol>;
+}
+
 export function RunDetail({ id }: { id: string }) {
   const { data: run, isLoading, error, refetch } = useRun(id);
   if (isLoading) return null;
@@ -46,16 +62,22 @@ export function RunDetail({ id }: { id: string }) {
     return <div className="p-6"><LoadFailed what="this run" error={error} retry={refetch} /></div>;
   }
   if (!run) return <div className="p-6 text-sm text-muted">This run doesn&rsquo;t exist or was removed.</div>;
+  const asking = questions(run); // first, above the steps they ask about
+  const list = (steps: Step[], className: string) => steps.length > 0 && (
+    <ol className={cn("flex max-w-3xl flex-col gap-2", className)}>
+      {steps.map((s) => <StepRow key={s.key} run={run} step={s} />)}
+    </ol>
+  );
   return (
-    <div className="grid h-full grid-cols-1 lg:grid-cols-[1fr_380px]">
-      <div className="min-h-0 overflow-y-auto p-6 scrollbar-quiet">
+    <div className="grid h-full grid-cols-1 max-lg:overflow-y-auto lg:grid-cols-[1fr_380px]">
+      <div className="p-6 scrollbar-quiet lg:min-h-0 lg:overflow-y-auto">
         <RunHeader run={run} />
         <Output run={run} />
-        <ol className="mt-8 flex max-w-3xl flex-col gap-2">
-          {run.steps.map((s) => (
-            <StepRow key={s.key} run={run} step={s} />
-          ))}
-        </ol>
+        {list(asking, "mt-4")}
+        {run.output_asset?.kind === "video" && <Viewers run={run} video={run.output_asset} />}
+        <Posting run={run} />
+        <ChangeVideo run={run} />
+        {list(run.steps.filter((s) => !asking.includes(s)), asking.length > 0 && !run.output_asset ? "mt-2" : "mt-8")}
       </div>
       <aside className="border-t border-line-soft p-5 text-xs lg:border-t-0 lg:border-l">
         <dl className="tabular grid grid-cols-[auto_1fr] gap-x-4 gap-y-2">
@@ -98,9 +120,7 @@ function useRetryQuote(run: Run): { quote: Quote; models: string[]; cap: number 
   });
   const d = retryable ? est.data : undefined;
   return {
-    quote: { usd: d ? ((mock ? d.live_estimate_usd : d.estimate_usd) ?? null) : null, claude: null,
-             charged: d?.estimate_usd ?? null,
-             count: d?.generations ?? null, mock, error: retryable && est.error instanceof Error ? est.error.message : null },
+    quote: { ...asQuote(d, mock, retryable && est.error), claude: null },
     models: d?.models ?? [],
     cap: d?.cap_usd ?? null,
   };
@@ -151,53 +171,11 @@ function RunHeader({ run }: { run: Run }) {
   );
 }
 
-function Media({ asset, className }: { asset: Asset; className?: string }) {
-  return asset.kind === "video" ? (
-    <video
-      src={mediaUrl(asset.proxy_url ?? asset.url)}
-      poster={mediaUrl(asset.poster_url)}
-      controls
-      playsInline
-      className={cn("bg-black", className)}
-    />
-  ) : asset.kind === "audio" ? (
-    <audio src={mediaUrl(asset.url)} controls className={cn("w-full", className)} />
-  ) : (
-    <OpensFullSize src={mediaUrl(asset.url)!} title={asset.title ?? "Picture"} className="w-full">
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={mediaUrl(asset.url)} alt="" className={className} />
-    </OpensFullSize>
-  );
-}
-
-/** A step's result, small: a picture where there is one, a player for sound, else its name. */
-function StepAsset({ asset }: { asset: Asset }) {
-  const picture = pictureOf(asset);
-  if (picture) {
-    const still = asset.kind === "image" || asset.kind === "mask";
-    const img = (
-      // eslint-disable-next-line @next/next/no-img-element
-      <img src={picture} alt={still ? "" : asset.title ?? ""} className="size-full object-cover" />
-    );
-    return (
-      <span className="h-16 w-28 overflow-hidden rounded-[var(--radius-frame)] bg-bay">
-        {still ? <OpensFullSize src={mediaUrl(asset.url)!} title={asset.title ?? "Picture"} className="size-full">{img}</OpensFullSize> : img}
-      </span>
-    );
-  }
-  if (asset.kind === "audio") {
-    return <audio src={mediaUrl(asset.url)} controls aria-label={asset.title ?? "Sound"} className="h-10 w-64" />;
-  }
-  return (
-    <span className="flex h-16 w-28 items-center justify-center rounded-[var(--radius-frame)] bg-bay px-2 text-center text-2xs text-muted">
-      {asset.title ?? ASSET_KIND[asset.kind] ?? asset.kind}
-    </span>
-  );
-}
-
 function Output({ run }: { run: Run }) {
   const out = run.output_asset;
   if (!out) return null;
+  // a tall video shows whole, with its downloads in sight
+  const fits = out.width && out.height ? { maxWidth: `${Math.round((75 * out.width) / out.height)}dvh` } : undefined;
   // a GLB (a character's 3D figure): its library picture once one is drawn, and where to use it
   const model = out.kind === "model3d";
   return (
@@ -210,7 +188,10 @@ function Output({ run }: { run: Run }) {
             : <Box className="size-8 text-faint" aria-hidden />}
         </span>
       ) : (
-        <Media asset={out} className="w-full rounded-[var(--radius-frame)]" />
+        <>
+          <div style={fits}><Media asset={out} className="w-full rounded-[var(--radius-frame)]" /></div>
+          <Files run={run} asset={out} />
+        </>
       )}
       <p className="mt-2 text-xs text-muted">
         {OUTPUT_TEXT[run.recipe] ?? "The result."}{" "}
@@ -220,11 +201,14 @@ function Output({ run }: { run: Run }) {
             Your models, to place it.{" "}
           </>
         )}
-        <Link href="/library" className="text-chalk underline">
-          Open the library
-        </Link>{" "}
-        to download or reuse it.
+        <Link href={`/library?asset=${out.id}`} className="text-chalk underline">See it in the library</Link>
       </p>
+      {!run.output_current && (
+        <p className="mt-1 text-xs text-tungsten">
+          This is how it was before the change. {run.status === "failed" ? "The new version didn’t work out."
+            : run.status === "canceled" ? "The new version was stopped." : "The new version takes its place once it’s done."}
+        </p>
+      )}
     </section>
   );
 }
@@ -253,6 +237,8 @@ function StepRow({ run, step }: { run: Run; step: Step }) {
   const running = step.status === "running" && step.kind === "generate";
   // unknown while it runs, or stopped (the run canceled) while its send may have gone through
   const held = (running && step.generation_status === "unknown") || step.held;
+  // a question about what this step wrote is waiting
+  const asked = run.steps.some((s) => s.kind === "checkpoint" && s.status === "waiting" && s.depends_on.includes(step.key));
   return (
     <li className="rounded-[var(--radius-panel)] bg-panel p-3">
       <div className="flex items-center gap-3">
@@ -265,7 +251,11 @@ function StepRow({ run, step }: { run: Run; step: Step }) {
           {held && ", held"}
         </span>
       </div>
-      {step.error && <p className="mt-2 pl-6 text-xs leading-relaxed text-fault">{step.error}</p>}
+      {step.error && ( // a finished step's says that a new take failed, so the one before it stayed
+        <p className={cn("mt-2 pl-6 text-xs leading-relaxed", step.status === "succeeded" ? "text-tungsten" : "text-fault")}>
+          {step.error}
+        </p>
+      )}
       {held && step.generation_id && (
         <div className="mt-2 flex flex-wrap items-center gap-3 pl-6">
           <p className="flex-1 text-xs leading-relaxed text-muted">
@@ -291,17 +281,23 @@ function StepRow({ run, step }: { run: Run; step: Step }) {
           </Button>
         </div>
       )}
-      {step.assets.length > 0 && (
+      {(step.assets.length > 0 || canRedo(run, step)) && (
         <div className="mt-3 flex flex-wrap items-center gap-2 pl-6">
           {step.assets.slice(0, 4).map((a) => (
             <StepAsset key={a.id} asset={a} />
           ))}
+          {canRedo(run, step) && <Redo run={run} step={step} />}
         </div>
       )}
-      {run.recipe === "faceless" && step.key === "plan" && step.status === "succeeded" && <PlanBlocks step={step} />}
+      {step.kind === "llm" && step.status === "succeeded" && (
+        step.key === "research" ? <Research step={step} open={asked} />
+          : <WrittenParts step={step} open={asked && run.recipe !== "faceless"} /> // an episode's opens in its own editor
+      )}
       {step.kind === "checkpoint" && step.status === "waiting" && !(step.options ?? []).some((o) => o.asset) && (
         run.recipe === "faceless" && (step.key === "review" || step.key === "length") ? (
           <ScriptReview run={run} step={step} />
+        ) : step.key === "pictures" ? (
+          <PicturesReview run={run} step={step} />
         ) : (
           <div className="mt-3 flex gap-2 pl-6">
             {(step.options ?? []).map((o) => (
@@ -316,7 +312,9 @@ function StepRow({ run, step }: { run: Run; step: Step }) {
       {step.kind === "checkpoint" && step.status === "waiting" && (step.options ?? []).some((o) => o.asset) && (
         <div className="mt-3 pl-6">
           <p className="mb-2 text-xs text-muted">Which one do you want to keep? It gets a star in your library.</p>
-          <ul className="grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-3">
+          {/* a clip needs room for its controls; pictures open full size */}
+          <ul className={cn("grid gap-3", (step.options ?? []).some((o) => o.asset && plays(o.asset as Asset))
+            ? "grid-cols-[repeat(auto-fill,minmax(200px,1fr))]" : "grid-cols-[repeat(auto-fill,minmax(132px,1fr))]")}>
             {(step.options ?? []).map((o) => {
               const asset = o.asset as Asset | null | undefined;
               return (

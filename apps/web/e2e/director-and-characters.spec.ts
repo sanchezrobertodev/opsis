@@ -26,6 +26,25 @@ test("@mentions autocomplete saved characters and the preview describes them", a
   }
 });
 
+test("a filled-in template asks before it closes, and the prompt it replaces in Create can be put back", async ({ page }) => {
+  await page.goto("/create/video");
+  const prompt = page.getByPlaceholder(/Describe the shot/);
+  await prompt.fill("half a prompt I was writing");
+  await page.goto("/templates");
+  await page.getByRole("button", { name: /FPV dive/ }).click();
+  const place = page.getByPlaceholder(/canyon river/);
+  await place.fill("a misty fjord");
+  let asked = 0;
+  page.on("dialog", (d) => { asked++; void d.dismiss(); });
+  for (let i = 0; i < 3; i++) await page.keyboard.press("Escape"); // the browser itself closes it on the third
+  expect(asked).toBe(3);
+  await expect(place).toHaveValue("a misty fjord");
+  await page.getByRole("button", { name: "Open in Create" }).click();
+  await expect(prompt).toHaveValue(/a misty fjord/);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(prompt).toHaveValue("half a prompt I was writing");
+});
+
 test("a preset fills in a blank and starts a normal take", async ({ page }) => {
   const place = `a misty fjord ${Date.now()}`;
   await page.goto("/templates");

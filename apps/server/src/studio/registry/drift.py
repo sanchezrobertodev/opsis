@@ -427,21 +427,22 @@ def check_route(spec: ModelSpec, route: Route, mode: Mode, summary: Summary, tar
             note(f"{mode.id}: `{name}` is deprecated")
         if values is None:
             continue
+        low, high = live.get("minimum"), live.get("maximum")
+        limits = f"{low if low is not None else '…'} to {high if high is not None else '…'}"
+        ranged = low is not None or high is not None
         if "enum" in live:
             accepted = {str(v) for v in live["enum"]}
             # a field that also takes an object (a named size or {width, height}) accepts the objects we send
             takes_objects = "object" in live.get("type", "")
             if bad := [v for v in values if v not in ("", None) and str(v) not in accepted
-                       and not (takes_objects and isinstance(v, dict))]:
+                       and not (takes_objects and isinstance(v, dict))
+                       and not (ranged and _within(v, low, high))]:  # 3 to 45, or "auto"
                 note(f"{mode.id}: `{name}` can be {', '.join(map(str, bad))}, which the endpoint rejects "
-                     f"(it takes {', '.join(map(str, live['enum']))})")
-        elif (low := live.get("minimum")) is not None or live.get("maximum") is not None:
-            high = live.get("maximum")
-            out_of_range = [v for v in values if (n := _number(v)) is not None
-                            and ((low is not None and n < low) or (high is not None and n > high))]
-            if out_of_range:
+                     f"(it takes {', '.join([*map(str, live['enum']), *([limits] if ranged else [])])})")
+        elif ranged:
+            if out_of_range := [v for v in values if _number(v) is not None and not _within(v, low, high)]:
                 note(f"{mode.id}: `{name}` can be {', '.join(map(str, out_of_range))}, outside the endpoint's "
-                     f"range ({low if low is not None else '…'} to {high if high is not None else '…'})")
+                     f"range ({limits})")
     if checks_output and summary.output:
         main = [] if route.output.unpublished else [route.output.path]
         for path in [*main, *(x.path for x in route.output.extras)]:
@@ -449,6 +450,11 @@ def check_route(spec: ModelSpec, route: Route, mode: Mode, summary: Summary, tar
             if not tops & set(summary.output):
                 note(f"returns {', '.join(summary.output)}; the route reads `{path}`")
     return out
+
+
+def _within(value: Any, low: float | None, high: float | None) -> bool:
+    n = _number(value)
+    return n is not None and (low is None or n >= low) and (high is None or n <= high)
 
 
 def _number(value: Any) -> float | None:

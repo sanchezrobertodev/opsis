@@ -1,15 +1,19 @@
 "use client";
 
-import { History, MessageSquareText } from "lucide-react";
-import { useState } from "react";
+import { CircleHelp, History, LoaderCircle, MessageSquareText } from "lucide-react";
+import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ApiError } from "@/lib/api";
 import { cn, usd } from "@/lib/cn";
-import { type CinemaDoc, useProject, useRestoreRevision, useRevisions, useProjectRunsActive, useRunsActive, useSaveProject, useTakes } from "@/lib/cinema";
-import { type RunCreate, useStartRun } from "@/lib/runs";
-import { useAutosave } from "@/lib/hooks";
+import { type CinemaDoc, useProject, useProjectRuns, useRestoreRevision, useRevisions, useRunsActive, useSaveProject, useTakes } from "@/lib/cinema";
+import { type RunCreate, type RunSummary, useCancelRun, useStartRun } from "@/lib/runs";
+import { libraryPicks, withPicks } from "@/lib/cut";
+import { useAutosave, useSteady } from "@/lib/hooks";
+import { useAssetsById } from "@/lib/queries";
 import { useSignedIn } from "@/components/shell/SignIn";
-import { Button, Dialog, Segmented } from "@/components/ui/controls";
+import { Button, Dialog, LoadFailed, Segmented } from "@/components/ui/controls";
+import { RunAsks } from "@/components/runs/RunDetail";
 import { WHEN } from "@/components/runs/Runs";
 import { CutTab } from "./CutTab";
 import { DirectorChat } from "./DirectorChat";
@@ -24,7 +28,7 @@ export type Launch = (body: RunCreate, label: string) => Promise<string | null>;
 
 /** One film: the script, the storyboard of shots with their frames and takes, and the cut. Saves as you go. */
 export function CinemaEditor({ id }: { id: string }) {
-  const { data: project, isLoading, refetch } = useProject(id);
+  const { data: project, isLoading, error, refetch } = useProject(id);
   const save = useSaveProject(id);
   const startRun = useStartRun();
   const [edited, setEdited] = useState<{ doc: CinemaDoc; title: string } | null>(null);
@@ -33,13 +37,23 @@ export function CinemaEditor({ id }: { id: string }) {
   const [refused, setRefused] = useState<typeof edited>(null);  // what the server wouldn't take: sent again once it changes
   const [history, setHistory] = useState(false);
   const [director, setDirector] = useState(false);
-  const { active: mine, runs } = useRunsActive(runIds);
-  const elsewhere = useProjectRunsActive(id);
-  const active = mine || elsewhere;
-  const takes = useTakes(id, active);
+  const [showRuns, setShowRuns] = useState(false);
+  const mine = useRunsActive(runIds);
+  const runs = useProjectRuns(id);
+  const running = runs.filter((r) => r.status === "running").length;
+  const waiting = runs.length - running;
+  const active = mine || running > 0;
+  const { data: made } = useTakes(id, active);
 
   const doc = edited?.doc ?? (project?.document as CinemaDoc | undefined);
+  const library = useAssetsById(doc && made ? libraryPicks(doc, made) : []);
+  const takes = useSteady(doc && made ? withPicks(doc, made, library) : []); // typing makes a new `doc`, with the same picks
   const title = edited?.title ?? project?.title ?? "";
+  // what's on screen now, for a change that comes in late (an Undo, Claude's answer) and would find an old `doc` here
+  const latest = useRef<typeof edited>(null);
+  useEffect(() => {
+    latest.current = doc ? { doc, title } : null;
+  }, [doc, title]);
 
   const signedIn = useSignedIn(); // a refused save waits for the sign-in, then goes again
   // save a moment after the last edit, and at once on leaving; a newer edit waits for the save in flight
@@ -62,9 +76,15 @@ export function CinemaEditor({ id }: { id: string }) {
   }, SAVE_AFTER_MS);
 
   if (isLoading) return null;
+  if (!project && !(error instanceof ApiError && error.status === 404)) {
+    return <div className="p-6"><LoadFailed what="this film" error={error} retry={refetch} /></div>;
+  }
   if (!project || !doc) return <div className="p-6 text-sm text-muted">This film doesn&rsquo;t exist or was removed.</div>;
 
-  const update = (fn: (d: CinemaDoc) => CinemaDoc) => setEdited((cur) => ({ doc: fn(cur?.doc ?? doc), title: cur?.title ?? title }));
+  const update = (fn: (d: CinemaDoc) => CinemaDoc) => setEdited((cur) => {
+    const now = cur ?? latest.current!;
+    return { doc: fn(now.doc), title: now.title };
+  });
 
   const launch: Launch = async (body, label) => {
     try {
@@ -90,16 +110,27 @@ export function CinemaEditor({ id }: { id: string }) {
     : refused === edited ? "Not saved" : "Unsaved changes";
   return (
     <div className="flex h-full flex-col">
-      <div className="flex flex-wrap items-center gap-3 border-b border-line-soft px-6 py-3">
+      <div className="flex flex-wrap items-center gap-3 border-b border-line-soft px-6 py-3 max-sm:gap-x-1 max-sm:gap-y-2 max-sm:px-4">
         <input
           value={title}
           onChange={(e) => setEdited({ doc: edited?.doc ?? doc, title: e.target.value })}
           aria-label="Film title"
           maxLength={200}
-          className="type-title min-w-64 flex-1 bg-transparent text-lg outline-none focus:text-chalk"
+          className="type-title min-w-64 flex-1 bg-transparent text-lg outline-none focus:text-chalk max-sm:basis-full"
         />
         <span className={cn("tabular text-2xs", edited ? "text-tungsten" : "text-faint")} aria-live="polite">{status}</span>
-        {active && <span className="text-2xs text-tungsten">Rendering…</span>}
+        {waiting > 0 && (
+          <Button size="sm" onClick={() => setShowRuns(true)} className="text-tungsten">
+            <CircleHelp className="size-4" aria-hidden />
+            Waiting for you{waiting > 1 && ` ${waiting}`}
+          </Button>
+        )}
+        {active && (
+          <Button size="sm" tone="ghost" onClick={() => setShowRuns(true)} className="text-tungsten">
+            <LoaderCircle className="size-4 animate-spin" aria-hidden />
+            Rendering{running > 0 && ` ${running}`}
+          </Button>
+        )}
         <Button size="sm" tone={director ? "quiet" : "ghost"} onClick={() => setDirector((v) => !v)} aria-pressed={director}>
           <MessageSquareText className="size-4" aria-hidden />
           Director
@@ -108,19 +139,22 @@ export function CinemaEditor({ id }: { id: string }) {
           <History className="size-4" aria-hidden />
           History
         </Button>
-        <div className="w-80">
+        <div className="w-80 max-sm:w-full">
           <Segmented label="View" value={tab} options={["script", "storyboard", "cut"] as const} render={(t) => TAB_LABEL[t]}
                      onChange={setTab} />
         </div>
       </div>
       <div className="relative flex min-h-0 flex-1">
         <div className="min-h-0 min-w-0 flex-1">
-          {tab === "script" && <ScriptTab projectId={id} doc={doc} update={update} onPlanned={() => setTab("storyboard")} launch={launch} />}
+          {/* kept mounted like the Director, so a plan still being written shows as such on coming back */}
+          <div className={cn("h-full", tab !== "script" && "hidden")}>
+            <ScriptTab projectId={id} doc={doc} saved={project.document as CinemaDoc} update={update} onPlanned={() => setTab("storyboard")} launch={launch} />
+          </div>
           {tab === "storyboard" && (
-            <Storyboard projectId={id} doc={doc} update={update} takes={takes.data ?? []} launch={launch} busy={active} />
+            <Storyboard projectId={id} doc={doc} update={update} takes={takes} launch={launch} busy={active} />
           )}
-          {tab === "cut" && <CutTab projectId={id} title={title} doc={doc} update={update} takes={takes.data ?? []}
-                                    launch={launch} runs={runs} />}
+          {tab === "cut" && <CutTab projectId={id} title={title} doc={doc} update={update} takes={takes}
+                                    launch={launch} />}
         </div>
         {/* kept mounted while closed, so the conversation survives; a drawer over the shot panel until the screen
             has room for a third column, so the storyboard keeps its width */}
@@ -130,7 +164,36 @@ export function CinemaEditor({ id }: { id: string }) {
         </div>
       </div>
       <HistoryDialog id={id} open={history} onClose={() => setHistory(false)} onRestored={() => setEdited(null)} />
+      <RunsDialog runs={runs} open={showRuns} onClose={() => setShowRuns(false)} />
     </div>
+  );
+}
+
+/** What the film is making, wherever it was started: each run with its question when it waits for one, a way in and a
+ * way to stop it. */
+function RunsDialog({ runs, open, onClose }: { runs: RunSummary[]; open: boolean; onClose: () => void }) {
+  const cancel = useCancelRun();
+  return (
+    <Dialog open={open} onClose={onClose} title="In progress" wide={runs.some((r) => r.status === "waiting")}>
+      {!runs.length && <p>Nothing is rendering.</p>}
+      <ul className="divide-y divide-line-soft">
+        {runs.map((r) => (
+          <li key={r.id} className="py-2">
+            <div className="flex items-center gap-3">
+              <Link href={`/runs/${r.id}`} className="min-w-0 flex-1">
+                <span className="block truncate text-chalk underline-offset-2 hover:underline">{r.title}</span>
+                <span className="tabular block text-2xs text-faint">{r.recipe_name}, {r.steps_done} of {r.steps_total} steps</span>
+              </Link>
+              <Button size="sm" tone="ghost" onClick={() => cancel.mutate(r.id)} disabled={cancel.isPending}
+                      aria-label={`Cancel ${r.title}`}>
+                Cancel
+              </Button>
+            </div>
+            {open && r.status === "waiting" && <RunAsks id={r.id} />}
+          </li>
+        ))}
+      </ul>
+    </Dialog>
   );
 }
 

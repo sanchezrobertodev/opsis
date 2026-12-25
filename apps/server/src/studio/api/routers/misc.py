@@ -5,10 +5,12 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import shutil
 from datetime import datetime
 from decimal import Decimal
 
+import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy import exists, func, select, text
@@ -16,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 from sse_starlette.sse import EventSourceResponse
 
+from studio import phone
 from studio.api import auth
 from studio.api.deps import current_user, get_session
 from studio.api.schemas import (
@@ -25,6 +28,7 @@ from studio.api.schemas import (
     ClaudeModelOut,
     HealthOut,
     LocalEngineOut,
+    PhoneSettings,
     ReconcileOut,
     RouteBillOut,
     SpendBreakdown,
@@ -64,9 +68,10 @@ REPLAY_LIMIT = 500
 
 
 @router.get("/media/{key:path}", tags=["media"], include_in_schema=False)
-async def media(key: str, user: User = Depends(current_user),
+async def media(key: str, download: str | None = None, user: User = Depends(current_user),
                 session: AsyncSession = Depends(get_session)) -> FileResponse:
-    """Serve stored media with HTTP Range support (video seeking). Keys are scoped to the owner."""
+    """Serve stored media with HTTP Range support (video seeking). Keys are scoped to the owner. `download`: save it under
+    that name instead of opening it (a page on another port can't ask that with the link's own `download`)."""
     await session.close()  # the user is known: don't hold a DB connection while a long clip streams
     storage = get_storage()
     try:
@@ -76,9 +81,12 @@ async def media(key: str, user: User = Depends(current_user),
     # checked on the resolved path, so "u/<me>/../<someone else>" or "u/<me>/../../tmp" can't step out
     if (storage.root / "u" / str(user.id)) not in path.parents or not path.is_file():
         raise HTTPException(404, "not found")
+    name = None
+    if download is not None:
+        name = (re.sub(r'[\s\x00-\x1f<>:"/\\|?*]+', " ", download)[:120].strip(" .") or path.stem) + path.suffix
     # Content is immutable per key, so browsers may cache aggressively. Opened on its own, a file is a sandboxed
     # page that runs no script, whatever is inside it.
-    return FileResponse(path, headers={"Cache-Control": "private, max-age=31536000, immutable",
+    return FileResponse(path, filename=name, headers={"Cache-Control": "private, max-age=31536000, immutable",
                                        "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox"})
 
 
@@ -127,7 +135,8 @@ def _budget_out(s: guard.SpendSummary, m: modes.Modes) -> BudgetOut:
     return BudgetOut(
         today_usd=float(s.today_usd), month_usd=float(s.month_usd), reserved_usd=float(s.reserved_usd),
         daily_cap_usd=float(s.daily_cap_usd), monthly_cap_usd=float(s.monthly_cap_usd),
-        confirm_over_usd=float(s.confirm_over_usd), live_enabled=s.live_enabled,
+        confirm_over_usd=float(s.confirm_over_usd), default_run_cap_usd=float(s.default_run_cap_usd),
+        live_enabled=s.live_enabled,
         provider_mode=m.provider, provider_modes=modes.allowed(modes.PROVIDER_MODES, m.provider_ceiling),
         llm_mode=m.llm, llm_modes=modes.allowed(modes.LLM_MODES, m.llm_ceiling),
         llm_smart_model=m.smart_model, llm_fast_model=m.fast_model,
@@ -136,6 +145,31 @@ def _budget_out(s: guard.SpendSummary, m: modes.Modes) -> BudgetOut:
                        for model in modes.claude_models()],
         live_route_allowlist=sorted(settings.live_routes),
     )
+
+
+@router.get("/settings/phone", response_model=PhoneSettings)
+async def get_phone(user: User = Depends(current_user)) -> PhoneSettings:
+    return PhoneSettings(url=phone.address(user))
+
+
+@router.put("/settings/phone", response_model=PhoneSettings, responses={422: {"description": "Can't send there"}})
+async def save_phone(body: PhoneSettings, session: AsyncSession = Depends(get_session),
+                     user: User = Depends(current_user)) -> PhoneSettings:
+    """Where to post messages about runs (studio/phone.py). A test message goes there first, and the address is saved only
+    if that was taken; an empty one stops the messages."""
+    url = body.url.strip()
+    if url:
+        if not re.fullmatch(r"https?://[^\s/]+/\S+", url):
+            raise HTTPException(422, "paste the whole address, such as https://ntfy.sh/your-topic")
+        try:
+            await phone.send(url, "Opsis", "Messages about your runs arrive here.", "/runs")
+        except httpx.HTTPStatusError as exc:
+            raise HTTPException(422, f"that address didn't take a message (it answered {exc.response.status_code})") from None
+        except (httpx.HTTPError, httpx.InvalidURL):
+            raise HTTPException(422, "nothing answered at that address; check it for a typo") from None
+    user.settings = {**user.settings, "phone_url": url}
+    await session.commit()
+    return PhoneSettings(url=url)
 
 
 @router.get("/budget", response_model=BudgetOut, tags=["budget"])
@@ -149,7 +183,7 @@ async def get_budget(session: AsyncSession = Depends(get_session), user: User = 
 async def patch_budget(body: BudgetUpdate, session: AsyncSession = Depends(get_session),
                        user: User = Depends(current_user)) -> BudgetOut:
     policy = await guard.get_policy(session, user.id, lock=True)
-    for field in ("daily_cap_usd", "monthly_cap_usd", "confirm_over_usd"):
+    for field in ("daily_cap_usd", "monthly_cap_usd", "confirm_over_usd", "default_run_cap_usd"):
         value = getattr(body, field)
         if value is not None:
             setattr(policy, field, Decimal(str(value)))

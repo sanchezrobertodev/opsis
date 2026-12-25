@@ -16,21 +16,27 @@ from studio.characters.profile import profile_block
 from studio.db.models import Asset, Element, ElementAsset, ElementKind, Generation, PipelineRun, PipelineStep
 from studio.director.elements import UNATTACHED_VIEWS, worn
 from studio.domain.enums import AssetStatus
-from studio.faceless.catalog import get_catalog
+from studio.faceless import series
+from studio.faceless.catalog import Theme, get_catalog
 from studio.faceless.writer import (
     WORDS_PER_MINUTE,
+    OpenedPlan,
     block_seconds,
     plan_blocks,
+    research,
     song_text,
+    write_post,
     write_script,
     write_song,
 )
 from studio.llm.client import LLMError, model_for, structured
 from studio.media.assemble import GAP_S, TAIL_S
 from studio.pipelines.ops import StepFailed
+from studio.pipelines.recipes.faceless import FacelessInput, FacelessRecipe
 from studio.pipelines.recipes.music_video import plan_shots, write_lyrics
 from studio.pipelines.recipes.vlog import write_vlog
 from studio.providers.mock import strip_tags
+from studio.registry.loader import get_registry
 
 LLMOp = Callable[[AsyncSession, PipelineRun, PipelineStep], Awaitable[dict[str, Any]]]
 PACE_SAMPLES = 30  # a voice's latest narrations that measure its pace
@@ -49,26 +55,51 @@ def _guarded(fn: LLMOp) -> LLMOp:
     return run
 
 
+def _theme(theme_id: str) -> Theme:
+    theme = get_catalog().theme(theme_id)
+    if theme is None:
+        raise StepFailed(f"unknown theme {theme_id!r}")
+    return theme
+
+
+async def faceless_research(session: AsyncSession, run: PipelineRun, step: PipelineStep) -> dict[str, Any]:
+    inp = step.input
+    res = await research(session, run.user_id, topic=inp["topic"], theme=_theme(inp["theme"]), language=inp["language"],
+                         notes=inp["notes"], search=inp["search"], links=inp["links"])
+    found = res.output.model_dump()
+    return {"facts": found["text"], "sources": found["sources"], "unread": found["unread"], "model": res.model,
+            "cost_usd": float(res.cost_usd)}
+
+
 async def faceless_script(session: AsyncSession, run: PipelineRun, step: PipelineStep) -> dict[str, Any]:
     inp = step.input
-    theme = get_catalog().theme(inp["theme"])
-    if theme is None:
-        raise StepFailed(f"unknown theme {inp['theme']!r}")
+    theme = _theme(inp["theme"])
     # a starring character is checked before the paid script, so a bad handle fails early
     element = await _star(session, run, inp["character"]) if inp.get("character") else None
-    wpm = await voice_pace(session, run.user_id, inp.get("voice_model", ""), inp.get("voice_id", ""))
-    fmt = inp.get("format", "motion")
+    asked = FacelessInput.model_validate(run.input)
+    voice = FacelessRecipe().voice_params(asked, get_registry(), theme)
+    wpm = await voice_pace(session, run.user_id, asked.voice_model, voice.get("voice_id", ""))
+    fmt, open_s = inp.get("format", "motion"), inp.get("open_seconds", 0)
+    told = series.stories(await _earlier(session, run))
     res = await write_script(session, run.user_id, topic=inp["topic"], theme=theme, minutes=inp["minutes"],
                              language=inp.get("language", "English"), notes=inp.get("notes", ""),
-                             star=element.name if element else "", fmt=fmt, wpm=wpm,
-                             star_profile=profile_block(element.profile) if element else "")
+                             star=element.name if element else "", fmt=fmt, wpm=wpm, open_s=open_s, earlier=told,
+                             star_profile=profile_block(element.profile) if element else "", facts=inp.get("facts", ""))
     return {"title": res.output.title, "script": res.output.narration, "model": res.model,
-            "cost_usd": float(res.cost_usd), "pace": pace(wpm, fmt)}
+            "cost_usd": float(res.cost_usd), "pace": pace(wpm, fmt, open_s)}
 
 
-def pace(wpm: float, fmt: str) -> dict[str, float]:
-    """What the script review needs to tell how long a script runs: the voice's pace and the cut's pauses."""
-    return {"wpm": round(wpm, 1), "block_s": block_seconds(fmt), "gap_s": GAP_S, "tail_s": TAIL_S}  # type: ignore[arg-type]
+async def _earlier(session: AsyncSession, run: PipelineRun) -> list[series.Episode]:
+    """The channel's episodes before this one. Read when the step runs, not planned into it: an episode made meanwhile
+    redoes nothing."""
+    channel = run.input.get("channel_id")
+    return await series.earlier(session, run.user_id, channel, run) if channel else []
+
+
+def pace(wpm: float, fmt: str, open_s: float) -> dict[str, float]:
+    """What the script review needs to tell how long a script runs: the voice's pace, the cut's pauses and the opening
+    before the first word."""
+    return {"wpm": round(wpm, 1), "block_s": block_seconds(fmt), "gap_s": GAP_S, "tail_s": TAIL_S, "open_s": open_s}  # type: ignore[arg-type]
 
 
 async def voice_pace(session: AsyncSession, user_id: uuid.UUID, model_id: str, voice_id: str) -> float:
@@ -95,23 +126,30 @@ async def faceless_plan(session: AsyncSession, run: PipelineRun, step: PipelineS
     element = await _star(session, run, inp["character"]) if inp.get("character") else None
     star, look = (element.name, (element.description or "").strip()) if element else ("", "")
     res = await plan_blocks(session, run.user_id, script=inp["script"], title=inp["title"], style=style,
-                            fmt=inp["format"], star=star, star_look=look)
+                            fmt=inp["format"], star=star, star_look=look, open_s=inp.get("open_seconds", 0),
+                            earlier=series.looks(await _earlier(session, run)))
     plan = res.output
-    return {"world": plan.world, "roster": [r.model_dump() for r in plan.roster],
+    return {"summary": plan.summary, "world": plan.world, "roster": [r.model_dump() for r in plan.roster],
             **({"star": star, "star_look": look} if star else {}),
+            **({"opening": plan.opening.model_dump()} if isinstance(plan, OpenedPlan) else {}),
             "blocks": [b.model_dump() for b in plan.blocks], "model": res.model, "cost_usd": float(res.cost_usd)}
 
 
 async def faceless_song(session: AsyncSession, run: PipelineRun, step: PipelineStep) -> dict[str, Any]:
     inp = step.input
-    theme = get_catalog().theme(inp["theme"])
-    if theme is None:
-        raise StepFailed(f"unknown theme {inp['theme']!r}")
-    res = await write_song(session, run.user_id, topic=inp["topic"], theme=theme, minutes=inp["minutes"],
-                           language=inp.get("language", "English"), notes=inp.get("notes", ""))
+    res = await write_song(session, run.user_id, topic=inp["topic"], theme=_theme(inp["theme"]), minutes=inp["minutes"],
+                           language=inp.get("language", "English"), notes=inp.get("notes", ""),
+                           earlier=series.stories(await _earlier(session, run)), facts=inp.get("facts", ""))
     song = res.output
     return {"title": song.title, "script": song_text(song), "song": song.model_dump(), "model": res.model,
             "cost_usd": float(res.cost_usd)}
+
+
+async def video_post(session: AsyncSession, run: PipelineRun, step: PipelineStep) -> dict[str, Any]:
+    """What to post the finished video with (`recipes/common.py:post_step`)."""
+    res = await write_post(session, run.user_id, title=step.input["title"], script=step.input["script"],
+                           sources=step.input.get("sources", ()))
+    return {**res.output.model_dump(), "model": res.model, "cost_usd": float(res.cost_usd)}
 
 
 async def find_star(session: AsyncSession, user_id: uuid.UUID, slug: str) -> tuple[Element | None, str | None]:
@@ -227,10 +265,12 @@ def _within(text: str, limit: int) -> str:
 
 
 LLM_OPS: dict[str, LLMOp] = {
+    "faceless_research": _guarded(faceless_research),
     "faceless_script": _guarded(faceless_script),
     "faceless_plan": _guarded(faceless_plan),
     "faceless_song": _guarded(faceless_song),
     "vlog_script": _guarded(vlog_script),
     "music_video_plan": _guarded(music_video_plan),
     "music_video_lyrics": _guarded(music_video_lyrics),
+    "video_post": _guarded(video_post),
 }

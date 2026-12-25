@@ -294,6 +294,16 @@ async def test_one_prompt_in_several_styles_side_by_side(client, in_memory_queue
         and est.json()["live_estimate_usd"] == plain.json()["live_estimate_usd"]
     )
 
+    # beside a picture of yours, the style's own still counts (GPT Image 2.6 charges for each one it's given)
+    gpt = {"model_id": "gpt-image-2.6", "mode": "edit"}
+    own = [{"role": "image_references", "asset_id": ink["images"][0]["asset"]["id"]}]
+    prices = []
+    for entries in ([gpt, gpt], [gpt, {**gpt, "direction": {"style": ink["handle"]}}]):
+        r = await client.post("/pipelines/estimate", json={"recipe": "compare", "input": {
+            "prompt": "x", "media": own, "entries": entries}})
+        prices.append(r.json()["live_estimate_usd"])
+    assert prices[1] > prices[0] > 0
+
     # a saved style that isn't there, or a typo in a catalog one, stops the run before it starts
     r = await client.post(
         "/pipelines",

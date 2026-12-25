@@ -10,7 +10,8 @@ Job contract (infra/runpod/wan-core/handler.py):
   slots (one per output the template saves, kept a day) for results too big to return inline.
 - out: {"outputs": [{"node", "filename", "kind", "mime", "data": base64 | "url": hosted}], "gpu", "seconds"}. RunPod
   keeps the result for 30 minutes, so `download` re-reads it instead of the database holding the bytes; a hosted
-  output is fetched from its link.
+  output is fetched from its link. A job with one output has its link parked at submit too, so a take that finished
+  while this machine was off or offline is still found there after RunPod forgot the job.
 Cost: the worker's run time (`executionTime`) plus the provider's `idle_seconds` (a worker stays billed that long after
 its job), priced at `gpu_usd_per_hour` for the GPU it ran on. Still an estimate (back-to-back jobs share an idle tail);
 the hourly reconcile corrects it to RunPod's bill.
@@ -24,6 +25,7 @@ import hashlib
 import json
 import logging
 import mimetypes
+import re
 import tempfile
 import time
 from pathlib import Path
@@ -44,6 +46,7 @@ from studio.providers.base import (
 )
 from studio.providers.comfy_workflows import fresh_seed, load_template, registry_workflow_dirs, retime_clip
 from studio.providers.common import (
+    ResultStore,
     best_mime,
     download_url,
     http_error,
@@ -69,6 +72,7 @@ class RunPodComfyAdapter(RunPodAdapter):
     def __init__(self, transport: httpx.AsyncBaseTransport | None = None, workflows_dir: Path | None = None) -> None:
         super().__init__(transport)
         self.workflows_dir = workflows_dir
+        self.store = ResultStore(self.key)
 
     # ------------------------------------------------------------------ config
 
@@ -166,9 +170,35 @@ class RunPodComfyAdapter(RunPodAdapter):
         job = r.json().get("id")
         if not job:
             raise AmbiguousSubmitError(f"RunPod accepted the request but returned no job id: {r.text[:300]}")
-        return SubmitResult(job_id=f"{runpod_endpoint}::{job}",
+        job_id = f"{runpod_endpoint}::{job}"
+        if len(uploads) == 1:  # the worker fills several by size, so nothing would tell which output is where
+            self._park(job_id, {"url": uploads[0]["file_url"], "kind": template.map.outputs[0].kind})
+        return SubmitResult(job_id=job_id,
                             raw={"template": endpoint, "warnings": warnings, "seed": values.get("seed"),
                                  "inputs": [i["name"] for i in inputs], "upload_slots": len(uploads)})
+
+    def _parked(self, job_id: str) -> str:
+        return hashlib.sha256(job_id.encode()).hexdigest()  # a folder name, whatever RunPod's id looks like
+
+    def _park(self, job_id: str, link: dict[str, str]) -> None:
+        try:
+            (self.store.root / self._parked(job_id)).mkdir(parents=True, exist_ok=True)
+            self.store.write_meta(self._parked(job_id), link)
+        except OSError:  # the job is accepted: without it it's followed as before
+            log.warning("wan-core: couldn't park the upload link of %s", job_id, exc_info=True)
+
+    async def _uploaded(self, job_id: str) -> list[ProviderOutput]:
+        """The file a job left in its upload slot, for one RunPod no longer has."""
+        link = self.store.meta(self._parked(job_id))
+        if not link:
+            return []
+        try:
+            async with (httpx.AsyncClient(timeout=30, follow_redirects=True) as c, c.stream("GET", link["url"]) as r):
+                there, mime = r.status_code == 200, r.headers.get("content-type")
+        except httpx.HTTPError as exc:
+            raise ProviderError(ErrorClass.transient, f"looking for the uploaded result failed: {exc!r}") from exc
+        return [ProviderOutput(index=0, kind=link["kind"], ref=f"{job_id}#0", mime=mime, url=link["url"],
+                               meta={"hosted": True})] if there else []
 
     async def _status(self, job_id: str) -> httpx.Response:
         endpoint, _, job = job_id.partition("::")
@@ -180,6 +210,8 @@ class RunPodComfyAdapter(RunPodAdapter):
 
     async def poll(self, route: Route, job_id: str) -> PollResult:
         r = await self._status(job_id)
+        if r.status_code == 404 and (outputs := await self._uploaded(job_id)):
+            return PollResult(status="succeeded", progress=1.0, outputs=outputs, raw={"status": "result found at fal"})
         if r.status_code == 404:  # the job was taken and may have billed: unknown (a human checks), never failed
             raise ProviderError(ErrorClass.route_unavailable, "RunPod no longer has this job (results are kept "
                                                               "30 minutes); check the RunPod dashboard")
@@ -268,15 +300,17 @@ async def _upload_slots(kinds: list[str], client_ref: str) -> list[dict[str, str
     return slots
 
 
+DATA_LINK = re.compile(r"data:([\w.+-]+/[\w.+-]+);base64,")  # a file sent inline, not a prompt that starts with "data:"
+
+
 def _to_file(value: Any, inputs: list[dict[str, str]]) -> Any:
     """Swap staged links/data URIs for worker-side file names, recording what the worker must fetch."""
     if isinstance(value, list):
         return [_to_file(v, inputs) for v in value]
     if not isinstance(value, str):
         return value
-    if value.startswith("data:"):
-        mime = value[5:value.index(";")] if ";" in value else "application/octet-stream"
-        name = f"{hashlib.sha256(value.encode()).hexdigest()[:16]}{mimetypes.guess_extension(mime) or ''}"
+    if file := DATA_LINK.match(value):
+        name = f"{hashlib.sha256(value.encode()).hexdigest()[:16]}{mimetypes.guess_extension(file[1]) or ''}"
         inputs.append({"name": name, "data": value.split(",", 1)[1]})
         return name
     if value.startswith(("http://", "https://")) and NAME_MARK in value:

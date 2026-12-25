@@ -7,6 +7,7 @@ import { mediaUrl } from "@/lib/api";
 import { type Element, useDeleteLook, usePutLook, useRemoveElementImage } from "@/lib/elements";
 import { hasPictures } from "@/lib/mentions";
 import { Button } from "@/components/ui/controls";
+import { Confirm } from "@/components/ui/Selection";
 import { OpensFullSize } from "@/components/ui/PictureViewer";
 
 const FIELD = "h-9 rounded-[var(--radius-control)] border border-line-soft bg-bay px-3 text-sm text-chalk outline-none placeholder:text-faint focus:border-tungsten/60";
@@ -21,6 +22,7 @@ export function LooksSection({ element, open, onAdd, onStyle }: {
   const put = usePutLook();
   const remove = useDeleteLook();
   const removeImage = useRemoveElementImage();
+  const [deleting, setDeleting] = useState<{ look: string; name: string } | null>(null);
   const [editing, setEditing] = useState<{ look: string; name: string; description: string } | null>(null);
   const back = useRef<string | null>(null); // the look whose Rename button gets focus back when its form closes
   const looks = Object.entries(element.looks);
@@ -100,11 +102,7 @@ export function LooksSection({ element, open, onAdd, onStyle }: {
                       <Pencil className="size-3.5" aria-hidden />
                     </button>
                     <button type="button" aria-label={`Delete the ${look.name} look`} className={ICON}
-                            disabled={remove.isPending}
-                            onClick={() => remove.mutate({ id: element.id, look: slug }, {
-                              onSuccess: () => toast(`Deleted the ${look.name} look. Its pictures stay in your library.`),
-                              onError: (err) => toast.error(err instanceof Error ? err.message : "Couldn't delete it"),
-                            })}>
+                            disabled={remove.isPending} onClick={() => setDeleting({ look: slug, name: look.name })}>
                       <Trash2 className="size-3.5" aria-hidden />
                     </button>
                   </div>
@@ -122,7 +120,7 @@ export function LooksSection({ element, open, onAdd, onStyle }: {
                               onClick={() => removeImage.mutate({ id: element.id, assetId: p.asset.id }, {
                                 onError: (err) => toast.error(err instanceof Error ? err.message : "Couldn't remove it"),
                               })}
-                              className="absolute right-0.5 top-0.5 grid size-5 place-items-center rounded-full bg-bay/85 text-chalk opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100">
+                              className="absolute right-0 top-0 grid size-6 place-items-center rounded-full bg-bay/85 text-chalk opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100 pointer-coarse:opacity-100">
                         <X className="size-3" aria-hidden />
                       </button>
                     </li>
@@ -133,6 +131,17 @@ export function LooksSection({ element, open, onAdd, onStyle }: {
           })}
         </ul>
       )}
+      <Confirm open={deleting !== null} onClose={() => setDeleting(null)} title={`Delete the ${deleting?.name} look?`}
+               action="Delete it" onConfirm={() => {
+                 setDeleting(null);
+                 if (deleting) remove.mutate({ id: element.id, look: deleting.look }, {
+                   onSuccess: () => toast(`Deleted the ${deleting.name} look`),
+                   onError: (err) => toast.error(err instanceof Error ? err.message : "Couldn't delete it"),
+                 });
+               }}>
+        {element.handle}:{deleting?.look} stops working in prompts, and this can&rsquo;t be undone. Its pictures stay in your
+        library.
+      </Confirm>
     </section>
   );
 }

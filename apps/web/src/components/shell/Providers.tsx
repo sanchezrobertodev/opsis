@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { api, unwrap, type Balance, type ProviderKey as Key } from "@/lib/api";
 import { cn, usd } from "@/lib/cn";
 import { keys as queryKeys } from "@/lib/queries";
-import { Button } from "@/components/ui/controls";
+import { Button, LoadFailed } from "@/components/ui/controls";
 
 /** Settings › Providers: each provider's key (pasted here instead of .env, kept encrypted, never sent back) and what's
  * left on its account, one row each. */
@@ -24,13 +24,16 @@ export function Providers() {
     setRefreshing(true);
     try {
       qc.setQueryData(["balances"], await unwrap(api.GET("/budget/balances", { params: { query: { refresh: true } } })));
+    } catch (err) {
+      toast.error(err instanceof Error ? `Couldn't check the balances: ${err.message}` : "Couldn't check the balances");
     } finally {
       setRefreshing(false);
     }
   };
   const balance = (setting: string) => balances.data?.find((b) => b.setting === setting);
-  const set = keys.data?.filter((k) => k.source || k.unreadable) ?? [];
-  const unset = keys.data?.filter((k) => !k.source && !k.unreadable) ?? [];
+  const listed = keys.data?.filter((k) => !k.setting.startsWith("youtube_")); // Settings › YouTube has those
+  const set = listed?.filter((k) => k.source || k.unreadable) ?? [];
+  const unset = listed?.filter((k) => !k.source && !k.unreadable) ?? [];
   const keyless = balances.data?.filter((b) => !keys.data?.some((k) => k.setting === b.setting)) ?? [];
 
   return (
@@ -49,7 +52,8 @@ export function Providers() {
         </Button>
       </div>
       {!keys.data ? (
-        <p className="text-sm text-muted">Loading&hellip;</p>
+        keys.error ? <LoadFailed what="your keys" error={keys.error} retry={keys.refetch} className="mt-4" />
+          : <p className="text-sm text-muted">Loading&hellip;</p>
       ) : (
         <>
           {(set.length > 0 || keyless.length > 0) && (
@@ -72,7 +76,7 @@ export function Providers() {
   );
 }
 
-function KeyRow({ k, balance }: { k: Key; balance?: Balance }) {
+export function KeyRow({ k, balance }: { k: Key; balance?: Balance }) {
   const qc = useQueryClient();
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState("");
@@ -80,8 +84,8 @@ function KeyRow({ k, balance }: { k: Key; balance?: Balance }) {
 
   const done = (rows: Key[], message: string) => {
     qc.setQueryData(["keys"], rows);
-    // what a key changes: balances, which routes can run, whether Claude is ready
-    for (const key of [["balances"], queryKeys.registry, queryKeys.health, queryKeys.budget]) {
+    // what a key changes: balances, which routes can run, whether Claude is ready, whether YouTube can be connected
+    for (const key of [["balances"], queryKeys.registry, queryKeys.health, queryKeys.budget, ["youtube"]]) {
       void qc.invalidateQueries({ queryKey: key });
     }
     toast(message);
@@ -319,5 +323,5 @@ function StatusText({ k }: { k: Key }) {
   }
   if (k.source === "app") return <>Key saved here{ending}</>;
   if (k.source === "env") return <>Key from .env{ending}</>;
-  return <>No key. Its models are unavailable until you add one.</>;
+  return <>{k.setting.startsWith("youtube_") ? "Not set" : "No key. Its models are unavailable until you add one."}</>;
 }

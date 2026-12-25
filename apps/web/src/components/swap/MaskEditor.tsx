@@ -12,8 +12,9 @@ import { Button, Segmented } from "@/components/ui/controls";
 const SEGMENT_MODEL = "sam-3-image";
 
 type Point = [number, number, 0 | 1];
-/** The segmentation job for the object, and the frame it was drawn on. Its mask is the job's output. */
-export type Selection = { jobId: string; frameIndex: number };
+/** The frame picked, what was clicked on it, and the segmentation job for the object: its mask is the job's output. */
+export type Selection = { frame: { asset: Asset; at: number } | null; points: Point[]; name: string; jobId?: string };
+export const NOTHING: Selection = { frame: null, points: [], name: "" };
 
 /** A local copy of a media file: CSS masks fetch without cookies, so the API's sign-in wouldn't go along. */
 function useCookieBlob(url: string | undefined): string | undefined {
@@ -33,20 +34,18 @@ function useCookieBlob(url: string | undefined): string | undefined {
 }
 
 /** Pick a frame of the clip, click the object (Alt-click what isn't it), and let SAM 3 find its outline. */
-export function MaskEditor({ video, onChange }: { video: Asset; onChange: (s: Selection | null) => void }) {
+export function MaskEditor({ video, value, onChange }: {
+  video: Asset; value: Selection; onChange: (change: (s: Selection) => Selection) => void;
+}) {
+  const { frame, points, name, jobId } = value;
   const player = useRef<HTMLVideoElement>(null);
   const grab = useGrabFrame();
   const segment = useCreateGeneration();
-  const [frame, setFrame] = useState<{ asset: Asset; at: number } | null>(null);
-  const [points, setPoints] = useState<Point[]>([]);
   const [marking, setMarking] = useState<"this" | "not">("this");
-  const [name, setName] = useState("");
-  const [jobId, setJobId] = useState<string>();
-  const { data: job } = useGeneration(jobId);
+  const { data: job, error: gone } = useGeneration(jobId);
   const mask = job?.status === "succeeded" ? job.assets?.[0] : undefined;
   const maskSrc = useCookieBlob(mediaUrl(mask?.url));
-  const running = Boolean(jobId) && (!job || isActive(job.status));
-  const fps = video.fps ?? 24;
+  const running = Boolean(jobId) && !gone && (!job || isActive(job.status));
   const modelName = useRegistry().data?.models.find((m) => m.id === SEGMENT_MODEL)?.name ?? SEGMENT_MODEL;
   // one selection's price: the clicks don't change it, so it's asked once per frame
   const priceBody = frame ? { model_id: SEGMENT_MODEL, mode: "segment", prompt: "", params: { points: [[0.5, 0.5, 1]] },
@@ -61,20 +60,13 @@ export function MaskEditor({ video, onChange }: { video: Asset; onChange: (s: Se
     ? `free as a mock run${live ? ` (about ${usd(live)} when live)` : ""}`
     : estimate.estimate_usd ? `about ${usd(estimate.estimate_usd)}` : "free";
 
-  function reset(next: Point[]) {
-    setPoints(next);
-    setJobId(undefined);
-    onChange(null);
-  }
-
-  const fpsFrame = (at: number) => Math.round(at * fps);
+  const reset = (next: Point[]) => onChange((s) => ({ ...s, points: next, jobId: undefined }));
 
   async function pickFrame() {
     const at = Math.round((player.current?.currentTime ?? 0) * 100) / 100;
     try {
       const asset = await grab.mutateAsync({ id: video.id, at });
-      setFrame({ asset: asset as Asset, at });
-      reset([]);
+      onChange((s) => ({ ...s, frame: { asset: asset as Asset, at }, points: [], jobId: undefined }));
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Couldn't grab that frame");
     }
@@ -95,8 +87,7 @@ export function MaskEditor({ video, onChange }: { video: Asset; onChange: (s: Se
         model_id: SEGMENT_MODEL, mode: "segment", prompt: name.trim(), params: { points },
         media: [{ role: "input_image", asset_id: frame.asset.id }], confirm_cost_usd: confirmCost ?? null,
       });
-      setJobId(gen.id);
-      onChange({ jobId: gen.id, frameIndex: fpsFrame(frame.at) });
+      onChange((s) => (s.frame?.asset.id === frame.asset.id ? { ...s, jobId: gen.id } : s)); // not another frame's
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
         const now = (err.body as { estimate_usd: number }).estimate_usd;
@@ -156,7 +147,7 @@ export function MaskEditor({ video, onChange }: { video: Asset; onChange: (s: Se
             </svg>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <input value={name} onChange={(e) => setName(e.target.value)}
+            <input value={name} onChange={(e) => onChange((s) => ({ ...s, name: e.target.value }))}
                    placeholder="Name it (optional), e.g. the red mug" aria-label="Object name"
                    className="h-9 min-w-0 flex-1 rounded-[var(--radius-control)] border border-line-soft bg-bay px-3 text-sm outline-none placeholder:text-faint focus:border-tungsten/60" />
             <Button size="sm" tone="primary" onClick={() => void find()} disabled={!positives || running || segment.isPending}>

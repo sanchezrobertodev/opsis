@@ -1,0 +1,16 @@
+{
+ "endpoint": "kling/v4.5-preview/draft-to-video",
+ "variant": null,
+ "input": {
+  "draft_id": {
+   "type": "string"
+  }
+ },
+ "required": [
+  "draft_id"
+ ],
+ "output": [
+  "video"
+ ],
+ "deprecated": false
+}

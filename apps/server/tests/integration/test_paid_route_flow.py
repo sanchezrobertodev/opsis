@@ -262,6 +262,34 @@ async def test_a_runs_cap_stops_a_take_however_cheap(client, in_memory_queue):
     assert done["steps"][0]["generation_id"] is None  # nothing was created, so nothing was sent
 
 
+async def test_a_run_over_its_cap_starts_and_goes_on_once_the_cap_is_raised(client, in_memory_queue):
+    from test_pipelines import drain, get
+
+    from studio.db.models import PipelineRun
+
+    usual = (await client.get("/budget")).json()["default_run_cap_usd"]
+    assert (await client.patch("/budget", json={"default_run_cap_usd": 0.01})).json()["default_run_cap_usd"] == 0.01
+    body = {"recipe": "sequence", "input": {
+        "model_id": "seedance-2.6-flash", "shots": [{"prompt": "a lighthouse at dusk", "duration": 4}]}}
+    try:
+        price = (await client.post("/pipelines/estimate", json=body)).json()["estimate_usd"]
+        r = await client.post("/pipelines", json=body)
+        assert r.status_code == 422 and r.json()["needs_cap_usd"] == price and "over its $0.01 cap" in r.json()["errors"][0]
+    finally:
+        await client.patch("/budget", json={"default_run_cap_usd": usual})
+    run_id = (await client.post("/pipelines", json={**body, "cap_usd": 1})).json()["id"]
+    async with session_scope() as s:  # as if its earlier takes had used it up
+        (await s.get(PipelineRun, uuid.UUID(run_id))).cap_usd = Decimal("0.01")
+    await drain(in_memory_queue)
+    assert (await get(client, run_id))["status"] == "failed"
+
+    r = await client.post(f"/pipelines/{run_id}/retry")  # it would fail again at the same take
+    assert r.status_code == 422 and r.json()["needs_cap_usd"] == price
+    assert (await get(client, run_id))["status"] == "failed"
+    r = await client.post(f"/pipelines/{run_id}/retry", json={"cap_usd": 2})
+    assert r.status_code == 200 and (r.json()["status"], r.json()["cap_usd"]) == ("running", 2)
+
+
 async def test_an_unreadable_status_parks_the_take_instead_of_paying_again(client, http, mp4_bytes):
     """The status call fails with 401 (a rotated key) while the accepted job runs: no failover, a human decides."""
     routes = mock_replicate(http, mp4_bytes)
@@ -613,12 +641,27 @@ async def test_a_take_whose_route_left_the_registry_keeps_its_money_held(client,
         attempt = (await s.execute(select(GenerationAttempt).where(
             GenerationAttempt.generation_id == uuid.UUID(gen["id"])))).scalar_one()
         attempt.route_id = "seedance-2.6-flash@gone"
+        attempt.payload = {k: v for k, v in attempt.payload.items() if k != "route"}  # sent before routes were kept
     await run_poll(attempt.id)
     done = (await client.get(f"/generations/{gen['id']}")).json()
     assert done["status"] == "unknown" and "no longer in the registry" in done["error_message"]
     held = (await client.get("/budget")).json()["reserved_usd"] - held_before
     assert held == pytest.approx(float(attempt.estimated_cost_usd)) and held > 0
     assert (await client.post(f"/generations/{gen['id']}/resolve-unknown")).status_code == 200  # checked: released
+
+
+async def test_a_take_sent_before_an_update_removed_its_route_is_still_finished(client, http, mp4_bytes):
+    mock_replicate(http, mp4_bytes)
+    gen = (await client.post("/generations", json=SEEDANCE)).json()
+    await run_submit(uuid.UUID(gen["id"]))
+    async with session_scope() as s:
+        attempt = (await s.execute(select(GenerationAttempt).where(
+            GenerationAttempt.generation_id == uuid.UUID(gen["id"])))).scalar_one()
+        attempt.route_id = "seedance-2.6-flash@gone"
+    await run_poll(attempt.id)
+    await run_ingest(attempt.id)
+    done = (await client.get(f"/generations/{gen['id']}")).json()
+    assert done["status"] == "succeeded" and done["assets"], done["error_message"]
 
 
 async def test_a_take_can_be_held_to_the_price_it_was_planned_at(client, http, mp4_bytes):

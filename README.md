@@ -45,11 +45,12 @@ three short films in it.
 | **Edit video, Motion control, Motion transfer** | Change or restyle a clip by instruction, stack camera moves from a library of 65, copy a performance onto a character |
 | **Object swap, Face swap** | Click an object, track it through the clip and replace it; swap a face in a picture or a clip |
 | **Characters** | Design a person or a creature from picture tiles and a picture style, or start from a photo or a sentence (Claude fills in the traits) or one of eight starter characters; lock the traits you like and randomize the rest, then `@mention` them in any prompt; looks (an outfit or another style, `@maya:winter`), casts of characters for group shots (`@crew`), reference, expression and pose sheets, trained LoRA identities (Wan 2.2 or FLUX 3 Klein, one of each); export one as a zip and import it into another studio; a profile (personality, how they talk, catchphrases) the script writers keep them in, a likeness check of any take by Claude, and one-click actions: put them in a location, make a rigged 3D figure of them, have them say hello |
-| **Faceless Studio** | A topic becomes a narrated short: script review, shots, voice, music, captions, thumbnail |
-| **Cinema Studio** | Script to storyboard to takes to a timed cut, with an AI director chat and dialogue lip-sync |
+| **Faceless Studio** | A topic, or links to write from, becomes a narrated short: research with its sources, script review, shots, voice, music, captions, thumbnail, and what to post it with. A channel remembers its episodes |
+| **Cinema Studio** | Script to storyboard to takes to a timed cut, with an AI director chat and dialogue lip-sync; play the storyboard as a film before filming it; film cheap drafts and finish the ones you keep; change one moment of a take or one frame it then follows, and add sound to it; cut it with transitions, words over the picture, matched colours and subtitles; your own pictures and clips go in beside what it makes |
 | **3D blocking and Worlds** | Block a scene with 3D models in Gaussian-splat worlds, then re-render the passes as live action |
-| **Lipsync, voices, music, dubbing** | Talking shots, cloned voices, songs, dubbing into other languages |
+| **Lipsync, voices, music, dubbing** | A picture, a clip or a saved character says your words, characters in their own voice; cloned voices, songs, dubbing into other languages |
 | **Templates** | One-form recipes: music videos, character vlogs, creature documentaries, effects |
+| **Library** | Every take and every file you upload, found by name, prompt or tag, and sent on to any studio, template or film |
 
 <table>
   <tr>
@@ -73,6 +74,13 @@ Across every studio:
   reports its bill, corrected to match.
 - **Mock first.** By default every hosted and RunPod model answers with a labelled test clip, so the app works
   without a GPU or keys. Local models run for real once ComfyUI is up and has their files.
+- **It tells your phone.** When a run has a question for you, is done or fails while you're away, a message with its
+  link arrives through the free [ntfy](https://ntfy.sh) app (Settings > General).
+- **It posts to your YouTube channel.** Once you've looked over the title, the description and who can see it, a finished
+  video goes up, now or at a time you pick, through a free Google client of your own (Settings > YouTube).
+- **It shows where viewers leave.** A few days later, the run's page draws how many are still watching over the shots they
+  were watching, and names the one that loses the most. For a series, Claude can turn that into a lesson for the next
+  episodes, kept only if you agree with it.
 - **Characters stay themselves.** A saved character's pictures attach to any prompt that mentions them; models that
   take a LoRA load the identity trained for them instead (FLUX 3 Klein's). A look (`@maya:winter`)
   attaches that outfit's pictures first, and a cast (`@crew`) shares the reference slots among its characters. Claude
@@ -316,10 +324,19 @@ templates of your own go in `data/registry/presets/` and `data/registry/template
 
 ## Drive it from Claude
 
-The API serves an MCP server at `/mcp` (Streamable HTTP). With it, Claude can list templates, estimate a run,
-start it once you agree, follow it, answer its reviews and find results. Every spending check still applies. No tool
-can change the limits, the mode switch or keys. When the studio has an access token (`ACCESS_TOKEN`), MCP clients
-send it as a header, as below. Either way, keep the studio on your own network or tailnet.
+The API serves an MCP server at `/mcp` (Streamable HTTP). With it, Claude can:
+
+- **Find things:** templates, models, your characters, channels, films and 3D scenes, and any file in the library by its
+  name, prompt or tags.
+- **Make videos:** estimate a run, start it once you agree, follow it and answer its reviews. An episode in one of your
+  channels takes the channel's settings.
+- **Fix a run:** stop it, retry what failed, make one picture, clip or line again, or change its script or settings. Claude
+  gets the price first, and only a price you agreed to starts it.
+- **Work on a film:** read its script and shots, film them, and add your own pictures, clips and sounds.
+
+Every spending check still applies. No tool can change the limits, the mode switch or keys. When the studio has an access
+token (`ACCESS_TOKEN`), MCP clients send it as a header, as below. Either way, keep the studio on your own network or
+tailnet.
 
 - **Claude Code** on a machine that can reach the API:
   `claude mcp add --transport http opsis http://localhost:8400/mcp`. On the Linux server setup, use

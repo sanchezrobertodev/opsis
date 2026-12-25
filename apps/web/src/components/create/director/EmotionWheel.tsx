@@ -2,6 +2,7 @@
 
 import type { Schemas } from "@opsis/api-client";
 import { cn } from "@/lib/cn";
+import { OptionRow } from "@/components/ui/controls";
 
 type Emotion = Schemas["EmotionItem"];
 
@@ -32,24 +33,26 @@ export function EmotionWheel({ emotions, value, onChange, who }: {
   const chosen = emotions.find((e) => e.id === value);
   return (
     <div className="flex flex-col items-center gap-2">
-      <svg viewBox={`0 0 ${SIZE} ${SIZE}`} width={SIZE} height={SIZE} role="radiogroup" aria-label={`How ${who} feels`}>
-        {emotions.map((e) => {
-          const i = FAMILIES.indexOf(e.family);
-          if (i < 0) return null;
-          const selected = e.id === value;
-          const pick = () => onChange(selected ? null : e.id);
-          return (
-            <path key={e.id} d={cell(i, e.level)} role="radio" aria-checked={selected} aria-label={e.label} tabIndex={0}
-                  onClick={pick}
-                  onKeyDown={(ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); pick(); } }}
-                  fill={FAMILY_COLOR[e.family]} fillOpacity={selected ? 1 : { 1: 0.3, 2: 0.55, 3: 0.8 }[e.level]}
-                  stroke={selected ? "var(--color-chalk)" : "var(--color-panel)"} strokeWidth={selected ? 2.5 : 1}
-                  className={cn("cursor-pointer outline-none transition-[fill-opacity] hover:fill-opacity-100 focus-visible:stroke-chalk")}>
-              <title>{e.label}</title>
-            </path>
-          );
-        })}
-      </svg>
+      <OptionRow label={`How ${who} feels`}>
+        <svg viewBox={`0 0 ${SIZE} ${SIZE}`} width={SIZE} height={SIZE} role="none">
+          {emotions.map((e) => {
+            const i = FAMILIES.indexOf(e.family);
+            if (i < 0) return null;
+            const selected = e.id === value;
+            const pick = () => onChange(selected ? null : e.id);
+            return (
+              <path key={e.id} d={cell(i, e.level)} role="radio" aria-checked={selected} aria-label={e.label}
+                    onClick={pick}
+                    onKeyDown={(ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); pick(); } }}
+                    fill={FAMILY_COLOR[e.family]} fillOpacity={selected ? 1 : { 1: 0.3, 2: 0.55, 3: 0.8 }[e.level]}
+                    stroke={selected ? "var(--color-chalk)" : "var(--color-panel)"} strokeWidth={selected ? 2.5 : 1}
+                    className={cn("cursor-pointer outline-none transition-[fill-opacity] hover:fill-opacity-100 focus-visible:stroke-chalk")}>
+                <title>{e.label}</title>
+              </path>
+            );
+          })}
+        </svg>
+      </OptionRow>
       <p className="text-xs text-muted">
         {chosen ? <>{who} feels <span className="text-chalk">{chosen.label.toLowerCase()}</span></> : `Pick how ${who} feels`}
       </p>

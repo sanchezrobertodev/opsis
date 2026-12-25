@@ -37,7 +37,7 @@ export function Runs() {
         </div>
       ) : (
         <div className="max-w-5xl">
-          <ul className="grid gap-2">
+          <ul className="grid grid-cols-1 gap-2">
             {runs.map((r) => (
               <li key={r.id}>
                 <RunRow run={r} />
@@ -57,9 +57,9 @@ function RunRow({ run }: { run: RunSummary }) {
   return (
     <Link
       href={`/runs/${run.id}`}
-      className="flex items-center gap-4 rounded-[var(--radius-panel)] bg-panel p-3 transition-colors hover:bg-raised"
+      className="flex items-center gap-4 rounded-[var(--radius-panel)] bg-panel p-3 transition-colors hover:bg-raised max-sm:gap-3"
     >
-      <span className="grid h-14 w-24 shrink-0 place-items-center overflow-hidden rounded-[var(--radius-frame)] bg-bay">
+      <span className="grid h-14 w-24 shrink-0 place-items-center max-sm:w-14 overflow-hidden rounded-[var(--radius-frame)] bg-bay">
         {thumb ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img src={mediaUrl(thumb)} alt="" className="size-full object-cover" />
@@ -67,13 +67,15 @@ function RunRow({ run }: { run: RunSummary }) {
           <span className="tabular text-2xs text-faint">{pct}%</span>
         )}
       </span>
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm text-chalk">{run.title}</span>
-        <span className="tabular mt-0.5 block text-2xs text-faint">
-          {run.recipe_name}, {run.steps_done} of {run.steps_total} steps, {WHEN.format(new Date(run.created_at))}
+      <span className="flex min-w-0 flex-1 items-center gap-4 max-sm:flex-col max-sm:items-stretch max-sm:gap-0.5">
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm text-chalk">{run.title}</span>
+          <span className="tabular mt-0.5 block text-2xs text-faint">
+            {run.recipe_name}, {run.steps_done} of {run.steps_total} steps, {WHEN.format(new Date(run.created_at))}
+          </span>
         </span>
+        <span className={cn("shrink-0 text-xs", statusTone(run.status))}>{RUN_STATUS_TEXT[run.status] ?? run.status}</span>
       </span>
-      <span className={cn("shrink-0 text-xs", statusTone(run.status))}>{RUN_STATUS_TEXT[run.status] ?? run.status}</span>
     </Link>
   );
 }

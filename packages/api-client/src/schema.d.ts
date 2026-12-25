@@ -588,8 +588,9 @@ export interface paths {
         };
         /**
          * Retry Estimate
-         * @description What a retry makes: the takes of the failed and canceled steps, and of those that never started. Steps the
-         *     plan adds once those finish aren't known yet; they start only within the run's cap.
+         * @description What a retry makes: the takes and Claude's writing of the failed and canceled steps, and of those that never
+         *     started, less those an edit took out. Steps the plan adds once those finish aren't known yet; they start only within
+         *     the run's cap.
          */
         get: operations["retry_estimate_pipelines__run_id__retry_estimate_get"];
         put?: never;
@@ -620,6 +621,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/pipelines/{run_id}/revise/estimate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Revise Estimate
+         * @description What a run would make again with that input, without changing it.
+         */
+        post: operations["revise_estimate_pipelines__run_id__revise_estimate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/pipelines/{run_id}/revise": {
         parameters: {
             query?: never;
@@ -631,10 +652,74 @@ export interface paths {
         put?: never;
         /**
          * Revise
-         * @description Change a run's input (e.g. rewrite shot 3). Steps whose inputs are unchanged keep their results;
-         *     only the changed ones, and whatever depends on them, run again.
+         * @description Change a run's input (e.g. rewrite shot 3). Steps whose inputs are unchanged keep their results; only the changed
+         *     ones, and whatever depends on them, run again. A finished run keeps its result until there's a new one. Refused
+         *     (`needs_cap_usd`) when what it makes again doesn't fit in the run's cap.
          */
         post: operations["revise_pipelines__run_id__revise_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/pipelines/{run_id}/steps/{key}/redo/estimate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Redo Estimate
+         * @description What making that take again costs, with whatever is made from it (`by_key`), without starting it.
+         */
+        post: operations["redo_estimate_pipelines__run_id__steps__key__redo_estimate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/pipelines/{run_id}/steps/{key}/redo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Redo
+         * @description Make one finished take of a run (a picture, a clip, a line) again, or go back to the one before it. What was made
+         *     from it is made again too, and the rest is kept. If the new take fails, the one there was stays. Refused
+         *     (`needs_cap_usd`) when it doesn't fit in the run's cap.
+         */
+        post: operations["redo_pipelines__run_id__steps__key__redo_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/pipelines/{run_id}/checkpoints/{key}/estimate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Answer Estimate
+         * @description What the run makes once this waiting question is answered (with its first option). Steps that only a later one
+         *     decides aren't known yet.
+         */
+        get: operations["answer_estimate_pipelines__run_id__checkpoints__key__estimate_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -650,7 +735,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Answer Checkpoint */
+        /**
+         * Answer Checkpoint
+         * @description Answer a run's waiting question. Refused (`needs_cap_usd`) when what comes next doesn't fit in the run's cap.
+         */
         post: operations["answer_checkpoint_pipelines__run_id__checkpoints__key__post"];
         delete?: never;
         options?: never;
@@ -686,7 +774,7 @@ export interface paths {
         put?: never;
         /**
          * Topics
-         * @description Four topic ideas for a channel's theme. Billed to your budget in live LLM mode.
+         * @description Four topic ideas for a channel's theme, none of them made in it before. Billed to your budget in live LLM mode.
          */
         post: operations["topics_faceless_topics_post"];
         delete?: never;
@@ -897,6 +985,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/projects/{project_id}/subtitles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Film Subtitles
+         * @description The subtitles an export of the cut would write, for its preview. Reads only.
+         */
+        post: operations["film_subtitles_projects__project_id__subtitles_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/projects/{project_id}/spend": {
         parameters: {
             query?: never;
@@ -908,7 +1016,8 @@ export interface paths {
          * Project Spend
          * @description What the film's generations have cost so far: every charge in the spend ledger for their attempts, so
          *     attempts a provider billed and then failed (or that failed over to another route) count too. Jobs still
-         *     running count once they settle.
+         *     running count once they settle. What a run makes on the way to a shot's take (a changed moment, a redrawn frame)
+         *     isn't a take, so it names no shot itself: its run does.
          */
         get: operations["project_spend_projects__project_id__spend_get"];
         put?: never;
@@ -931,7 +1040,8 @@ export interface paths {
          * @description Hero frames and takes made for the project's shots, newest first, finished or not. Besides the generations
          *     made for a shot, this lists takes cut from a multi-shot scene take and takes extended or edited from another
          *     (derived clips whose metadata names the project and shot), each with the take it came from. Takes the document
-         *     has picked are always listed, however old, so the storyboard and the cut can show and export them.
+         *     has picked are always listed, however old, so the storyboard and the cut can show and export them; files a shot
+         *     picked from the library aren't takes, so the editor reads those itself (`withPicks` in the web app).
          */
         get: operations["list_takes_projects__project_id__takes_get"];
         put?: never;
@@ -1247,6 +1357,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/settings/phone": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Phone */
+        get: operations["get_phone_settings_phone_get"];
+        /**
+         * Save Phone
+         * @description Where to post messages about runs (studio/phone.py). A test message goes there first, and the address is saved only
+         *     if that was taken; an empty one stops the messages.
+         */
+        put: operations["save_phone_settings_phone_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/budget": {
         parameters: {
             query?: never;
@@ -1546,6 +1678,153 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/youtube": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Youtube */
+        get: operations["get_youtube_youtube_get"];
+        put?: never;
+        post?: never;
+        /**
+         * Disconnect
+         * @description Give the permission back to Google and forget what the studio knows from YouTube: the channel and the posts. The
+         *     videos stay up.
+         */
+        delete: operations["disconnect_youtube_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/youtube/sign-in": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Sign In
+         * @description The address of Google's page that asks whether the studio may post to your channel.
+         */
+        post: operations["start_sign_in_youtube_sign_in_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/youtube/connect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Connect
+         * @description Finish the sign-in with what Google's page sent back.
+         */
+        post: operations["connect_youtube_connect_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/youtube/posts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Posts
+         * @description A video's posts, the latest first.
+         */
+        get: operations["list_posts_youtube_posts_get"];
+        put?: never;
+        /**
+         * Create Post
+         * @description Send a finished video to your channel. The worker does it, so the page can be closed.
+         */
+        post: operations["create_post_youtube_posts_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/youtube/posts/{post_id}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop Post
+         * @description Stop a video that's still on its way: a part of one never shows on the channel.
+         */
+        post: operations["stop_post_youtube_posts__post_id__stop_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/youtube/posts/{post_id}/viewers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Viewers
+         * @description How a posted video is watched, and which of its shots lose viewers. The worker asks YouTube once a day.
+         */
+        get: operations["get_viewers_youtube_posts__post_id__viewers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/youtube/posts/{post_id}/lesson": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post Lesson
+         * @description What the next episodes can learn from how this one was watched. Billed to your budget in live LLM mode; nothing keeps
+         *     it but you.
+         */
+        post: operations["post_lesson_youtube_posts__post_id__lesson_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1762,6 +2041,11 @@ export interface components {
             monthly_cap_usd: number;
             /** Confirm Over Usd */
             confirm_over_usd: number;
+            /**
+             * Default Run Cap Usd
+             * @description Most a run may spend unless it's started with another cap
+             */
+            default_run_cap_usd: number;
             /** Live Enabled */
             live_enabled: boolean;
             /**
@@ -1812,6 +2096,8 @@ export interface components {
             monthly_cap_usd?: number | null;
             /** Confirm Over Usd */
             confirm_over_usd?: number | null;
+            /** Default Run Cap Usd */
+            default_run_cap_usd?: number | null;
             /** Live Enabled */
             live_enabled?: boolean | null;
             /**
@@ -2056,7 +2342,7 @@ export interface components {
             notes: string;
             /**
              * Defaults
-             * @description Episode settings: aspect_ratio, captions, character, clip_sound, format, image_model, image_params, language, max_seconds, minutes, music, music_model, notes, resolution, review_script, thumbnail, video_model, video_params, voice, voice_model
+             * @description Episode settings: ai_label, aspect_ratio, captions, character, clip_sound, footage, format, image_model, image_params, language, max_seconds, minutes, music, music_model, notes, open_seconds, posting_kit, research, resolution, review_pictures, review_script, thumbnail, video_model, video_params, voice, voice_model
              */
             defaults?: {
                 [key: string]: unknown;
@@ -2211,6 +2497,11 @@ export interface components {
         CheckpointAnswer: {
             /** Choice */
             choice: string;
+            /**
+             * Cap Usd
+             * @description Most the run may spend in all from now on; its cap stays if unset
+             */
+            cap_usd?: number | null;
         };
         /** ChoicesOut */
         ChoicesOut: {
@@ -2334,6 +2625,14 @@ export interface components {
              * @default []
              */
             media: components["schemas"]["MediaInput"][];
+            /**
+             * Params
+             * @description A studio model's choices (Cinema Studio's engine, era, lens) that end up in the prompt
+             * @default {}
+             */
+            params: {
+                [key: string]: unknown;
+            };
         };
         /** CompileOut */
         CompileOut: {
@@ -2438,6 +2737,12 @@ export interface components {
              * @description The shot's picked take was lip-synced to this track (its own sound is the same speech)
              */
             lip_synced: boolean;
+            /**
+             * Mixed
+             * @description Sounds were added to the take around this speech: it's heard there, and would be heard twice on a track too
+             * @default false
+             */
+            mixed: boolean;
         };
         /** Difference */
         Difference: {
@@ -2913,6 +3218,13 @@ export interface components {
             replaced: {
                 [key: string]: string;
             };
+            /**
+             * Sizes
+             * @default {}
+             */
+            sizes: {
+                [key: string]: string;
+            };
             /** Comfy Choices */
             comfy_choices?: string | null;
         };
@@ -3263,6 +3575,13 @@ export interface components {
             /** Value */
             value: string;
         };
+        /** LessonOut */
+        LessonOut: {
+            /** Lesson */
+            lesson: string;
+            /** Why */
+            why: string;
+        };
         /**
          * LightChoice
          * @description One source on the lighting console.
@@ -3424,7 +3743,7 @@ export interface components {
              * Role
              * @enum {string}
              */
-            role: "start_image" | "end_image" | "middle_images" | "image_references" | "video_references" | "audio_references" | "mask" | "input_video" | "input_audio" | "control_video" | "style_image" | "replacement_image" | "character_image" | "driving_video" | "input_image" | "training_data" | "lora" | "input_model";
+            role: "start_image" | "end_image" | "middle_images" | "edit_frame" | "image_references" | "video_references" | "audio_references" | "mask" | "input_video" | "input_audio" | "control_video" | "style_image" | "replacement_image" | "character_image" | "driving_video" | "input_image" | "training_data" | "lora" | "input_model" | "draft";
             /** Kinds */
             kinds: ("image" | "video" | "audio" | "mask" | "mask_video" | "model3d" | "splat" | "lora" | "archive" | "subtitle")[];
             /** Label */
@@ -3476,7 +3795,7 @@ export interface components {
              * Ops
              * @default []
              */
-            ops: ("t2v" | "i2v" | "flf2v" | "multi_ref" | "multi_shot" | "extend" | "instruction_edit" | "restyle" | "reframe" | "upscale" | "interpolate" | "bg_remove" | "motion_transfer" | "object_replace" | "lipsync" | "avatar" | "t2i" | "i2i" | "relight" | "add_sound" | "trim" | "retime" | "reverse" | "loop" | "stabilize" | "tts" | "sfx" | "music" | "song" | "segment" | "track" | "transcribe" | "voice_change" | "dub" | "person_swap" | "to_3d" | "panorama" | "world" | "depth_to_video" | "render_to_real" | "lora_train" | "rig")[];
+            ops: ("t2v" | "i2v" | "flf2v" | "multi_ref" | "multi_shot" | "finish" | "extend" | "instruction_edit" | "frame_edit" | "restyle" | "reframe" | "upscale" | "interpolate" | "bg_remove" | "motion_transfer" | "object_replace" | "lipsync" | "avatar" | "t2i" | "i2i" | "relight" | "add_sound" | "trim" | "retime" | "reverse" | "loop" | "stabilize" | "tts" | "sfx" | "music" | "song" | "segment" | "track" | "transcribe" | "voice_change" | "dub" | "person_swap" | "to_3d" | "panorama" | "world" | "depth_to_video" | "render_to_real" | "lora_train" | "rig")[];
             /**
              * Prompt
              * @default required
@@ -3697,6 +4016,15 @@ export interface components {
             /** Default */
             default?: unknown[] | null;
         };
+        /** PhoneSettings */
+        PhoneSettings: {
+            /**
+             * Url
+             * @description Where messages about runs are posted, e.g. an ntfy topic's address; empty: none are sent
+             * @default
+             */
+            url: string;
+        };
         /** PlanIn */
         PlanIn: {
             /**
@@ -3791,6 +4119,117 @@ export interface components {
             /** Default */
             default?: unknown[] | null;
         };
+        /** PostIn */
+        PostIn: {
+            /**
+             * Asset Id
+             * Format: uuid
+             */
+            asset_id: string;
+            /** Title */
+            title: string;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /**
+             * Tags
+             * @default []
+             */
+            tags: string[];
+            /**
+             * Privacy
+             * @enum {string}
+             */
+            privacy: "private" | "unlisted" | "public";
+            /**
+             * Publish At
+             * @description Goes public then; it's private until then
+             */
+            publish_at?: string | null;
+            /** Made For Kids */
+            made_for_kids: boolean;
+            /**
+             * Synthetic
+             * @description Show YouTube's label for realistic pictures made with AI
+             */
+            synthetic: boolean;
+            /** Cover Asset Id */
+            cover_asset_id?: string | null;
+            /**
+             * Channel
+             * @description Where the form said it goes: the connected channel's name, or null for a stand-in
+             */
+            channel: string | null;
+            /**
+             * Again
+             * @description Post it even though it was posted before
+             * @default false
+             */
+            again: boolean;
+        };
+        /** PostOut */
+        PostOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Asset Id
+             * Format: uuid
+             */
+            asset_id: string;
+            status: components["schemas"]["PostStatus"];
+            /**
+             * Sent
+             * @description How much of the file is there, 0 to 1
+             */
+            sent: number;
+            /**
+             * Mock
+             * @description A stand-in: nothing went to YouTube
+             */
+            mock: boolean;
+            /** Title */
+            title: string;
+            /** Description */
+            description: string;
+            /** Tags */
+            tags: string[];
+            /**
+             * Privacy
+             * @enum {string}
+             */
+            privacy: "private" | "unlisted" | "public";
+            /** Publish At */
+            publish_at: string | null;
+            /** Made For Kids */
+            made_for_kids: boolean;
+            /** Synthetic */
+            synthetic: boolean;
+            /**
+             * Url
+             * @description Where to watch it
+             */
+            url: string | null;
+            /**
+             * Note
+             * @description Why it failed, or what a posted one still needs
+             */
+            note: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /**
+         * PostStatus
+         * @enum {string}
+         */
+        PostStatus: "uploading" | "processing" | "posted" | "failed" | "canceled" | "unknown";
         /**
          * PresetField
          * @description A blank the user fills in; the prompt template refers to it as {key}.
@@ -4408,8 +4847,28 @@ export interface components {
             output: {
                 [key: string]: unknown;
             };
+            /**
+             * Output Current
+             * @description False while the output is how it was before a change to the run
+             */
+            output_current: boolean;
+            /**
+             * Files
+             * @description What comes with the output, by what it is: `master` (without what was burned in), `captions`, `thumbnail`
+             */
+            files: {
+                [key: string]: components["schemas"]["AssetOut"];
+            };
             /** Steps */
             steps: components["schemas"]["StepOut"][];
+        };
+        /** RunRetry */
+        RunRetry: {
+            /**
+             * Cap Usd
+             * @description Most the run may spend in all from now on; its cap stays if unset
+             */
+            cap_usd?: number | null;
         };
         /** RunRevise */
         RunRevise: {
@@ -4417,6 +4876,11 @@ export interface components {
             input: {
                 [key: string]: unknown;
             };
+            /**
+             * Cap Usd
+             * @description Most the run may spend in all from now on; its cap stays if unset
+             */
+            cap_usd?: number | null;
         };
         /**
          * RunStatus
@@ -4712,6 +5176,36 @@ export interface components {
              */
             dialogue?: components["schemas"]["DialogueLine"][];
         };
+        /** ShotOut */
+        ShotOut: {
+            /**
+             * Start
+             * @description Seconds into the video
+             */
+            start: number;
+            /** End */
+            end: number;
+            /**
+             * Said
+             * @description The words in it
+             */
+            said: string;
+            /**
+             * Picture
+             * @description Where its picture is
+             */
+            picture: string | null;
+            /**
+             * Watching
+             * @description The share of the views still there at its end, from 0 to 1; more when it's watched again
+             */
+            watching: number;
+            /**
+             * Left
+             * @description The share that left during it
+             */
+            left: number;
+        };
         /**
          * ShotsParam
          * @description Several shots rendered in one call (multi-shot): [{"prompt": str, "duration": seconds}] in order, each shot
@@ -4779,6 +5273,16 @@ export interface components {
             max_shot_chars?: number | null;
             /** Default */
             default?: unknown[] | null;
+        };
+        /**
+         * SignIn
+         * @description What Google's page sent the browser back with.
+         */
+        SignIn: {
+            /** Code */
+            code: string;
+            /** State */
+            state: string;
         };
         /** SignInIn */
         SignInIn: {
@@ -4915,11 +5419,43 @@ export interface components {
             total_usd: number;
             /**
              * Shots
-             * @description Spent per shot id, for generations made for one shot (frames, takes, voiced lines, lip syncs, extends and edits)
+             * @description Spent per shot id, for generations made for one shot (frames, takes, voiced lines, lip syncs, extends and edits, their in-between steps too)
              */
             shots: {
                 [key: string]: number;
             };
+        };
+        /**
+         * Spoken
+         * @description What's said in the film for a while: a speech file, or the `lines` a take speaks itself. Nobody timed those, so
+         *     their words are spread over it at a reading pace.
+         */
+        Spoken: {
+            /** Asset Id */
+            asset_id?: string | null;
+            /** Lines */
+            lines?: string[];
+            /**
+             * Take Length
+             * @description Seconds the take that speaks `lines` lasts in full; `length` when empty
+             */
+            take_length?: number | null;
+            /**
+             * Start
+             * @description Seconds into the film
+             * @default 0
+             */
+            start: number;
+            /**
+             * Trim In
+             * @default 0
+             */
+            trim_in: number;
+            /**
+             * Length
+             * @description Seconds heard from trim_in; to its end when empty
+             */
+            length?: number | null;
         };
         /** StarterCharacter */
         StarterCharacter: {
@@ -4975,6 +5511,11 @@ export interface components {
             options?: {
                 [key: string]: unknown;
             }[];
+            /**
+             * Prompt
+             * @description What its take was asked for: a picture's description, a line to say
+             */
+            prompt?: string | null;
             /** Generation Id */
             generation_id: string | null;
             /** Generation Status */
@@ -4991,10 +5532,31 @@ export interface components {
              * @default []
              */
             assets: components["schemas"]["AssetOut"][];
+            /** @description The take before this one: what it replaces while it's made, then what `redo` with `earlier` brings back */
+            earlier?: components["schemas"]["AssetOut"] | null;
             /** Started At */
             started_at: string | null;
             /** Finished At */
             finished_at: string | null;
+        };
+        /** StepRedo */
+        StepRedo: {
+            /**
+             * Prompt
+             * @description Other words for it (a picture's description, a line to say); the same as now if unset
+             */
+            prompt?: string | null;
+            /**
+             * Earlier
+             * @description Go back to the take before this one instead: free, with all that was made from it
+             * @default false
+             */
+            earlier: boolean;
+            /**
+             * Cap Usd
+             * @description Most the run may spend in all from now on; its cap stays if unset
+             */
+            cap_usd?: number | null;
         };
         /** StoryboardChange */
         StoryboardChange: {
@@ -5067,10 +5629,45 @@ export interface components {
             summary: string;
             /** Prompt */
             prompt: string;
+            /** Lifelike */
+            lifelike: boolean;
             /** Caption */
             caption: {
                 [key: string]: unknown;
             };
+        };
+        /** SubtitleOut */
+        SubtitleOut: {
+            /**
+             * Start
+             * @description Seconds into the film
+             */
+            start: number;
+            /** End */
+            end: number;
+            /** Text */
+            text: string;
+        };
+        /** SubtitlesIn */
+        SubtitlesIn: {
+            /** Speech */
+            speech: components["schemas"]["Spoken"][];
+            /**
+             * Tall
+             * @description The film is taller than wide: shorter lines
+             * @default false
+             */
+            tall: boolean;
+        };
+        /** SubtitlesOut */
+        SubtitlesOut: {
+            /** Cues */
+            cues: components["schemas"]["SubtitleOut"][];
+            /**
+             * Untimed
+             * @description Speech files whose words nobody timed, such as your own recordings: they get none
+             */
+            untimed: number;
         };
         /** TakeOut */
         TakeOut: {
@@ -5097,6 +5694,11 @@ export interface components {
              * @description The take this one was made from
              */
             parent_asset_id?: string | null;
+            /**
+             * Lip Sync
+             * @description What was said over a lip-synced take, and how: another take with the same one says the same
+             */
+            lip_sync?: string | null;
             /** Output Type */
             output_type: string;
             /** Status */
@@ -5303,6 +5905,73 @@ export interface components {
              * @default []
              */
             candidates: components["schemas"]["CandidateOut"][];
+            /**
+             * Needs Cap Usd
+             * @description Refused for the run's cap alone: the cap it would need
+             */
+            needs_cap_usd?: number | null;
+        };
+        /**
+         * ViewersOut
+         * @description How a posted video is watched. Without `views`, YouTube has no numbers yet.
+         */
+        ViewersOut: {
+            /**
+             * Mock
+             * @description Made up: nothing went to YouTube
+             */
+            mock: boolean;
+            /**
+             * Read At
+             * @description When YouTube last told the studio
+             */
+            read_at: string | null;
+            /**
+             * Note
+             * @description Why it couldn't be asked since
+             */
+            note: string | null;
+            /**
+             * Seconds
+             * @description How long the video is
+             */
+            seconds: number;
+            /** Views */
+            views?: number | null;
+            /** Average Seconds */
+            average_seconds?: number | null;
+            /** Likes */
+            likes?: number | null;
+            /** Comments */
+            comments?: number | null;
+            /** Shares */
+            shares?: number | null;
+            /** Subscribers */
+            subscribers?: number | null;
+            /**
+             * Better Than
+             * @description The share of the videos of its length that keep fewer viewers
+             */
+            better_than?: number | null;
+            /**
+             * Curve
+             * @description Points of the video, from 0 to 1, and the share of the views still there
+             * @default []
+             */
+            curve: [
+                number,
+                number
+            ][];
+            /**
+             * Shots
+             * @default []
+             */
+            shots: components["schemas"]["ShotOut"][];
+            /**
+             * Worst
+             * @description Which shot loses the most, the first aside
+             */
+            worst?: number | null;
         };
         /**
          * VirtualEngine
@@ -5360,6 +6029,29 @@ export interface components {
              * @description A recording of the voice (2-30 s): models that take reference audio speak with it
              */
             sample_asset_id?: string | null;
+        };
+        /** YouTubeOut */
+        YouTubeOut: {
+            /**
+             * Client
+             * @description Your Google client's ID and secret are saved
+             */
+            client: boolean;
+            /**
+             * Return Url
+             * @description The return address your Google client has to list
+             */
+            return_url: string;
+            /**
+             * Channel
+             * @description The connected channel's name
+             */
+            channel: string | null;
+            /**
+             * Live
+             * @description Generation is live; in any other mode a post is a stand-in and nothing is sent
+             */
+            live: boolean;
         };
     };
     responses: never;
@@ -6424,8 +7116,8 @@ export interface operations {
                 channel_id?: string | null;
                 /** @description Runs for one Cinema project */
                 project_id?: string | null;
-                /** @description Only runs in this status, e.g. running */
-                status?: components["schemas"]["RunStatus"] | null;
+                /** @description Only runs in these statuses, e.g. running and waiting */
+                status?: components["schemas"]["RunStatus"][] | null;
                 /** @description The next page: runs made before the last one shown (its created_at, with before_id its id) */
                 before?: string | null;
                 before_id?: string | null;
@@ -6600,7 +7292,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RunRetry"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -6611,13 +7307,48 @@ export interface operations {
                     "application/json": components["schemas"]["RunOut"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Unprocessable Entity */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ValidationProblem"];
+                };
+            };
+        };
+    };
+    revise_estimate_pipelines__run_id__revise_estimate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunRevise"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunEstimateOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationProblem"];
                 };
             };
         };
@@ -6657,6 +7388,110 @@ export interface operations {
             };
         };
     };
+    redo_estimate_pipelines__run_id__steps__key__redo_estimate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StepRedo"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunEstimateOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationProblem"];
+                };
+            };
+        };
+    };
+    redo_pipelines__run_id__steps__key__redo_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StepRedo"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationProblem"];
+                };
+            };
+        };
+    };
+    answer_estimate_pipelines__run_id__checkpoints__key__estimate_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunEstimateOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationProblem"];
+                };
+            };
+        };
+    };
     answer_checkpoint_pipelines__run_id__checkpoints__key__post: {
         parameters: {
             query?: never;
@@ -6682,13 +7517,13 @@ export interface operations {
                     "application/json": components["schemas"]["RunOut"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Unprocessable Entity */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ValidationProblem"];
                 };
             };
         };
@@ -7320,6 +8155,41 @@ export interface operations {
             };
         };
     };
+    film_subtitles_projects__project_id__subtitles_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SubtitlesIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubtitlesOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     project_spend_projects__project_id__spend_get: {
         parameters: {
             query?: never;
@@ -7802,6 +8672,8 @@ export interface operations {
                 tag?: string | null;
                 /** @description Only 360 panoramas */
                 projection?: "equirectangular" | null;
+                /** @description Words to find in the name, the prompt, the uploaded file's name, the tags or the name of the saved character it shows; all of them must be there */
+                q?: string | null;
                 limit?: number;
                 cursor?: string | null;
             };
@@ -8049,6 +8921,57 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    get_phone_settings_phone_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhoneSettings"];
+                };
+            };
+        };
+    };
+    save_phone_settings_phone_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PhoneSettings"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhoneSettings"];
+                };
+            };
+            /** @description Can't send there */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -8644,6 +9567,310 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["CodexLoginOut"];
                 };
+            };
+        };
+    };
+    get_youtube_youtube_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["YouTubeOut"];
+                };
+            };
+        };
+    };
+    disconnect_youtube_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["YouTubeOut"];
+                };
+            };
+            /** @description A video is still on its way */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    start_sign_in_youtube_sign_in_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
+                };
+            };
+            /** @description No Google client yet */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    connect_youtube_connect_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SignIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["YouTubeOut"];
+                };
+            };
+            /** @description Google or YouTube refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    list_posts_youtube_posts_get: {
+        parameters: {
+            query: {
+                asset_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_post_youtube_posts_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PostIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostOut"];
+                };
+            };
+            /** @description Not connected, posted before, or it would go somewhere else now */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stop_post_youtube_posts__post_id__stop_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                post_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostOut"];
+                };
+            };
+            /** @description Too late */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_viewers_youtube_posts__post_id__viewers_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                post_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ViewersOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_lesson_youtube_posts__post_id__lesson_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                post_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LessonOut"];
+                };
+            };
+            /** @description Spending limit */
+            402: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No numbers yet */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Claude failed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No Anthropic key */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

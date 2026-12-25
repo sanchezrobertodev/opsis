@@ -6,6 +6,7 @@ from studio.db.models.elements import Element, ElementAsset, ElementKind, Elemen
 from studio.db.models.generations import Generation, GenerationAttempt, JobEvent
 from studio.db.models.keys import ProviderKey
 from studio.db.models.pipelines import PipelineRun, PipelineStep, RunStatus, StepKind, StepStatus
+from studio.db.models.posts import Post, PostStatus
 from studio.db.models.projects import Project, ProjectRevision
 from studio.db.models.spend import BudgetPolicy, ProviderRouteHealth, SpendLedger
 from studio.db.models.users import User
@@ -25,6 +26,8 @@ __all__ = [
     "JobEvent",
     "PipelineRun",
     "PipelineStep",
+    "Post",
+    "PostStatus",
     "Project",
     "ProjectRevision",
     "ProviderKey",

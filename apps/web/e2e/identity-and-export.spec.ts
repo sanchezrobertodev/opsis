@@ -79,7 +79,14 @@ test("trained identities: one per base, named by the models that load it, forgot
     + "trigger word mayazqflux");
   await expect(panel).toContainText("with 800 steps. No model here loads it (it was trained for wan-2.2-a14b)."); // retired
 
-  await panel.getByRole("button", { name: "Forget the identity for FLUX 3 Klein stills" }).click();
+  const forget = panel.getByRole("button", { name: "Forget the identity for FLUX 3 Klein stills" });
+  const asked = page.getByRole("dialog", { name: "Forget Maya's identity for FLUX 3 Klein stills?" });
+  await forget.click();
+  await asked.getByRole("button", { name: "Keep it" }).click();
+  await expect(forget).toBeFocused();
+  expect(sent.patch).toBeUndefined();
+  await forget.click();
+  await asked.getByRole("button", { name: "Forget it" }).click();
   await expect.poll(() => sent.patch).toEqual([{ clear_voice: false, clear_lora: "flux-3-klein" }]);
   await expect(page.getByText("Forgot Maya's identity for FLUX 3 Klein stills")).toBeVisible();
   await expect(panel.getByRole("button", { name: /^Forget/ })).toHaveCount(2); // the others stay

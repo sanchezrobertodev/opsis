@@ -11,4 +11,5 @@ input:
   theme: kids
   style: colorful-3d
   format: song
+  posting_kit: true
 tags: [music]

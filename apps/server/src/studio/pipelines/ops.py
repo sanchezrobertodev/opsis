@@ -14,6 +14,7 @@ import anyio
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from studio.cinema.subtitles import Spoken, film_cues
 from studio.db.base import uuid7
 from studio.db.models import Asset, Element, ElementAsset, PipelineRun, PipelineStep
 from studio.director.elements import UNATTACHED_VIEWS, identities
@@ -21,11 +22,21 @@ from studio.domain.derived import frame_of, save_derived
 from studio.domain.enums import AssetKind, AssetSource
 from studio.faceless.catalog import CaptionLook, get_catalog
 from studio.media.assemble import Block, assemble_episode, frame_size
-from studio.media.captions import burn_captions, cues, fit_words, line_cues, place_words, to_ass, to_srt
+from studio.media.captions import (
+    Text,
+    burn_captions,
+    cues,
+    film_look,
+    fit_words,
+    line_cues,
+    place_words,
+    to_ass,
+    to_srt,
+)
 from studio.media.ffmpeg import ffmpeg, probe
 from studio.media.ops import concat_clips
 from studio.media.speech import join_speech
-from studio.media.swap import masked_merge
+from studio.media.swap import cut_moment, masked_merge, put_back
 from studio.media.timeline import FPS, Card, Clip, Sound, cut_film, cut_timeline, normalize_clip
 from studio.media.transcript import read as read_transcript
 from studio.media.transcript import shots as lyric_cuts
@@ -59,6 +70,68 @@ async def first_frame(session: AsyncSession, run: PipelineRun, step: PipelineSte
     (video,) = await _assets(session, run, [step.input["asset_id"]])
     frame, _ = await frame_of(session, video, "first", pipeline_run_id=run.id)
     return {"asset_id": str(frame.id), "derive": [str(frame.id)]}
+
+
+async def frame_at(session: AsyncSession, run: PipelineRun, step: PipelineStep) -> dict[str, Any]:
+    """The frame a player shows at `at` seconds, with when it starts and the clip's shape."""
+    (video,) = await _assets(session, run, [step.input["asset_id"]])
+    fps = video.fps or 24
+    number = min(int(step.input["at"] * fps + 0.001), max(0, round(_seconds(video) * fps) - 1))
+    # ffmpeg takes the first frame at or after a time: from half a frame before, that's this one whatever is rounded
+    frame, _ = await frame_of(session, video, round(max(0.0, (number - 0.5) / fps), 2), pipeline_run_id=run.id)
+    return {"asset_id": str(frame.id), "at": round(number / fps, 3), "derive": [str(frame.id)],
+            "aspect": video.width / video.height if video.width and video.height else None}
+
+
+async def fit_picture(session: AsyncSession, run: PipelineRun, step: PipelineStep) -> dict[str, Any]:
+    """A picture scaled and cropped to a clip's exact frame (`to`): image models draw a near shape, and a model that
+    puts the picture in the clip wants the same one."""
+    picture, clip = await _assets(session, run, [step.input["asset_id"], step.input["to"]])
+    storage = get_storage()
+    size = f"{clip.width or 1280}:{clip.height or 720}"
+    dest = storage.temp_dir() / f"fit-{uuid7().hex}.png"
+    try:
+        await ffmpeg("-i", str(storage.path_for(picture.storage_key)), "-vf",
+                     f"scale={size}:force_original_aspect_ratio=increase,crop={size}", "-frames:v", "1", str(dest))
+        fitted = await save_derived(session, run.user_id, dest, kind=AssetKind.image, source=AssetSource.pipeline,
+                                    title=picture.title, pipeline_run_id=run.id, parents=[(picture.id, "cropped_from")])
+    finally:
+        dest.unlink(missing_ok=True)
+    return {"asset_id": str(fitted.id), "derive": [str(fitted.id)]}
+
+
+async def cut_part(session: AsyncSession, run: PipelineRun, step: PipelineStep) -> dict[str, Any]:
+    """One moment of a take, to change on its own (`join_part` puts it back)."""
+    (take,) = await _assets(session, run, [step.input["asset_id"]])
+    storage = get_storage()
+    dest = storage.temp_dir() / f"part-{uuid7().hex}.mp4"
+    try:
+        start = await cut_moment(storage.path_for(take.storage_key), dest, step.input["start"], step.input["end"])
+        part = await save_derived(session, run.user_id, dest, kind=AssetKind.video, source=AssetSource.pipeline,
+                                  title=f"{step.input['start']:g} to {step.input['end']:g} s of {take.title or 'a take'}",
+                                  pipeline_run_id=run.id, parents=[(take.id, "cut_from")])
+    except ValueError as exc:
+        raise StepFailed(str(exc)) from exc
+    finally:
+        dest.unlink(missing_ok=True)
+    return {"asset_id": str(part.id), "start": start, "duration_ms": part.duration_ms, "derive": [str(part.id)]}
+
+
+async def join_part(session: AsyncSession, run: PipelineRun, step: PipelineStep) -> dict[str, Any]:
+    """A changed moment back in its take, as a new take of the shot: the rest, and the sound, are the old one's."""
+    inp = step.input
+    take, part = await _assets(session, run, [inp["parent_asset_id"], inp["asset_id"]])
+    storage = get_storage()
+    dest = storage.temp_dir() / f"moment-{uuid7().hex}.mp4"
+    try:
+        await put_back(storage.path_for(take.storage_key), storage.path_for(part.storage_key), dest, inp["start"], inp["end"])
+        new = await save_derived(session, run.user_id, dest, kind=AssetKind.video, source=AssetSource.pipeline,
+                                 title=run.title, pipeline_run_id=run.id,
+                                 parents=[(take.id, "edited_from"), (part.id, "changed_part")],
+                                 metadata=take_metadata(inp, inp["made_by"], take.id, start=inp["start"], end=inp["end"]))
+    finally:
+        dest.unlink(missing_ok=True)
+    return {"asset_id": str(new.id), "duration_ms": new.duration_ms, "derive": [str(new.id)]}
 
 
 def take_metadata(inp: dict[str, Any], made_by: str, parent: uuid.UUID, **extra: Any) -> dict[str, Any]:
@@ -170,21 +243,24 @@ def _seconds(asset: Asset) -> float:
 
 
 async def narrated_cut(session: AsyncSession, run: PipelineRun, step: PipelineStep) -> dict[str, Any]:
-    """Assemble a narrated episode: one visual per narration block, plus optional music. No captions."""
+    """Assemble a narrated episode: one visual per narration block, plus optional music. No captions. A block without
+    a `voice` plays for its `seconds` with nobody speaking."""
     inp = step.input
-    blocks_in: list[dict[str, str]] = inp["blocks"]
+    blocks_in: list[dict[str, Any]] = inp["blocks"]
     music_id = inp.get("music")
-    ids = [b["visual"] for b in blocks_in] + [b["voice"] for b in blocks_in] + ([music_id] if music_id else [])
+    ids = [b["visual"] for b in blocks_in] + [b["voice"] for b in blocks_in if "voice" in b] + ([music_id] if music_id else [])
     assets = {str(a.id): a for a in await _assets(session, run, ids)}
     storage = get_storage()
     blocks = []
     for b in blocks_in:
-        visual, voice = assets[b["visual"]], assets[b["voice"]]
-        if _seconds(voice) <= 0:
+        visual, voice = assets[b["visual"]], assets[b["voice"]] if "voice" in b else None
+        if voice and _seconds(voice) <= 0:
             raise StepFailed(f"the narration {voice.id} has no length")
         kind = "video" if visual.kind == AssetKind.video else "image"
-        blocks.append(Block(storage.path_for(visual.storage_key), kind, storage.path_for(voice.storage_key),
-                            _seconds(voice), hold=bool(b.get("hold"))))  # a clip's own sound: see clip_sound_db
+        blocks.append(Block(storage.path_for(visual.storage_key), kind,
+                            storage.path_for(voice.storage_key) if voice else None,
+                            _seconds(voice) if voice else float(b["seconds"]),
+                            hold=bool(b.get("hold"))))  # a clip's own sound: see clip_sound_db
     work = storage.temp_dir() / f"episode-{uuid7().hex}"
     dest = work / "master.mp4"
     try:
@@ -193,7 +269,7 @@ async def narrated_cut(session: AsyncSession, run: PipelineRun, step: PipelineSt
             music=storage.path_for(assets[music_id].storage_key) if music_id else None,
             **{k: float(inp[k]) for k in ("gap_s", "tail_s", "clip_sound_db") if inp.get(k) is not None})
         parents = [(assets[b["visual"]].id, f"block_{i:02d}") for i, b in enumerate(blocks_in, 1)]
-        parents += [(assets[b["voice"]].id, f"narration_{i:02d}") for i, b in enumerate(blocks_in, 1)]
+        parents += [(assets[b["voice"]].id, f"narration_{i:02d}") for i, b in enumerate(blocks_in, 1) if "voice" in b]
         if music_id:
             parents.append((assets[music_id].id, "music"))
         master = await save_derived(
@@ -207,13 +283,21 @@ async def narrated_cut(session: AsyncSession, run: PipelineRun, step: PipelineSt
 
 
 async def captions(session: AsyncSession, run: PipelineRun, step: PipelineStep) -> dict[str, Any]:
-    """Burn captions into a narrated cut from the narration's word timings; also keep them as an SRT."""
+    """Burn captions into a narrated cut from the narration's word timings; also keep them as an SRT. `label`: small
+    words kept in a corner too, or alone when no `voices` are given. A film says its `speech` instead, and may want only
+    the SRT (`burn` false)."""
     inp = step.input
     (video,) = await _assets(session, run, [inp["video"]])
-    voices = await _assets(session, run, inp["voices"])
+    voices = await _assets(session, run, inp.get("voices", []))
     style = get_catalog().style(inp.get("style", ""))
     look = style.caption if style else CaptionLook()
-    if inp.get("sung"):  # a song: its lines, each in its share of the section after the bar of lead-in
+    burn = inp.get("burn", True)
+    if "speech" in inp:
+        tall = (video.height or 0) > (video.width or 0)
+        look = film_look(tall)
+        items, _ = await film_cues(session, run.user_id, [Spoken.model_validate(s) for s in inp["speech"]], tall=tall)
+        burn = burn and bool(items)  # nothing said: the film is as it was
+    elif inp.get("sung"):  # a song: its lines, each in its share of the section after the bar of lead-in
         lead = float(inp.get("lead_in") or 0)
         items = line_cues([(t + lead, t + _seconds(v), lines)
                            for v, t, lines in zip(voices, inp["starts"], inp["sung"], strict=True)],
@@ -223,29 +307,36 @@ async def captions(session: AsyncSession, run: PipelineRun, step: PipelineStep) 
         items = cues(place_words(words, inp["starts"]), max_chars=look.max_chars)
     else:
         words = [(v.metadata_ or {}).get("alignment", {}).get("words") or fit_words(text, _seconds(v))
-                 for v, text in zip(voices, inp["narrations"], strict=True)]
-        items = cues(place_words(words, inp["starts"]), max_chars=look.max_chars)
-    if not items:
+                 for v, text in zip(voices, inp.get("narrations", []), strict=True)]
+        items = cues(place_words(words, inp.get("starts", [])), max_chars=look.max_chars)
+    if not items and voices:
         raise StepFailed("the narration has no words to caption")
     storage = get_storage()
     work = storage.temp_dir() / f"captions-{uuid7().hex}"
     work.mkdir(parents=True)
     try:
-        srt_path = work / "captions.srt"
-        srt_path.write_text(to_srt(items), encoding="utf-8")
         dest = work / "captioned.mp4"
-        await burn_captions(storage.path_for(video.storage_key),
-                            to_ass(items, look, video.width or 1920, video.height or 1080), dest, work)
+        if burn:
+            await burn_captions(storage.path_for(video.storage_key),
+                                to_ass(items, look, video.width or 1920, video.height or 1080, inp.get("label", "")),
+                                dest, work)
         title = inp.get("title") or video.title or run.title
-        srt = await save_derived(session, run.user_id, srt_path, kind=AssetKind.subtitle, source=AssetSource.pipeline,
-                                 title=f"Captions: {title}", parents=[(video.id, "captions_for")],
-                                 pipeline_run_id=run.id, metadata={"cues": len(items)})
+        srt = None
+        if items:
+            srt_path = work / "captions.srt"
+            srt_path.write_text(to_srt(items), encoding="utf-8")
+            srt = await save_derived(session, run.user_id, srt_path, kind=AssetKind.subtitle, source=AssetSource.pipeline,
+                                     title=f"Captions: {title}", parents=[(video.id, "captions_for")],
+                                     pipeline_run_id=run.id, metadata={"cues": len(items)})
+        if not burn:
+            return {"asset_id": str(video.id), "subtitle_asset_id": str(srt.id) if srt else None}
         out = await save_derived(session, run.user_id, dest, kind=AssetKind.video, source=AssetSource.pipeline,
-                                 title=title, parents=[(video.id, "captioned_from"), (srt.id, "captions")],
-                                 pipeline_run_id=run.id, metadata={"recipe": run.recipe, "captions": str(srt.id)})
+                                 title=title, pipeline_run_id=run.id,
+                                 parents=[(video.id, "captioned_from"), *([(srt.id, "captions")] if srt else [])],
+                                 metadata={"recipe": run.recipe, **({"captions": str(srt.id)} if srt else {})})
     finally:
         shutil.rmtree(work, ignore_errors=True)
-    return {"asset_id": str(out.id), "subtitle_asset_id": str(srt.id), "derive": [str(out.id)]}
+    return {"asset_id": str(out.id), "subtitle_asset_id": str(srt.id) if srt else None, "derive": [str(out.id)]}
 
 
 async def extract_audio(session: AsyncSession, run: PipelineRun, step: PipelineStep) -> dict[str, Any]:
@@ -369,8 +460,8 @@ async def keep_background(session: AsyncSession, run: PipelineRun, step: Pipelin
 
 
 async def timeline_cut(session: AsyncSession, run: PipelineRun, step: PipelineStep) -> dict[str, Any]:
-    """The film: takes and title cards in order, each trimmed, with cuts or fades between them, and the dialogue,
-    music and SFX tracks mixed under them. Older runs list plain `clips`."""
+    """The film: takes and title cards in order, each trimmed, with cuts or transitions between them, words over the
+    picture, and the dialogue, music and SFX tracks mixed under them. Older runs list plain `clips`."""
     inp = step.input
     entries = inp.get("items") or [{"take": c} for c in inp.get("clips", [])]
     takes = [e["take"] for e in entries if e.get("take")]
@@ -383,13 +474,13 @@ async def timeline_cut(session: AsyncSession, run: PipelineRun, step: PipelineSt
     for e in entries:
         if t := e.get("take"):
             items.append(Clip(storage.path_for(by_id[t["asset_id"]].storage_key), t.get("trim_in", 0.0),
-                              t.get("trim_out"), t.get("transition", "cut"), t.get("volume", 1.0)))
+                              t.get("trim_out"), t.get("transition", "cut"), t.get("volume", 1.0), t.get("grade")))
         else:
             c = e["card"]
             items.append(Card(c["text"], c.get("subtext", ""), c.get("duration", 3.0), c.get("background", "#0d0e10"),
                               c.get("color", "#f2efe8"), c.get("transition", "fade")))
-    if items and items[0].transition == "fade":
-        items[0].transition = "cut"  # nothing to fade from
+    if items:
+        items[0].transition = "cut"  # nothing to come from
     sounds = [Sound(storage.path_for(by_id[a["asset_id"]].storage_key), a["track"], a.get("start", 0.0),
                     a.get("trim_in", 0.0), a.get("length"), a.get("volume", 1.0), a.get("fade_in", 0.0),
                     a.get("fade_out", 0.0)) for a in sounds_in]
@@ -397,7 +488,8 @@ async def timeline_cut(session: AsyncSession, run: PipelineRun, step: PipelineSt
     try:
         dest = work / "film.mp4"
         plan = await cut_film(items, dest, work, fade=inp.get("fade_seconds", 0.5), sounds=sounds,
-                              duck_music=inp.get("duck_music", True))
+                              duck_music=inp.get("duck_music", True), aspect=inp.get("aspect_ratio"),
+                              texts=[Text(**t) for t in inp.get("texts", [])], subtitled=inp.get("subtitled", False))
         film = await save_derived(
             session, run.user_id, dest, kind=AssetKind.video, source=AssetSource.pipeline,
             title=inp.get("title") or run.title, pipeline_run_id=run.id,
@@ -516,6 +608,10 @@ LOCAL_OPS: dict[str, Callable[[AsyncSession, PipelineRun, PipelineStep], Awaitab
     "timeline_cut": timeline_cut,
     "last_frame": last_frame,
     "first_frame": first_frame,
+    "frame_at": frame_at,
+    "fit_picture": fit_picture,
+    "cut_part": cut_part,
+    "join_part": join_part,
     "split_shots": split_shots,
     "join_takes": join_takes,
     "join_audio": join_audio,

@@ -1,0 +1,54 @@
+# yaml-language-server: $schema=../../schema/model.schema.json
+# Field names, limits and price verified 2026-12-24 against fal's OpenAPI and model page
+# (mirelo-ai/sfx2.1/video-to-video). Live 2026-12-25: the picture comes back untouched, and so does the speech.
+id: mirelo-sfx-2.1
+name: Mirelo SFX 2.1
+family: mirelo
+vendor: mirelo
+description: >-
+  Adds sound effects and ambience that match what happens on screen, around the speech the clip already has. Clips
+  from 1 s to 10 minutes; returns the same clip with its new soundtrack.
+output_type: video
+status: active
+license_tier: commercial_api
+tags: [add-sound, audio, keeps-speech]
+prompt: {max_chars: 2000, dialect: default, supports_negative: true}
+
+parameters:
+  - {name: preserve_speech, label: Keep the speech, type: bool, default: true,
+     help: "Off, the clip's speech is taken out and only the new sounds are left."}
+  - {name: seed, type: seed, group: advanced}
+
+modes:
+  - id: add_sound
+    label: Add sound
+    ops: [add_sound]
+    prompt: optional
+    medias:
+      - {role: input_video, kinds: [video], label: Clip, required: true, min_duration_s: 1, max_duration_s: 600}
+
+routes:
+  - id: mirelo-sfx-2.1@fal
+    provider: fal
+    modes:
+      add_sound: {endpoint: mirelo-ai/sfx2.1/video-to-video, fixed: {num_samples: 1}}
+    transform: studio.providers.transforms.fal:whole_clip   # left out, it makes sound for the first 10 s only
+    map:
+      prompt: text_prompt
+      media: {input_video: video_url}
+    pricing:
+      basis: per_output_second
+      quantity: input_video_seconds   # $0.02 a second for each version; one is made
+      rates: [{usd: 0.02}]
+      minimum_usd: 0.02
+      verified: 2026-12-24
+      source: https://fal.ai/models/mirelo-ai/sfx2.1/video-to-video
+    output: {path: video, kind: video}
+
+examples:
+  - name: sound_smoke
+    mode: add_sound
+    prompt: Waves on rocks, gulls, wind.
+    media: {input_video: "fixture:videos/clip_3s.mp4"}
+    smoke: true
+    expect: {cost_usd_range: [0.02, 0.07]}

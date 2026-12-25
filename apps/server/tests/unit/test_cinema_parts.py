@@ -1,6 +1,10 @@
-"""Cinema Studio pieces without a database: the shot plan's clean-up, the document, and the cut's filter graph."""
+"""Cinema Studio pieces without a database: the shot plan's clean-up, the document, the cut's filter graph, and one
+moment of a take changed."""
 
 from __future__ import annotations
+
+import subprocess
+import uuid
 
 import pytest
 from pydantic import ValidationError
@@ -8,7 +12,12 @@ from pydantic import ValidationError
 from studio.cinema.document import CinemaDocument
 from studio.cinema.planner import PlannedScene, PlannedShot, ShotPlan, mock_plan, to_scenes
 from studio.director.library import get_library
+from studio.media.ffmpeg import FFMPEG, ffmpeg, probe
+from studio.media.swap import cut_moment, put_back
 from studio.media.timeline import join_graph
+from studio.pipelines.recipes.cinema import CinemaEditInput, CinemaEditRecipe
+from studio.pipelines.recipes.common import fit_size
+from studio.registry.loader import get_registry
 
 
 def test_plan_drops_unknown_ids_clamps_and_caps():
@@ -31,6 +40,10 @@ def test_plan_drops_unknown_ids_clamps_and_caps():
     assert [(c.who, c.emotion) for c in b.direction.cast_emotions] == [("@maya", "grief")]
     assert [s.action for s in scenes[1].shots] == ["C"]
     assert warnings == ["the plan had more than 3 shots; the rest were left out", "unknown camera moves dropped: warp_drive"]
+    # a limit reached exactly at the end of a scene leaves the next scenes out: said too
+    scenes, warnings = to_scenes(plan, get_library(), max_shots=2)
+    assert len(scenes) == 1 and "the plan had more than 2 shots; the rest were left out" in warnings
+    assert to_scenes(plan, get_library(), max_shots=4)[1] == ["unknown camera moves dropped: warp_drive"]
 
 
 def test_mock_plan_uses_the_cast():
@@ -94,3 +107,66 @@ def test_a_chain_whose_first_shot_made_nothing_ends():
     assert recipe.result(inp, refused) == {"takes": {"sone": [], "stwo": [], "sthree": []}}
     assert recipe.failure(inp, refused) == "No take came out. Check each take's error and try again."
     assert recipe.result(inp, {take_key("sone", 1): {"failed": "moderation"}}) is None  # take 2 still rendering
+
+
+@pytest.mark.parametrize("pace", [1.0, 1.1, 2.5], ids=["as long", "a bit long", "far too long"])
+async def test_a_changed_moment_goes_back_on_the_frames_it_came_from(tmp_path, pace):
+    """Each frame of the clip is a little brighter than the one before, so a frame out of place shows."""
+    def levels(path) -> list[int]:
+        return list(subprocess.run([FFMPEG, "-v", "error", "-i", str(path), "-vf", "scale=1:1:flags=area,format=gray",
+                                    "-f", "rawvideo", "-"], capture_output=True, check=True).stdout)
+
+    take, part, changed, new = (tmp_path / f"{n}.mp4" for n in ("take", "part", "changed", "new"))
+    x264 = ("-c:v", "libx264", "-crf", "4", "-pix_fmt", "yuv420p")
+    await ffmpeg("-f", "lavfi", "-i", "color=black:s=320x180:r=30000/1001:d=2.5,geq=lum='16+2.5*N':cb=128:cr=128",
+                 "-f", "lavfi", "-i", "sine=440:d=2.5", *x264, "-c:a", "aac", str(take))
+    assert await cut_moment(take, part, 1.0, 2.0) == pytest.approx(30 * 1001 / 30000, abs=0.001)
+    before, cut = levels(take), await probe(part)
+    assert levels(part) == pytest.approx(before[30:60], abs=2) and not cut.has_audio
+    # as long as its 30 frames, the last one's time counted: it's what the model is asked for, and paid for
+    assert cut.duration_ms == pytest.approx(1001, abs=2) and cut.fps == pytest.approx(29.97, abs=0.01)
+
+    await ffmpeg("-i", str(part), "-vf", f"geq=lum=235:cb=128:cr=128,setpts=PTS*{pace}", *x264, str(changed))
+    await put_back(take, changed, new, 1.0, 2.0)
+    after, info = levels(new), await probe(new)
+    assert len(after) == len(before) and info.has_audio and abs(info.duration_ms - 2500) < 60
+    assert [i for i, (a, b) in enumerate(zip(before, after, strict=True)) if abs(a - b) > 4] == [*range(31, 60)]
+    assert min(after[33:57]) > 250 > max(after[31], after[59])  # it blends in and out over three frames
+    with pytest.raises(ValueError, match=r"isn't in this clip, which is 2\.5 s long"):
+        await cut_moment(take, tmp_path / "x.mp4", 3, 4)
+
+
+def test_what_an_edit_of_a_take_may_ask_for():
+    reg, recipe = get_registry(), CinemaEditRecipe()
+
+    def refused(**asked) -> list[str]:
+        return recipe.validate(CinemaEditInput(project_id=uuid.uuid4(), shot_key="sone", take_asset_id=uuid.uuid4(),
+                                               **{"model_id": "kling-4.0", "prompt": "Make it snow", **asked}), reg)
+
+    assert refused() == refused(start_s=1, end_s=3) == refused(model_id="mirelo-sfx-2.1", prompt="") == []
+    assert refused(model_id="runway-aleph-2", frame_at=1.5) == refused(model_id="ltx-2.5-shot-edit", frame_at=0) == []
+    assert refused(prompt=" ") == refused(model_id="runway-aleph-2", frame_at=1, prompt="") == ["say what to change"]
+    assert refused(start_s=1) == ["a moment needs both the second it starts at and the one it ends at"]
+    assert refused(start_s=1, end_s=1.5) == ["a moment is at least 1 s long"]
+    assert refused(model_id="mirelo-sfx-2.1", start_s=1, end_s=3) == ["sound is added to a whole take, not to one moment of it"]
+    assert refused(frame_at=1) == ["'kling-4.0' can't make a clip follow a changed frame"]
+    assert refused(model_id="ltx-2.5-shot-edit") == ["'ltx-2.5-shot-edit' can't edit a clip by instruction, nor add sound to one"]
+    assert refused(model_id="runway-aleph-2", frame_at=4, start_s=1, end_s=3) == ["the frame has to be in the moment that changes"]
+    assert refused(model_id="runway-aleph-2", frame_at=1, image_model_id="kling-4.0") == [
+        "'kling-4.0' can't draw a frame from a reference picture"]
+
+
+def test_a_films_size_fits_the_model_its_filmed_on():
+    reg = get_registry()
+
+    def filmed(model: str, mode: str, **params) -> dict:
+        return fit_size(reg.models[model], mode, params)
+
+    # one it makes, or none asked for, stays as it is
+    assert filmed("kling-4.5", "t2v", resolution="480p", duration=5) == {"resolution": "480p", "duration": 5}
+    assert filmed("kling-4.5", "t2v", duration=5) == {"duration": 5}
+    # else the smallest that's as big: 1080p for 720p (its own size anyway, so nothing's sent), or its biggest
+    assert filmed("kling-4.5", "t2v", resolution="720p", duration=5) == {"duration": 5}
+    assert filmed("kling-4-flash", "t2v", resolution="4k") == {}
+    assert filmed("kling-4.0", "t2v", resolution="480p") == {}
+    assert filmed("minimax-h3", "t2v", resolution="1080p") != {}

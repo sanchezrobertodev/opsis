@@ -12,7 +12,7 @@ import logging
 import mimetypes
 import shutil
 import uuid
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -47,8 +47,8 @@ from studio.registry.loader import get_registry
 from studio.registry.mapping import build_payload, load_hook
 from studio.registry.pricing import eta_seconds
 from studio.registry.routing import BREAKER_OPEN, candidates
-from studio.registry.schema import ModelSpec, Route
-from studio.registry.validate import MediaRef, NormalizedRequest
+from studio.registry.schema import DraftSpec, ModelSpec, Route
+from studio.registry.validate import MediaRef, NormalizedRequest, applies
 from studio.storage.base import asset_key
 from studio.storage.local import get_storage
 from studio.worker.app import Q_INGEST, Q_POLL, Q_SUBMIT, app
@@ -68,7 +68,9 @@ POLL_TIMEOUT_S = 60
 WATCH_PAST_LIMIT = 2
 PAST_LIMIT = "past its time limit"  # starts the attempt's message once it has been asked to stop
 EXT = {"video/mp4": ".mp4", "video/webm": ".webm", "video/quicktime": ".mov", "image/png": ".png",
-       "image/jpeg": ".jpg", "image/webp": ".webp", "audio/mpeg": ".mp3", "audio/wav": ".wav", "audio/flac": ".flac",
+       "image/jpeg": ".jpg", "image/webp": ".webp", "audio/mpeg": ".mp3", "audio/mp3": ".mp3", "audio/wav": ".wav",
+       "audio/x-wav": ".wav", "audio/flac": ".flac", "audio/x-flac": ".flac", "audio/ogg": ".ogg", "audio/mp4": ".m4a",
+       "audio/x-m4a": ".m4a", "audio/aac": ".aac",
        "model/gltf-binary": ".glb", "application/x-ply": ".ply", "application/json": ".json"}
 # outputs ffmpeg can't read: kept as files, with the extension their kind implies when the mime type is vague
 NOT_MEDIA = {"model3d": ".glb", "splat": ".spz", "lora": ".safetensors", "archive": ".zip", "subtitle": ".json"}
@@ -119,13 +121,30 @@ def request_from(gen: Generation) -> NormalizedRequest:
         model_id=r["model_id"], mode=r["mode"], prompt=r.get("compiled_prompt") or r.get("prompt", ""),
         negative_prompt=r.get("negative_prompt"), params=dict(r.get("params", {})),
         media=[MediaRef(role=m["role"], asset_id=m["asset_id"], kind=m.get("kind"), duration_ms=m.get("duration_ms"),
-                        fps=m.get("fps"), width=m.get("width"), height=m.get("height")) for m in r.get("media", [])],
+                        fps=m.get("fps"), width=m.get("width"), height=m.get("height"), draft=m.get("draft"))
+               for m in r.get("media", [])],
         warnings=list(r.get("warnings", [])),
     )
 
 
-def _route_for(spec: ModelSpec | None, route_id: str) -> Route | None:
-    return spec.route(route_id) if spec else None
+def _route_for(spec: ModelSpec | None, attempt: GenerationAttempt) -> Route | None:
+    """The attempt's route, or the copy kept with it once an update took that route away: a take already sent is still
+    followed, canceled and downloaded."""
+    route = spec.route(attempt.route_id) if spec else None
+    kept = (attempt.payload or {}).get("route")
+    return route or (Route.model_validate(kept) if kept else None)
+
+
+def _draft(spec: DraftSpec | None, found: dict[str, Any] | None, req: NormalizedRequest,
+           sent: datetime | None) -> dict[str, str] | None:
+    """What finishes this take later, when it's a draft: its id at the provider, and until when it's kept there."""
+    if spec is None or not found or not applies(spec, {**req.params, "mode": req.mode}):
+        return None
+    try:
+        until = datetime.fromtimestamp(float(found["until"]) / 1000, UTC)
+    except (TypeError, ValueError, OverflowError, OSError):  # none given, or not a time: the paid take is still kept
+        until = (sent or datetime.now(UTC)) + timedelta(days=spec.days)
+    return {"id": found["id"], "until": until.isoformat()}
 
 
 def _scrub(value: Any) -> Any:
@@ -212,7 +231,10 @@ async def _handle_failure(
     retries = dict(routing.get("retries", {}))
     tried = list(routing.get("tried", []))
 
-    if error == ErrorClass.transient and not accepted and retries.get(attempt.route_id, 0) < MAX_TRANSIENT_RETRIES:
+    # a job that ran for free (this machine's tools, when their worker is restarted) runs again where it was too
+    free = not attempt.estimated_cost_usd and not charge
+    if (error == ErrorClass.transient and (not accepted or free)
+            and retries.get(attempt.route_id, 0) < MAX_TRANSIENT_RETRIES):
         n = retries.get(attempt.route_id, 0) + 1
         retries[attempt.route_id] = n
         await fsm.transition(s, gen, GenStatus.queued, reason=f"retrying ({n}/{MAX_TRANSIENT_RETRIES})",
@@ -367,7 +389,9 @@ async def run_submit(gen_id: uuid.UUID) -> None:
     ambiguous: str | None = None
     try:
         async def prepare() -> tuple[str, dict[str, Any], list[str]]:
-            staged = await adapter.stage_inputs(route, await _resolve_media(req, owner))
+            files = replace(req, media=[m for m in req.media if not m.draft])
+            staged = await adapter.stage_inputs(route, await _resolve_media(files, owner))
+            staged.update({m.role: m.draft["id"] for m in req.media if m.draft})
             return build_payload(spec, route, req, staged)
 
         endpoint, payload, warnings = await asyncio.wait_for(prepare(), PREPARE_TIMEOUT_S)
@@ -399,7 +423,8 @@ async def run_submit(gen_id: uuid.UUID) -> None:
         gen = await s.get(Generation, gen_id, with_for_update=True)
         attempt = await s.get(GenerationAttempt, attempt_id, with_for_update=True)
         assert gen is not None and attempt is not None
-        attempt.payload = _scrub({"endpoint": endpoint, "body": payload})
+        attempt.payload = {**_scrub({"endpoint": endpoint, "body": payload}),
+                           "route": route.model_dump(mode="json", exclude_defaults=True)}
         if gen.status in (GenStatus.canceled, GenStatus.failed):  # canceled, or marked failed while it was sending
             if ambiguous is not None:
                 # it may have gone through and be billed: its money stays held and the take says to check
@@ -469,7 +494,7 @@ async def run_poll(attempt_id: uuid.UUID) -> None:
         gen = await s.get(Generation, attempt.generation_id)
         if gen is None or gen.status != GenStatus.in_progress:
             return
-        route = _route_for(reg.model(gen.model_id), attempt.route_id)
+        route = _route_for(reg.model(gen.model_id), attempt)
         provider = reg.providers.get(attempt.provider)
         job_id = attempt.provider_job_id
     if route is None or provider is None or job_id is None:
@@ -660,13 +685,13 @@ async def run_ingest(attempt_id: uuid.UUID) -> None:
         gen = await s.get(Generation, attempt.generation_id)
         if gen is None or gen.status != GenStatus.ingesting:
             return
-        route = _route_for(reg.model(gen.model_id), attempt.route_id)
+        route = _route_for(reg.model(gen.model_id), attempt)
         provider = reg.providers.get(attempt.provider)
         outputs = [ProviderOutput(**o) for o in (attempt.last_response or {}).get("outputs", [])]
         req = request_from(gen)
         user_prompt = gen.request.get("prompt", "")
         direction = gen.request.get("direction")
-        user_id, gen_id = gen.user_id, gen.id
+        user_id, gen_id, sent = gen.user_id, gen.id, attempt.submitted_at
     if route is None or provider is None:
         raise RuntimeError(f"route {attempt.route_id} is no longer in the registry")
     if not outputs:
@@ -705,6 +730,7 @@ async def run_ingest(attempt_id: uuid.UUID) -> None:
             shutil.rmtree(workdir, ignore_errors=True)
 
         kind = AssetKind(out.kind) if out.kind in AssetKind.__members__ else AssetKind.video
+        draft = _draft(route.output.draft, out.meta.pop("draft", None), req, sent)
         try:
             async with session_scope() as s:
                 s.add(Asset(
@@ -716,12 +742,14 @@ async def run_ingest(attempt_id: uuid.UUID) -> None:
                     # out.meta carries what the provider says about the file itself (TTS word timings)
                     metadata_={**out.meta, "model_id": req.model_id, "mode": req.mode, "prompt": user_prompt,
                                "compiled_prompt": req.prompt, "direction": direction,
-                               "params": req.params, "route_id": attempt.route_id},
+                               "params": req.params, "route_id": attempt.route_id,
+                               **({"draft": draft} if draft else {})},
                 ))
                 await s.flush()
-                for m in req.media:
-                    s.add(AssetLineage(child_asset_id=asset_id, parent_asset_id=uuid.UUID(m.asset_id),
-                                       relation=m.role, generation_id=gen_id))
+                # a picture given twice in one role (the same frame at two points of a clip) is one parent
+                for role, parent in dict.fromkeys((m.role, m.asset_id) for m in req.media):
+                    s.add(AssetLineage(child_asset_id=asset_id, parent_asset_id=uuid.UUID(parent),
+                                       relation=role, generation_id=gen_id))
                 await fsm.emit(s, user_id=user_id, topic="asset", type="asset.created", subject_id=asset_id,
                                payload={"asset_id": str(asset_id), "generation_id": str(gen_id), "kind": kind.value})
         except IntegrityError:
@@ -730,7 +758,7 @@ async def run_ingest(attempt_id: uuid.UUID) -> None:
                 asset_id = (await s.execute(select(Asset.id).where(
                     Asset.generation_id == gen_id, Asset.output_index == out.index))).scalar_one_or_none()
             if asset_id is None:
-                continue
+                raise  # no race: the file couldn't be saved, and a take without it must never pass for done
         created.append(asset_id)
 
     async with session_scope() as s:
@@ -768,7 +796,7 @@ async def gen_cancel_remote(attempt_id: str) -> None:
         if attempt is None or not attempt.provider_job_id:
             return
         gen = await s.get(Generation, attempt.generation_id)
-        route = _route_for(reg.model(gen.model_id) if gen else None, attempt.route_id)
+        route = _route_for(reg.model(gen.model_id) if gen else None, attempt)
         provider = reg.providers.get(attempt.provider)
         gen_id = attempt.generation_id
     if route is None or provider is None:

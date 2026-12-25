@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { LoaderCircle, RefreshCw } from "lucide-react";
 import Link from "next/link";
 import { useState, useSyncExternalStore } from "react";
@@ -9,7 +9,7 @@ import { api, unwrap } from "@/lib/api";
 import { usd } from "@/lib/cn";
 import { useBudget, useHealth, useRegistry, useResolveUnknown, useUpdateBudget } from "@/lib/queries";
 import { CheckAgain } from "@/components/takes/CheckAgain";
-import { Button, Field, Segmented, Select, Switch } from "@/components/ui/controls";
+import { Button, Field, LoadFailed, Segmented, Select, Switch } from "@/components/ui/controls";
 import { SignOut } from "@/components/shell/SignIn";
 
 const MODE_TEXT: Record<string, string> = {
@@ -27,10 +27,12 @@ const CLAUDE_ROLES = [
   ["llm_fast_model", "Prompt help", "Enhance, topic ideas, rewording a refused prompt"],
 ] as const;
 
-/** Settings › General: which modes generations and Claude run in, the look, and whether the studio's parts are up. */
+/** Settings › General: which modes generations and Claude run in, messages on the phone, the look, and whether the
+ * studio's parts are up. */
 export function GeneralSettings() {
-  const { data: budget } = useBudget();
+  const { data: budget, error, refetch } = useBudget();
   const update = useUpdateBudget();
+  if (error && !budget) return <LoadFailed what="the settings" error={error} retry={refetch} className="mt-0" />;
 
   return (
     <>
@@ -45,11 +47,12 @@ export function GeneralSettings() {
           </p>
         </div>
         {budget && (
-          <div className="grid items-start gap-4 lg:grid-cols-2">
+          <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
             <div className="space-y-2 rounded-[var(--radius-panel)] bg-panel p-4">
               <p className="text-sm">Generation</p>
               <Segmented
                 label="Generation mode"
+                manual
                 value={budget.provider_mode}
                 options={budget.provider_modes as ("mock" | "mixed" | "live")[]}
                 render={(m) => MODE_NAME[m]}
@@ -68,6 +71,7 @@ export function GeneralSettings() {
               <p className="text-sm">Claude</p>
               <Segmented
                 label="Claude mode"
+                manual
                 value={budget.llm_mode}
                 options={budget.llm_modes as ("mock" | "live")[]}
                 render={(m) => MODE_NAME[m]}
@@ -96,6 +100,7 @@ export function GeneralSettings() {
           </div>
         )}
       </section>
+      <Phone />
       <Appearance />
       <SignOut />
       <Status />
@@ -103,11 +108,83 @@ export function GeneralSettings() {
   );
 }
 
+/** A topic of 60 random bits: knowing its name is all it takes to read it. */
+const newTopic = () => `https://ntfy.sh/opsis-${
+  [...crypto.getRandomValues(new Uint8Array(12))].map((b) => (b % 32).toString(32)).join("")}`;
+
+/** Where messages about runs are posted: an address the ntfy app on the user's phone listens to. */
+function Phone() {
+  const qc = useQueryClient();
+  const { data, error, refetch } = useQuery({ queryKey: ["phone"], queryFn: () => unwrap(api.GET("/settings/phone")) });
+  const [draft, setDraft] = useState<string | null>(null);
+  const save = useMutation({
+    mutationFn: (url: string) => unwrap(api.PUT("/settings/phone", { body: { url } })),
+    onSuccess: (saved) => {
+      qc.setQueryData(["phone"], saved);
+      setDraft(null);
+      toast(saved.url ? "A test message is on its way to your phone" : "No more messages on your phone");
+    },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "Couldn't save the address"),
+  });
+  if (!data) return error && <LoadFailed what="the phone settings" error={error} retry={refetch} className="mt-0" />;
+  const url = draft ?? data.url;
+  return (
+    <section className="space-y-4" aria-labelledby="phone-title">
+      <div>
+        <h2 id="phone-title" className="type-title text-xl">Messages on your phone</h2>
+        <p className="mt-1 text-xs text-muted">
+          When a run has a question for you, is done or fails, and you haven&rsquo;t touched it for three minutes.
+        </p>
+      </div>
+      <form
+        className="space-y-4 rounded-[var(--radius-panel)] bg-panel p-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          save.mutate(url.trim());
+        }}
+      >
+        <Field label="Address of your ntfy topic" htmlFor="phone-url">
+          <input
+            id="phone-url"
+            type="url"
+            value={url}
+            onChange={(e) => setDraft(e.target.value)}
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="https://ntfy.sh/your-topic"
+            className="h-10 min-w-0 rounded-[var(--radius-control)] border border-line-soft bg-bay px-3 text-sm text-chalk outline-none placeholder:text-faint focus:border-tungsten/60"
+          />
+        </Field>
+        <p className="text-xs leading-relaxed text-muted">
+          Get the free{" "}
+          <a href="https://docs.ntfy.sh/subscribe/phone/" target="_blank" rel="noreferrer" className="underline hover:text-chalk">
+            ntfy app
+          </a>{" "}
+          and subscribe to the same topic in it. Anyone who knows the address can read what&rsquo;s sent there, so pick a name
+          nobody would guess. A message says what kind of run it is and links to it, never what it&rsquo;s about.
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <Button type="submit" size="sm" tone="primary" disabled={!url.trim() || save.isPending}>
+            {url === data.url ? "Send a test" : "Save and send a test"}
+          </Button>
+          {data.url ? (
+            <Button type="button" size="sm" tone="ghost" disabled={save.isPending} onClick={() => save.mutate("")}>
+              Stop the messages
+            </Button>
+          ) : (
+            <Button type="button" size="sm" tone="ghost" onClick={() => setDraft(newTopic())}>Make one up</Button>
+          )}
+        </div>
+      </form>
+    </section>
+  );
+}
+
 /** Whether the studio's parts are up: the database, ffmpeg, the registry, your ComfyUI and Claude. */
 function Status() {
   const { data: registry } = useRegistry();
-  const { data: health } = useHealth();
-  if (!health) return null;
+  const { data: health, error, refetch } = useHealth();
+  if (!health) return error && <LoadFailed what="the status" error={error} retry={refetch} className="mt-0" />;
   const engine = health.local_engine;
   return (
     <section className="space-y-4" aria-labelledby="status-title">
@@ -166,8 +243,9 @@ function Status() {
 
 /** Settings › Spending: what's been spent, the switch that stops paid work, the limits, and where the money went. */
 export function SpendingSettings() {
-  const { data: budget } = useBudget();
+  const { data: budget, error, refetch } = useBudget();
   const update = useUpdateBudget();
+  if (error && !budget) return <LoadFailed what="your spending" error={error} retry={refetch} className="mt-0" />;
 
   return (
     <>
@@ -192,11 +270,12 @@ export function SpendingSettings() {
               />
             </div>
             <BudgetForm
-              key={`${budget.daily_cap_usd}-${budget.monthly_cap_usd}-${budget.confirm_over_usd}`}
+              key={`${budget.daily_cap_usd}-${budget.monthly_cap_usd}-${budget.confirm_over_usd}-${budget.default_run_cap_usd}`}
               initial={{
                 daily: String(budget.daily_cap_usd),
                 monthly: String(budget.monthly_cap_usd),
                 confirm: String(budget.confirm_over_usd),
+                run: String(budget.default_run_cap_usd),
               }}
             />
           </>
@@ -303,7 +382,7 @@ function WhereItWent() {
   const qc = useQueryClient();
   const [period, setPeriod] = useState<Period>("month");
   const [checking, setChecking] = useState(false);
-  const { data } = useQuery({
+  const { data, error, refetch } = useQuery({
     queryKey: ["spend-breakdown", period],
     queryFn: () => unwrap(api.GET("/budget/breakdown", { params: { query: { period } } })),
   });
@@ -331,12 +410,12 @@ function WhereItWent() {
     <section className="space-y-4" aria-label="Where it went">
       <div className="flex flex-wrap items-baseline justify-between gap-4">
         <h2 className="type-title text-xl">Where it went</h2>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <Button size="sm" tone="ghost" onClick={() => void checkBills()} disabled={checking}>
             {checking ? <LoaderCircle className="size-4 animate-spin" aria-hidden /> : <RefreshCw className="size-4" aria-hidden />}
             Check against bills
           </Button>
-          <div className="w-72">
+          <div className="w-72 max-w-full">
             <Segmented label="Period" value={period} options={["today", "month", "all"] as const}
                        render={(p) => PERIOD_LABEL[p]} onChange={setPeriod} />
           </div>
@@ -350,12 +429,12 @@ function WhereItWent() {
           {usd(data.checked_usd ?? 0)} checked against fal and RunPod bills, {usd(data.estimated_usd ?? 0)} still the
           studio&rsquo;s estimate<span className="text-faint">*</span>; the rest the provider reported as it ran.
         </p>
-        <div className="grid items-start gap-6 lg:grid-cols-2">
+        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
           <SpendTable title="By feature" groups={data.features} total={data.total_usd} />
           <SpendTable title="By model" groups={data.models} total={data.total_usd} />
         </div>
         </>
-      ) : null}
+      ) : error && <LoadFailed what="the split" error={error} retry={refetch} className="mt-0" />}
     </section>
   );
 }
@@ -397,9 +476,9 @@ const TIME = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-di
 
 /** Every charge, newest first, grouped by day, with this month's split by provider. */
 function SpendHistory() {
-  const { data } = useQuery({ queryKey: ["spend-history"], queryFn: () => unwrap(api.GET("/budget/history")) });
+  const { data, error, refetch } = useQuery({ queryKey: ["spend-history"], queryFn: () => unwrap(api.GET("/budget/history")) });
   const [all, setAll] = useState(false);
-  if (!data) return null;
+  if (!data) return error && <LoadFailed what="the spend history" error={error} retry={refetch} className="mt-0" />;
   const days = new Map<string, typeof data.entries>();
   for (const e of data.entries) {
     const day = DAY.format(new Date(e.created_at));
@@ -464,7 +543,7 @@ function SpendHistory() {
 }
 
 /** Keyed by the saved values, so it re-initializes after a save instead of syncing in an effect. */
-function BudgetForm({ initial }: { initial: { daily: string; monthly: string; confirm: string } }) {
+function BudgetForm({ initial }: { initial: { daily: string; monthly: string; confirm: string; run: string } }) {
   const update = useUpdateBudget();
   const [form, setForm] = useState(initial);
   return (
@@ -477,15 +556,17 @@ function BudgetForm({ initial }: { initial: { daily: string; monthly: string; co
             daily_cap_usd: Number(form.daily),
             monthly_cap_usd: Number(form.monthly),
             confirm_over_usd: Number(form.confirm),
+            default_run_cap_usd: Number(form.run),
           },
           { onSuccess: () => toast("Spending limits saved") }, // a failure is said by the hook
         );
       }}
     >
-      <div className="grid items-start gap-4 sm:grid-cols-3">
+      <div className="grid items-start gap-4 sm:grid-cols-2">
         <MoneyField id="daily" label="Daily limit" hint="Jobs that would go over don't start." value={form.daily} onChange={(v) => setForm({ ...form, daily: v })} />
         <MoneyField id="monthly" label="Monthly limit" hint="The same, for the whole month." value={form.monthly} onChange={(v) => setForm({ ...form, monthly: v })} />
         <MoneyField id="confirm" label="Ask before runs over" hint="Anything estimated above this needs a second click." value={form.confirm} onChange={(v) => setForm({ ...form, confirm: v })} />
+        <MoneyField id="run" label="Limit per run" hint="The most a template, episode or other run may spend. One that needs more asks you first." value={form.run} onChange={(v) => setForm({ ...form, run: v })} />
       </div>
       <Button type="submit" disabled={update.isPending}>
         Save limits

@@ -24,6 +24,10 @@ export function mediaUrl(path: string | null | undefined): string | undefined {
   return path.startsWith("http") ? path : `${API_URL}${path}`;
 }
 
+/** A link that saves a file under this name. The API is on another port, where a link's own `download` only opens it. */
+export const downloadUrl = (asset: Asset, name = asset.title ?? "") =>
+  `${mediaUrl(asset.url)}?download=${encodeURIComponent(name)}`;
+
 /** What to call a file, by its kind. */
 export const ASSET_KIND: Record<string, string> = {
   audio: "Audio",

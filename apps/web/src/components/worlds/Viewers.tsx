@@ -5,6 +5,7 @@ import { Canvas, useLoader, useThree } from "@react-three/fiber";
 import { type MutableRefObject, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import * as THREE from "three";
 import { OPENCV_TO_Y_UP, SparkLayer, Splat } from "@/components/three/Splat";
+import { Boundary } from "@/components/ui/Boundary";
 
 /** What the page needs from a viewer: its canvas, to grab the current view. */
 export type ViewerHandle = { canvas: HTMLCanvasElement; render: () => void };
@@ -16,6 +17,14 @@ function Expose({ handleRef }: { handleRef: MutableRefObject<ViewerHandle | null
     return () => { handleRef.current = null; };
   }, [gl, scene, camera, handleRef]);
   return null;
+}
+
+function Unloaded({ what }: { what: string }) {
+  return (
+    <p role="alert" className="absolute inset-0 grid place-items-center p-6 text-center text-sm text-muted">
+      This {what}&rsquo;s file couldn&rsquo;t be loaded. Reload the page to try again.
+    </p>
+  );
 }
 
 /** Scroll to zoom by changing the lens (moving would leave the spot the world or panorama was made from). */
@@ -35,8 +44,9 @@ export function WorldViewer({ url, handleRef, onReady }: {
   url: string; handleRef: MutableRefObject<ViewerHandle | null>; onReady?: () => void;
 }) {
   const { fov, onWheel } = useLensZoom();
-  const [loaded, setLoaded] = useState(false);
-  const ready = useCallback(() => { setLoaded(true); onReady?.(); }, [onReady]);
+  const [state, setState] = useState<"loading" | "loaded" | "failed">("loading");
+  const ready = useCallback(() => { setState("loaded"); onReady?.(); }, [onReady]);
+  const fail = useCallback(() => setState("failed"), []);
   return (
     <div className="relative h-full w-full" onWheel={onWheel}>
       <Canvas gl={{ preserveDrawingBuffer: true, antialias: false }} dpr={[1, 2]}>
@@ -45,11 +55,12 @@ export function WorldViewer({ url, handleRef, onReady }: {
         <OrbitControls makeDefault target={[0, 0, 0]} enableZoom={false} rotateSpeed={-0.35} enableDamping={false} />
         <SparkLayer />
         <group rotation={OPENCV_TO_Y_UP}>
-          <Splat key={url} url={url} onLoad={ready} />
+          <Splat key={url} url={url} onLoad={ready} onFail={fail} />
         </group>
         <Expose handleRef={handleRef} />
       </Canvas>
-      {!loaded && <p className="pointer-events-none absolute inset-0 grid place-items-center text-sm text-muted">Loading the world…</p>}
+      {state === "loading" && <p className="pointer-events-none absolute inset-0 grid place-items-center text-sm text-muted">Loading the world…</p>}
+      {state === "failed" && <Unloaded what="world" />}
     </div>
   );
 }
@@ -79,14 +90,16 @@ export function PanoViewer({ url, handleRef, onReady }: {
 }) {
   const { fov, onWheel } = useLensZoom(70);
   return (
-    <div className="h-full w-full" onWheel={onWheel}>
-      <Canvas gl={{ preserveDrawingBuffer: true }} dpr={[1, 2]}>
-        <PerspectiveCamera makeDefault position={[0, 0, 0.01]} fov={fov} near={0.1} far={200} />
-        <OrbitControls makeDefault target={[0, 0, 0]} enableZoom={false} enablePan={false} rotateSpeed={-0.35}
-                       enableDamping={false} />
-        <Suspense fallback={null}><PanoSphere url={url} onReady={onReady} /></Suspense>
-        <Expose handleRef={handleRef} />
-      </Canvas>
+    <div className="relative h-full w-full" onWheel={onWheel}>
+      <Boundary key={url} fallback={<Unloaded what="panorama" />}>
+        <Canvas gl={{ preserveDrawingBuffer: true }} dpr={[1, 2]}>
+          <PerspectiveCamera makeDefault position={[0, 0, 0.01]} fov={fov} near={0.1} far={200} />
+          <OrbitControls makeDefault target={[0, 0, 0]} enableZoom={false} enablePan={false} rotateSpeed={-0.35}
+                         enableDamping={false} />
+          <Suspense fallback={null}><PanoSphere url={url} onReady={onReady} /></Suspense>
+          <Expose handleRef={handleRef} />
+        </Canvas>
+      </Boundary>
     </div>
   );
 }

@@ -91,7 +91,7 @@ def mock_route(spec: ModelSpec) -> Route:
         modes={m.id: RouteMode(endpoint=f"mock/{spec.id}/{m.id}") for m in spec.modes},
         pricing=Pricing(basis="per_request", rates=[Rate(usd=0.0)], source="mock"),
         timeout_s=300,
-        output=OutputSpec(path="output", kind=kind, meta=real.meta, extras=real.extras),
+        output=OutputSpec(path="output", kind=kind, meta=real.meta, extras=real.extras, draft=real.draft),
         notes="Generated locally with ffmpeg/Pillow. Costs nothing.",
     )
 

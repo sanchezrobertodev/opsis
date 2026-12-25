@@ -23,9 +23,9 @@ PROJECTS = {"cinema": "cinema", "jutsu3d": "jutsu3d"}
 OPS = [({"lora_train"}, "characters"), ({"lipsync"}, "lipsync"), ({"person_swap"}, "swap"), ({"motion_transfer"}, "motion"), ({"segment", "track"}, "swap"),
        ({"tts", "sfx", "music", "song", "transcribe", "voice_change", "dub"}, "audio"), ({"world", "panorama"}, "worlds"), ({"to_3d", "depth_to_video", "render_to_real", "rig"}, "jutsu3d"),
        ({"t2i", "i2i"}, "create_image"),
-       ({"instruction_edit", "restyle", "relight", "extend", "reframe", "upscale", "interpolate", "bg_remove",
+       ({"instruction_edit", "frame_edit", "restyle", "relight", "extend", "reframe", "upscale", "interpolate", "bg_remove",
          "add_sound", "stabilize", "trim", "retime", "reverse", "loop", "object_replace"}, "edit"),
-       ({"t2v", "i2v", "flf2v", "multi_ref", "multi_shot", "avatar"}, "create_video")]
+       ({"t2v", "i2v", "flf2v", "multi_ref", "multi_shot", "finish", "avatar"}, "create_video")]
 
 
 def claude_name(model: str) -> str:

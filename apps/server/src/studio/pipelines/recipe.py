@@ -6,7 +6,8 @@ added, steps whose input changed are redone, steps that left the plan are skippe
 mutates state, map-style fan-out is just a loop, and editing a run's input only reruns what it touches.
 
 Step outputs:
-- generate: {"generation_id", "asset_id", "asset_ids", "duration_ms"} (duration of the first output, if timed)
+- generate: {"generation_id", "asset_id", "asset_ids", "duration_ms"} (duration of the first output, if timed), and
+  "prompt" when it was made with other words than the plan's (edited by the user, or reworded after a refusal)
 - local / llm: whatever the op returns (assets as "asset_id")
 - checkpoint: {"choice": <option value>}
 A failed `optional` step settles with {"failed": "<reason>"} instead of failing the run.
@@ -34,6 +35,9 @@ class StepSpec:
     input: dict[str, Any]
     depends_on: tuple[str, ...] = ()
     optional: bool = False
+    # those of `depends_on` it only waits for or is timed by: one of them made again leaves this step's work as it is (a
+    # clip whose line is read again is stretched or cut to it, not paid for again). Not part of the digest.
+    soft: tuple[str, ...] = ()
 
     def digest(self) -> str:
         raw = json.dumps([self.kind.value, self.input, sorted(self.depends_on), self.optional],
@@ -51,9 +55,11 @@ class PlannedJob:
     roles: tuple[str, ...] = ()
     prompt_chars: int = 0  # for routes priced by text length (narration)
     media: tuple[tuple[str, str], ...] = ()  # (role, asset_id) of inputs that already exist, priced at their length
-    # (role, seconds) for inputs a run makes before this job, priced at that guess (lipsync on speech from a script)
+    # (role, seconds) for inputs a run makes before this job, priced at that guess (lipsync on speech from a script);
+    # with the same role in `media`, a part of that input this long
     planned_seconds: tuple[tuple[str, float], ...] = ()
     key: str | None = None  # what the job is for (a Cinema shot's id), so an estimate can be split by it
+    label: str | None = None  # what to call the job when it can't be made ("Shot 2")
 
 
 Settled = dict[str, dict[str, Any]]  # step key -> output (succeeded, or optional-and-failed)

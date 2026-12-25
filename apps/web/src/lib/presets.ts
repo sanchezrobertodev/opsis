@@ -3,6 +3,8 @@
 import type { Schemas } from "@opsis/api-client";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { api, unwrap } from "./api";
+import type { SlotAsset } from "./draft";
+import { useKept } from "./kept";
 
 export type Preset = Schemas["PresetOut"];
 export type PresetCategory = "camera" | "effects" | "look" | "character" | "product" | "social" | "edit";
@@ -33,6 +35,9 @@ export type Template = Schemas["TemplateOut"];
 export function useTemplates() {
   return useQuery({ queryKey: ["templates"], queryFn: () => unwrap(api.GET("/templates")), staleTime: 60_000 });
 }
+
+/** The template to open with a file already in it ("Use in…"), until its form is closed or started. */
+export const useTemplateStart = () => useKept<{ id: string; key: string; asset: SlotAsset } | null>("template", null);
 
 export function useRenderTemplate() {
   return useMutation({

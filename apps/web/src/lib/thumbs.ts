@@ -1,9 +1,6 @@
 "use client";
 
-import * as THREE from "three";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { api, API_URL, type Asset, mediaUrl, refused, unwrap } from "./api";
-import { studioRoom } from "./room";
 
 const SIZE = 384;
 const ROOM_LIGHT = 0.5;
@@ -15,6 +12,9 @@ function blobOf(canvas: HTMLCanvasElement): Promise<Blob> {
 
 /** A three-quarter view of a GLB on a dark ground, for the library (the server can't draw 3D files). */
 export async function modelThumbnail(url: string): Promise<Blob> {
+  // loaded here: every page's menu links to Worlds, which saves pictures with this file and draws no models
+  const [THREE, { GLTFLoader }, { studioRoom }] = await Promise.all([
+    import("three"), import("three/examples/jsm/loaders/GLTFLoader.js"), import("./room")]);
   const gltf = await new GLTFLoader().setWithCredentials(true).loadAsync(url);
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
   const room = studioRoom(renderer);
@@ -42,6 +42,16 @@ export async function modelThumbnail(url: string): Promise<Blob> {
     room.dispose();
     renderer.dispose();
     renderer.forceContextLoss();
+  }
+}
+
+/** Give a model a library picture if it has none. */
+export async function ensureThumb(asset: Asset): Promise<void> {
+  if (asset.thumb_url) return;
+  try {
+    await saveThumbnail(asset.id, await modelThumbnail(mediaUrl(asset.url) ?? asset.url));
+  } catch {
+    /* a missing picture is cosmetic */
   }
 }
 

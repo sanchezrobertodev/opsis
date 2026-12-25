@@ -206,6 +206,7 @@ def to_scenes(plan: ShotPlan, lib: DirectorLibrary, max_shots: int) -> tuple[lis
         if shots:
             scenes.append(Scene(heading=ps.heading.strip()[:200], summary=ps.summary.strip()[:1000], shots=shots))
         if budget == 0 and ps is not plan.scenes[-1]:
+            warnings.append(f"the plan had more than {max_shots} shots; the rest were left out")
             break
     return scenes, sorted(set(warnings))
 

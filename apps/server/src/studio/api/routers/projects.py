@@ -8,6 +8,7 @@ picks them into the document.
 
 from __future__ import annotations
 
+import json
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
@@ -25,6 +26,7 @@ from studio.characters.profile import profile_block
 from studio.cinema.director_chat import DirectorTooLong, Turn, diff, revise
 from studio.cinema.document import MAX_CAST, CinemaDocument, Scene
 from studio.cinema.planner import MAX_SHOTS, ProposedCharacter, plan_shots
+from studio.cinema.subtitles import Spoken, film_cues
 from studio.db.models import (
     Asset,
     Element,
@@ -159,6 +161,8 @@ class TakeOut(BaseModel):
     made_by: str = Field("model", description="model; multi_shot (cut from a scene take); extend_after or "
                                               "extend_before (joined with a new part); edit; lipsync; region_edit")
     parent_asset_id: uuid.UUID | None = Field(None, description="The take this one was made from")
+    lip_sync: str | None = Field(None, description="What was said over a lip-synced take, and how: another take with the "
+                                                   "same one says the same")
     output_type: str
     status: str
     progress: float | None
@@ -541,15 +545,20 @@ TAKES_PAGE = 400  # newest generations and derived clips listed per kind; picked
 
 
 def _generation_take(g: Generation, a: Asset | None) -> TakeOut:
-    parent = next((m["asset_id"] for m in g.request.get("media", []) if m.get("role") == "input_video"), None)
+    parent = next((m["asset_id"] for m in g.request.get("media", []) if m.get("role") in ("input_video", "draft")), None)
     spec = get_registry().model(g.model_id)
     mode = spec.mode(g.mode) if spec else None
-    made_by = ("lipsync" if mode and "lipsync" in mode.ops else "edit") if parent else "model"
+    ops = mode.ops if mode else []
+    made_by = ("lipsync" if "lipsync" in ops else "sound" if "add_sound" in ops else "finish" if "finish" in ops
+               else "edit") if parent else "model"
+    lip_sync = json.dumps([g.model_id, g.mode, g.request.get("params"), next(
+        (m["asset_id"] for m in g.request.get("media", []) if m.get("role") == "input_audio"), None)],
+        sort_keys=True) if made_by == "lipsync" else None
     prompt = g.request.get("prompt", "")
     frame = frame_kind(prompt) if g.output_type == "image" else None
     return TakeOut(generation_id=g.id, shot_key=g.shot_key or "", output_type=g.output_type, status=g.status.value,
                    progress=g.progress, preview_url=preview_url(g), error=g.error_message, prompt=prompt, frame=frame,
-                   created_at=g.created_at, made_by=made_by, parent_asset_id=parent,
+                   created_at=g.created_at, made_by=made_by, parent_asset_id=parent, lip_sync=lip_sync,
                    asset=asset_out(a) if a else None)
 
 
@@ -580,33 +589,43 @@ class DialogueOut(BaseModel):
     asset: AssetOut
     lip_synced: bool = Field(description="The shot's picked take was lip-synced to this track (its own sound is the "
                                          "same speech)")
+    mixed: bool = Field(False, description="Sounds were added to the take around this speech: it's heard there, and would "
+                                           "be heard twice on a track too")
 
 
 LINEAGE_HOPS = 6
 
 
-async def _synced_to(session: AsyncSession, user: User, take_id: uuid.UUID) -> tuple[uuid.UUID | None, bool]:
-    """The speech a take was lip-synced to, following a derived take (extended, edited, cut from a scene) back to
-    the take it was made from. Also whether that speech still starts where the take starts (False once a part
-    was joined before it)."""
-    aligned = True
+async def _speech_in(session: AsyncSession, user: User,
+                     take_id: uuid.UUID) -> tuple[uuid.UUID | None, Literal["same", "mixed", "late", "replaced"]]:
+    """The speech a take was lip-synced to, following a take made from another (extended, edited, given sound, cut from
+    a scene) back to it. Also what the take's own sound is now: that speech; that speech among sounds added to it
+    (`mixed`) or after a part joined before it (`late`); or a new soundtrack in its place (`replaced`)."""
+    sound: Literal["same", "mixed", "late", "replaced"] = "same"
     current = await session.get(Asset, take_id)
     for _ in range(LINEAGE_HOPS):
         if current is None or current.user_id != user.id:
-            return None, aligned
+            break
+        meta = current.metadata_ or {}
+        parent = meta.get("parent_asset_id")
+        if meta.get("made_by") == "extend_before" and sound != "replaced":
+            sound = "late"
         if current.generation_id is not None:
             g = await session.get(Generation, current.generation_id)
-            media = ((g.request or {}).get("media") or []) if g is not None else []
-            audio = next((m.get("asset_id") for m in media if m.get("role") == "input_audio"), None)
-            return (uuid.UUID(audio) if audio and _is_uuid(audio) else None), aligned
-        meta = current.metadata_ or {}
-        if meta.get("made_by") == "extend_before":
-            aligned = False
-        parent = meta.get("parent_asset_id")
+            given = {m.get("role"): m.get("asset_id") for m in ((g.request or {}).get("media") or [])} if g is not None else {}
+            if audio := given.get("input_audio"):
+                return (uuid.UUID(audio) if _is_uuid(audio) else None), sound
+            parent = given.get("input_video")
+            spec = get_registry().model(g.model_id) if g is not None else None
+            if spec and (mode := spec.mode(g.mode)) and "add_sound" in mode.ops:
+                if "keeps-speech" not in spec.tags:
+                    sound = "replaced"  # gone, whatever was made from this take since
+                elif sound == "same":
+                    sound = "mixed"
         if not parent or not _is_uuid(parent):
-            return None, aligned
+            break
         current = await session.get(Asset, uuid.UUID(parent))
-    return None, aligned
+    return None, sound
 
 
 @router.get("/{project_id}/dialogue", response_model=list[DialogueOut])
@@ -618,16 +637,16 @@ async def list_dialogue(project_id: uuid.UUID, session: AsyncSession = Depends(g
     start (a part joined before it) is left out: its own sound already has the speech, in the right place."""
     p = await _project(session, user, project_id)
     picks = {shot["id"]: shot.get("take_asset_id") for shot in _shots(p.document) if shot.get("id")}
-    found: dict[str, tuple[uuid.UUID, bool]] = {}
+    found: dict[str, tuple[uuid.UUID, str]] = {}
     in_take: set[str] = set()
     for shot, take_id in picks.items():
         if not take_id or not _is_uuid(take_id):
             continue
-        audio, aligned = await _synced_to(session, user, uuid.UUID(take_id))
-        if audio is not None and aligned:
-            found[shot] = (audio, True)
-        elif audio is not None:
+        audio, sound = await _speech_in(session, user, uuid.UUID(take_id))
+        if audio is not None and sound == "late":
             in_take.add(shot)
+        elif audio is not None:
+            found[shot] = (audio, sound)
 
     runs = [str(r) for r in (await session.execute(select(PipelineRun.id).where(
         PipelineRun.user_id == user.id, PipelineRun.input["project_id"].astext == str(p.id)))).scalars()]
@@ -638,7 +657,7 @@ async def list_dialogue(project_id: uuid.UUID, session: AsyncSession = Depends(g
         .order_by(Asset.created_at.desc()))).scalars().all() if runs and picks else []
     for t in tracks:
         if t.metadata_["shot_key"] not in in_take:
-            found.setdefault(t.metadata_["shot_key"], (t.id, False))
+            found.setdefault(t.metadata_["shot_key"], (t.id, "replaced"))
 
     rows = {a.id: a for a in (await session.execute(select(Asset).where(
         Asset.id.in_([aid for aid, _ in found.values()]), Asset.user_id == user.id,
@@ -647,14 +666,40 @@ async def list_dialogue(project_id: uuid.UUID, session: AsyncSession = Depends(g
         if a.duration_ms is None:  # tracks joined before derived audio recorded its length
             a.duration_ms = (await probe(get_storage().path_for(a.storage_key))).duration_ms
     await session.commit()
-    return [DialogueOut(shot_key=shot, asset=asset_out(rows[aid]), lip_synced=synced)
-            for shot, (aid, synced) in found.items() if aid in rows]
+    return [DialogueOut(shot_key=shot, asset=asset_out(rows[aid]), lip_synced=sound == "same", mixed=sound == "mixed")
+            for shot, (aid, sound) in found.items() if aid in rows]
+
+
+class SubtitlesIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    speech: list[Spoken] = Field(max_length=300)
+    tall: bool = Field(False, description="The film is taller than wide: shorter lines")
+
+
+class SubtitleOut(BaseModel):
+    start: float = Field(description="Seconds into the film")
+    end: float
+    text: str
+
+
+class SubtitlesOut(BaseModel):
+    cues: list[SubtitleOut]
+    untimed: int = Field(description="Speech files whose words nobody timed, such as your own recordings: they get none")
+
+
+@router.post("/{project_id}/subtitles", response_model=SubtitlesOut)
+async def film_subtitles(project_id: uuid.UUID, body: SubtitlesIn, session: AsyncSession = Depends(get_session),
+                         user: User = Depends(current_user)) -> SubtitlesOut:
+    """The subtitles an export of the cut would write, for its preview. Reads only."""
+    await _project(session, user, project_id)
+    found, untimed = await film_cues(session, user.id, body.speech, tall=body.tall)
+    return SubtitlesOut(cues=[SubtitleOut(start=c.start, end=c.end, text=c.text) for c in found], untimed=untimed)
 
 
 class SpendOut(BaseModel):
     total_usd: float = Field(description="Every generation made for the film, including whole-scene takes")
     shots: dict[str, float] = Field(description="Spent per shot id, for generations made for one shot (frames, takes, "
-                                                "voiced lines, lip syncs, extends and edits)")
+                                                "voiced lines, lip syncs, extends and edits, their in-between steps too)")
 
 
 @router.get("/{project_id}/spend", response_model=SpendOut)
@@ -662,15 +707,18 @@ async def project_spend(project_id: uuid.UUID, session: AsyncSession = Depends(g
                         user: User = Depends(current_user)) -> SpendOut:
     """What the film's generations have cost so far: every charge in the spend ledger for their attempts, so
     attempts a provider billed and then failed (or that failed over to another route) count too. Jobs still
-    running count once they settle."""
+    running count once they settle. What a run makes on the way to a shot's take (a changed moment, a redrawn frame)
+    isn't a take, so it names no shot itself: its run does."""
     p = await _project(session, user, project_id)
+    shot = func.coalesce(Generation.shot_key, PipelineRun.input["shot_key"].astext).label("shot")
     rows = (await session.execute(
-        select(Generation.shot_key, func.sum(SpendLedger.amount_usd))
+        select(shot, func.sum(SpendLedger.amount_usd))
         .join(GenerationAttempt, GenerationAttempt.generation_id == Generation.id)
         .join(SpendLedger, SpendLedger.generation_attempt_id == GenerationAttempt.id)
+        .outerjoin(PipelineRun, PipelineRun.id == Generation.group_id)
         .where(Generation.project_id == p.id, Generation.user_id == user.id, SpendLedger.user_id == user.id,
                SpendLedger.entry_type.in_(SPENT))
-        .group_by(Generation.shot_key))).all()
+        .group_by("shot"))).all()
     shots = {key: float(usd) for key, usd in rows if key and usd}
     return SpendOut(total_usd=float(sum((usd for _, usd in rows if usd), start=0)), shots=shots)
 
@@ -681,7 +729,8 @@ async def list_takes(project_id: uuid.UUID, shot_key: str | None = None, session
     """Hero frames and takes made for the project's shots, newest first, finished or not. Besides the generations
     made for a shot, this lists takes cut from a multi-shot scene take and takes extended or edited from another
     (derived clips whose metadata names the project and shot), each with the take it came from. Takes the document
-    has picked are always listed, however old, so the storyboard and the cut can show and export them."""
+    has picked are always listed, however old, so the storyboard and the cut can show and export them; files a shot
+    picked from the library aren't takes, so the editor reads those itself (`withPicks` in the web app)."""
     p = await _project(session, user, project_id)
     q = select(Generation).where(Generation.project_id == p.id, Generation.user_id == user.id,
                                  Generation.shot_key.is_not(None), Generation.deleted_at.is_(None))

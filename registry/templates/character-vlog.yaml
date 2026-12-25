@@ -12,16 +12,26 @@ fields:
     max_chars: 500
   - key: voice
     label: Their voice
+    placeholder: A saved character's own voice, or the default one
+    required: false
     choices: eleven-v4.voice_id
   - key: name
     label: Their name
     placeholder: Ana
     required: false
     max_chars: 60
+  - key: size
+    label: Clip size
+    default: "720p"
+    options: ["720p", "1080p"]
+    option_labels: {"720p": "720p, scaled up to 1080p", "1080p": "1080p: sharper, up to twice the price"}
 input:
   idea: "{idea}"
   name: "{name}"
   voice: {voice_id: "{voice}"}
   shots: 5
+  review_pictures: true
+  footage: "{size}"
   aspect_ratio: "9:16"
+  posting_kit: true
 tags: [character, lipsync, vertical]

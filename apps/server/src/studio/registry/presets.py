@@ -154,10 +154,12 @@ def _strings(value: Any) -> list[str]:
 
 
 def _filled(value: Any, filled: dict[str, str]) -> Any:
+    """`value` with its blanks filled. A setting whose blanks were all left empty is left out, so the recipe's own
+    choice stands (a saved character's voice, when none is picked)."""
     if isinstance(value, str):
         return _fill(value, filled) if PLACEHOLDER.search(value) else value
     if isinstance(value, dict):
-        return {k: _filled(v, filled) for k, v in value.items()}
+        return {k: done for k, v in value.items() if (done := _filled(v, filled)) != "" or v == ""}
     if isinstance(value, list):
         return [_filled(v, filled) for v in value]
     return value
@@ -166,7 +168,8 @@ def _filled(value: Any, filled: dict[str, str]) -> Any:
 def render_template(template: TemplateSpec, values: dict[str, str], media: dict[str, str]) -> dict[str, Any]:
     """The run this template starts with these answers and inputs (media: input key -> asset id)."""
     missing = [i.label for i in template.inputs if not i.alternative and not i.optional and not media.get(i.key)]
-    if (either := [i for i in template.inputs if i.alternative]) and not any(media.get(i.key) for i in either):
+    either = [i for i in template.inputs if i.alternative and not i.optional]
+    if either and not any(media.get(i.key) for i in either):
         missing.append(" or ".join(i.label.lower().removeprefix("or ") for i in either))
     if missing:
         raise PresetError([f"add {', '.join(missing).lower()}"])
@@ -195,14 +198,17 @@ def lint_templates(reg: Registry) -> list[str]:
             errors.append(f"{where}: fields never used in the input {sorted(unused)}")
         if clash := {i.key for i in t.inputs} & set(t.input):
             errors.append(f"{where}: inputs overwrite fixed input {sorted(clash)}")
-        # every required input plus the first alternative (a template offering "a picture or a saved character")
-        given = [i for i in t.inputs if not i.alternative] + [i for i in t.inputs if i.alternative][:1]
-        sample = render_template(t, _sample(t.fields), {i.key: "sample-character" if i.kind == "character"
-                                                        else "00000000-0000-7000-8000-000000000000" for i in given})
-        try:
-            inp = recipe.Input.model_validate(sample["input"])
-        except ValidationError as exc:
-            errors += [f"{where}: {'.'.join(map(str, e['loc']))}: {e['msg']}" for e in exc.errors()]
-            continue
-        errors += [f"{where}: {e}" for e in recipe.validate(inp, reg)]
-    return errors
+        # everything answered, with the first alternative (a template offering "a picture or a saved character"), then
+        # only what it asks for
+        for answers, given in ((_sample(t.fields), t.inputs),
+                               (_sample([f for f in t.fields if f.required]), [i for i in t.inputs if not i.optional])):
+            given = [i for i in given if not i.alternative] + [i for i in given if i.alternative][:1]
+            sample = render_template(t, answers, {i.key: "sample-character" if i.kind == "character"
+                                                  else "00000000-0000-7000-8000-000000000000" for i in given})
+            try:
+                inp = recipe.Input.model_validate(sample["input"])
+            except ValidationError as exc:
+                errors += [f"{where}: {'.'.join(map(str, e['loc']))}: {e['msg']}" for e in exc.errors()]
+                continue
+            errors += [f"{where}: {e}" for e in recipe.validate(inp, reg)]
+    return list(dict.fromkeys(errors))

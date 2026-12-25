@@ -20,7 +20,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from studio.db.models import Asset, StepKind
-from studio.director.elements import SLUG
+from studio.director.elements import Handle
 from studio.faceless.catalog import get_catalog
 from studio.faceless.writer import (
     LINES_PER_SECTION,
@@ -36,8 +36,17 @@ from studio.faceless.writer import _mock_song as mock_song
 from studio.llm.client import LLMError, LLMResult, model_for, structured
 from studio.pipelines.recipe import PlannedJob, Recipe, Settled, StepSpec, ok
 from studio.pipelines.recipes.common import (
+    AiLabel,
+    Footage,
+    LookFirst,
+    PostingKit,
+    burn_in,
     clip_params,
+    finished_video,
+    look_first,
     mode_with_op,
+    post_step,
+    shown,
     start_frame_mode,
     text_mode,
     with_param,
@@ -60,17 +69,21 @@ class MusicVideoInput(BaseModel):
     language: str = Field("English", max_length=40)
     music_model: str = "eleven-music"
     review_lyrics: bool = Field(True, description="Stop for approval before the new song is sung")
+    review_pictures: LookFirst = False
     idea: str = Field("", max_length=500, description="What the video is about or how it looks")
     character_image: uuid.UUID | None = Field(None, description="Someone to star in every shot")
-    character: str | None = Field(None, pattern=SLUG, description="Or a saved character's @handle to star")
+    character: Handle | None = Field(None, description="Or a saved character's @handle to star")
     aspect_ratio: Literal["9:16", "16:9"] = "9:16"
     resolution: Literal["720p", "1080p"] = "1080p"
+    footage: Footage = None
     max_shots: int = Field(24, ge=4, le=40)
     transcribe_model: str = "scribe-v2"
     image_model: str = "nano-banana-3"
     video_model: str = "ltx-2.5"
     captions: bool = True
     caption_style: str = "editorial-motion-graphics"
+    ai_label: AiLabel = ""
+    posting_kit: PostingKit = False
     song_seconds: float | None = Field(None, description="Filled in when the run starts: the song's length")
 
     @model_validator(mode="after")
@@ -276,7 +289,8 @@ class MusicVideoRecipe(Recipe):
         return with_param(spec, mode.id, {}, "aspect_ratio", inp.aspect_ratio)
 
     def claude_calls(self, inp: MusicVideoInput) -> list[str]:
-        return ["music_video.plan"] if inp.song is not None else ["music_video.lyrics", "music_video.plan"]
+        return [*(["music_video.lyrics"] if inp.song is None else []), "music_video.plan",
+                *(["video.post"] if inp.posting_kit else [])]
 
     async def resolve(self, session: AsyncSession, user_id: uuid.UUID, inp: MusicVideoInput,
                       reg: Registry) -> MusicVideoInput:
@@ -319,8 +333,9 @@ class MusicVideoRecipe(Recipe):
         roles = (self._ref_role(reg, inp),) if inp.star else ()  # a saved character's pictures come with the mention
         out += [PlannedJob(image.id, pic.id, self._frame_params(inp, reg), roles, media=refs)
                 for _ in range(n)]
-        out += [PlannedJob(video.id, start_frame_mode(video).id, clip_params(reg.models[inp.video_model], inp.aspect_ratio, target),  # type: ignore[union-attr]
-                           ("start_image",)) for _ in range(n)]
+        filmed = clip_params(video, inp.aspect_ratio, target, size=inp.footage)
+        out += [PlannedJob(video.id, start_frame_mode(video).id, filmed, ("start_image",))  # type: ignore[union-attr]
+                for _ in range(n)]
         return out
 
     def plan(self, inp: MusicVideoInput, settled: Settled, reg: Registry) -> list[StepSpec]:
@@ -344,6 +359,8 @@ class MusicVideoRecipe(Recipe):
         specs.append(StepSpec("plan", StepKind.llm, "Plan the shots", {
             "op": "music_video_plan", "sections": [s["text"] for s in sections], "idea": inp.idea, "brief": inp.brief,
             "star": inp.star, "character": inp.character}, ("shots",)))
+        lyrics = "\n".join(s["text"] for s in sections if s["text"]) or inp.idea or inp.brief
+        specs += post_step(inp.posting_kit, (ok(settled, "lyrics") or {}).get("title", ""), lyrics, ("shots",))
         specs.append(StepSpec("parts", StepKind.local, "Cut the song at the shots", {
             "op": "split_audio", "audio": song, "seconds": cut["seconds"], "title": "Music video"},
             ("shots",)))
@@ -358,35 +375,41 @@ class MusicVideoRecipe(Recipe):
                  if inp.character_image else [])
         star = (f" The star is @{inp.character}." if inp.character else  # their pictures attach through the mention
                 " The star is the person from the reference photo, same face, hair and build." if media else "")
+        frame_keys = tuple(frame_key(i) for i in range(1, len(sections) + 1))
+        look, held = look_first(settled, frame_keys) if inp.review_pictures else ([], False)
+        looked = tuple(s.key for s in look)
         for i, (shot, section) in enumerate(zip(plan["shots"], sections, strict=True), 1):
+            drawn = (f"{shot['visual'].strip().rstrip('.')}. {plan['world'].strip().rstrip('.')}.{star} "
+                     f"{SINGLE_FRAME} Cinematic music video still, no text or logos.")
             specs.append(StepSpec(frame_key(i), StepKind.generate, f"Shot {i}: picture", {
                 "model_id": image.id, "mode": pic.id, "params": self._frame_params(inp, reg), "media": media,
-                "prompt": f"{shot['visual'].strip().rstrip('.')}. {plan['world'].strip().rstrip('.')}.{star} "
-                          f"{SINGLE_FRAME} Cinematic music video still, no text or logos."}, ("plan",)))
+                "prompt": drawn}, ("plan",)))
             frame = ok(settled, frame_key(i))
-            if frame:  # a failed clip falls back to its picture
+            if frame and not held:  # a failed clip falls back to its picture
                 specs.append(StepSpec(clip_key(i), StepKind.generate, f"Shot {i}: motion", {
                     "model_id": video.id, "mode": i2v.id,
-                    "prompt": f"{shot['visual'].strip().rstrip('.')}. {shot['motion']}",
-                    "params": clip_params(reg.models[inp.video_model], inp.aspect_ratio, section["end"] - section["start"]),
-                    "media": [{"role": "start_image", "asset_id": frame["asset_id"]}]}, (frame_key(i),), optional=True))
+                    "prompt": f"{shown(frame, drawn, shot['visual']).strip().rstrip('.')}. {shot['motion']}",
+                    "params": clip_params(video, inp.aspect_ratio, section["end"] - section["start"],
+                                          size=inp.footage),
+                    "media": [{"role": "start_image", "asset_id": frame["asset_id"]}]},
+                    (frame_key(i), *looked), optional=True, soft=looked))
 
+        specs += look
         parts = (ok(settled, "parts") or {}).get("asset_ids")
         visuals = [self._visual(settled, i) for i in range(1, len(sections) + 1)]
-        if not parts or not all(visuals):
+        if held or not parts or not all(visuals):
             return specs
         specs.append(StepSpec("cut", StepKind.local, "Assemble the video", {
             "op": "narrated_cut", "title": "Music video", "aspect_ratio": inp.aspect_ratio,
             "resolution": inp.resolution, "music": None, "gap_s": 0, "tail_s": 0,
             "blocks": [{"visual": v, "voice": p} for v, p in zip(visuals, parts, strict=True)]},
-            ("parts", *(frame_key(i) for i in range(1, len(sections) + 1)),
+            ("parts", *frame_keys,
              *(clip_key(i) for i in range(1, len(sections) + 1)))))
         done = ok(settled, "cut")
-        if inp.captions and cut["lyrics"] and done:
-            specs.append(StepSpec("captions", StepKind.local, "Burn in the lyrics", {
-                "op": "captions", "video": done["asset_id"], "voices": parts, "starts": done["starts"],
-                "words": [s["words"] for s in sections], "style": inp.caption_style, "title": "Music video"},
-                ("cut",)))
+        if done:
+            specs += burn_in("Burn in the lyrics", done["asset_id"], {
+                "voices": parts, "starts": done["starts"], "words": [s["words"] for s in sections]}
+                if inp.captions and cut["lyrics"] else None, inp.ai_label, style=inp.caption_style, title="Music video")
         return specs
 
     def _visual(self, settled: Settled, i: int) -> str | None:
@@ -398,13 +421,5 @@ class MusicVideoRecipe(Recipe):
         return clip["asset_id"] if clip else frame["asset_id"]
 
     def result(self, inp: MusicVideoInput, settled: Settled) -> dict[str, Any] | None:
-        cut, shots = ok(settled, "cut"), ok(settled, "shots")
-        if cut is None or shots is None:
-            return None
-        if inp.captions and shots["lyrics"]:
-            final = ok(settled, "captions")
-            if final is None:
-                return None
-            return {"asset_id": final["asset_id"], "master_asset_id": cut["asset_id"],
-                    "captions_asset_id": final.get("subtitle_asset_id")}
-        return {"asset_id": cut["asset_id"], "master_asset_id": cut["asset_id"], "captions_asset_id": None}
+        shots = ok(settled, "shots")
+        return shots and finished_video(settled, bool(inp.ai_label or (inp.captions and shots["lyrics"])))

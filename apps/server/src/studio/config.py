@@ -53,6 +53,9 @@ class Settings(BaseSettings):
     pika_api_key: str = Field(default="", repr=False)
     topview_api_key: str = Field(default="", repr=False)
     worldlabs_api_key: str = Field(default="", repr=False)
+    # The user's own Google client, to post to their YouTube channel (studio/youtube.py)
+    youtube_client_id: str = Field(default="", repr=False)
+    youtube_client_secret: str = Field(default="", repr=False)
     # Encrypts the keys pasted in Settings (studio/keys.py). Empty: data/keys.secret, made on first use.
     keys_secret: str = Field(default="", repr=False)
     # One shared secret every API route asks for (studio/api/auth.py). Empty: open to whoever reaches it (local dev)

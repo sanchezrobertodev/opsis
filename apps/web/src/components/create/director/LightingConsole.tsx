@@ -4,7 +4,7 @@ import { Plus, X } from "lucide-react";
 import { useState } from "react";
 import type { Schemas } from "@opsis/api-client";
 import { cn } from "@/lib/cn";
-import { Segmented } from "@/components/ui/controls";
+import { OptionRow, Segmented } from "@/components/ui/controls";
 
 type Library = Schemas["DirectorLibraryOut"];
 export type Light = Schemas["LightChoice"];
@@ -98,10 +98,10 @@ export function LightingConsole({ lib, lights, onChange }: {
             <p className="text-2xs leading-relaxed text-faint">Click a spot around the subject to place a key light.</p>
           )}
           {lights.length > 0 && (
-            <div role="tablist" aria-label="Lights" className="flex flex-wrap items-center gap-1">
+            <div role="group" aria-label="Lights" className="flex flex-wrap items-center gap-1">
               {lights.map((l, i) => (
                 <span key={i} className={cn("flex items-center rounded-full", i === index ? "bg-raised" : "")}>
-                  <button type="button" role="tab" aria-selected={i === index} onClick={() => setActive(i)}
+                  <button type="button" aria-pressed={i === index} onClick={() => setActive(i)}
                           className={cn("flex items-center gap-1.5 py-1 pl-2 text-2xs", i === index ? "text-chalk" : "text-muted hover:text-chalk")}>
                     <span className="size-2 rounded-full" style={{ background: colorOf(l) }} aria-hidden />
                     {ROLE[i]}
@@ -136,7 +136,7 @@ export function LightingConsole({ lib, lights, onChange }: {
 
       {current && (
         <div className="flex flex-col gap-2">
-          <div role="radiogroup" aria-label={`${ROLE[index]} color`} className="flex flex-wrap gap-1.5">
+          <OptionRow label={`${ROLE[index]} color`} className="flex flex-wrap gap-1.5">
             <button type="button" role="radio" aria-checked={!current.color} onClick={() => set({ color: null })}
                     title="The source's own color"
                     className={cn("size-6 rounded-full border border-dashed border-line text-[9px] text-faint",
@@ -150,7 +150,7 @@ export function LightingConsole({ lib, lights, onChange }: {
                                     current.color === c.id && "ring-2 ring-chalk ring-offset-1 ring-offset-panel")}
                       style={{ background: c.swatch?.[0] }} />
             ))}
-          </div>
+          </OptionRow>
           <div className="grid grid-cols-2 gap-2">
             <Segmented label={`${ROLE[index]} softness`} value={current.quality ?? "soft"} options={["soft", "hard"] as const}
                        render={(q) => (q === "soft" ? "Soft" : "Hard")} onChange={(quality) => set({ quality })} />

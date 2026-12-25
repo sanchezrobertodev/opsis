@@ -24,7 +24,7 @@ import {
   traitsFor,
   type Vocabulary,
 } from "@/lib/designer";
-import { type SlotAsset, useDraft } from "@/lib/draft";
+import { fillDraft, type SlotAsset } from "@/lib/draft";
 import { useCreateElement } from "@/lib/elements";
 import { designerStyle } from "@/lib/styles";
 import { useDirectorLibrary } from "@/components/create/DirectorPanel";
@@ -82,7 +82,6 @@ function LockButton({ label, on, onClick }: { label: string; on: boolean; onClic
 
 export function TraitBuilder({ open, onClose, design }: { open: boolean; onClose: () => void; design: Design }) {
   const router = useRouter();
-  const setDraft = useDraft((s) => s.set);
   const { traits, locked, name } = design;
   const [heritage, setHeritage] = useState("");
   const [size, setSize] = useState(112); // tile width in px (the pictures are 256 px)
@@ -144,7 +143,7 @@ export function TraitBuilder({ open, onClose, design }: { open: boolean; onClose
   }
 
   function generate() {
-    setDraft("image", {
+    fillDraft("image", {
       // the expression after the description, so Save to Characters (SaveAsElement) keeps it out of the one it saves
       prompt: `Character portrait of ${description}. ${creature
         ? "The whole body in frame, three-quarter view, soft studio light, plain background, sharp focus."
@@ -152,10 +151,9 @@ export function TraitBuilder({ open, onClose, design }: { open: boolean; onClose
       takes: 2,
       mode: "t2i",
       direction: style ? { style } : {}, // replaced, so an earlier look can't leak into the portraits
-    });
+    }, "Pick the take you like, then use “Save to Characters” on it.");
     onClose();
     router.push("/create/image");
-    toast("Pick the take you like, then use “Save to Characters” on it.");
   }
 
   const tiles = (t: Trait) => (

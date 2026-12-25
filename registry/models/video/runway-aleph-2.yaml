@@ -6,7 +6,8 @@ family: runway
 vendor: runway
 description: >-
   Edit an existing clip by instruction: change the weather, relight, restyle, add or remove things, or
-  reframe to a new aspect ratio. Clips up to 30 s; billed by the input clip's length.
+  reframe to a new aspect ratio; or change one frame yourself and the whole clip follows it. Clips up to 30 s;
+  billed by the input clip's length.
 output_type: video
 status: active
 license_tier: commercial_api
@@ -16,6 +17,8 @@ prompt: {max_chars: 1000, dialect: runway}
 parameters:
   - {name: target_aspect_ratio, label: Reframe to, type: enum, options: ["16:9", "4:3", "3:2", "1:1", "2:3", "3:4", "9:16", "21:9"],
      group: advanced, help: Leave unset to keep the clip's shape. Setting it outpaints to the new shape.}
+  - {name: frame_at, label: When the frame is (s), type: float, min: 0, max: 30, step: 0.01, default: 0,
+     modes: [from_frame], help: Seconds from the start of the clip to the frame you changed.}
   - {name: seed, type: seed, group: advanced}
 
 modes:
@@ -24,19 +27,29 @@ modes:
     ops: [instruction_edit, restyle, relight, reframe, object_replace]
     medias:
       - {role: input_video, kinds: [video], label: Clip to edit, required: true, max_duration_s: 30}
+  - id: from_frame   # `keyframes`, verified 2026-12-24 against Runway's OpenAPI and live 2026-12-25
+    label: From a changed frame
+    ops: [frame_edit]
+    prompt: optional
+    medias:
+      - {role: input_video, kinds: [video], label: Clip to edit, required: true, max_duration_s: 30}
+      - {role: edit_frame, kinds: [image], label: The changed frame, required: true}
 
 routes:
   - id: runway-aleph-2@runway
     provider: runway
     modes:
       edit: {endpoint: video_to_video, fixed: {model: aleph2}}
+      from_frame: {endpoint: video_to_video, fixed: {model: aleph2}}
+    transform: studio.providers.transforms.runway:keyframe
     map:
       prompt: promptText
       negative_prompt: null
       params:
         target_aspect_ratio: targetAspectRatio
         seed: seed
-      media: {input_video: videoUri}
+        frame_at: _frame_at
+      media: {input_video: videoUri, edit_frame: _frame}
     pricing:
       basis: per_output_second
       quantity: "max(input_video_seconds, 2)"   # 28 credits/s, 56-credit minimum

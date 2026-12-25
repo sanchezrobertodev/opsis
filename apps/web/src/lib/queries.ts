@@ -1,14 +1,19 @@
 "use client";
 
-import { type InfiniteData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, type QueryClient, useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { useDraft } from "./draft";
+import { engineOf, lengthsOf } from "./cut";
+import { slotOf, useDraft } from "./draft";
+import { useSteady } from "./hooks";
+import { flat, type Paged, withTop } from "./paged";
 import { api, API_URL, ApiError, isActive, refused, unwrap, type Asset, type Generation } from "./api";
+import { modelFor, modelForPicture } from "./studioKinds";
 
 export const keys = {
   registry: ["registry"] as const,
   model: (id: string) => ["model", id] as const,
-  generations: (outputType?: string) => ["generations", outputType ?? "all"] as const,
+  generations: (outputType: string) => ["generations", outputType] as const,
   assets: (filter: AssetFilter) => ["assets", filter] as const,
   asset: (id: string) => ["asset", id] as const,
   lineage: (id: string) => ["lineage", id] as const,
@@ -18,12 +23,18 @@ export const keys = {
   claude: ["claude"] as const,
 };
 
+/** Asks for every price on screen again (their keys end in "estimate"): the models, the caps or the mode changed. */
+export const refreshPrices = (qc: QueryClient) =>
+  void qc.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).endsWith("estimate") });
+
 export type AssetFilter = {
   kind?: "video" | "image" | "audio" | "model3d" | "splat";
   source?: "upload" | "generation";
   favorite?: boolean;
   tag?: string;
   projection?: "equirectangular";
+  /** Words to find in the name, the prompt, the uploaded file's name or the tags. */
+  q?: string;
 };
 
 export function useRegistry() {
@@ -52,16 +63,23 @@ export function useModel(id: string | undefined) {
   });
 }
 
+/** The lengths a model films. A studio model (Cinema Studio) takes any length and its engine rounds that to one of its
+ * own, so there they're the engine's. */
+export function useLengths(modelId: string | undefined, params: Record<string, unknown> | undefined): number[] {
+  const { data: model } = useModel(modelId);
+  const engine = engineOf(model?.virtual, params);
+  const { data: base } = useModel(engine && Object.values(engine.modes)[0]?.split("/")[0]);
+  const films = engine ? base : model;
+  return useMemo(() => lengthsOf(films), [films]);
+}
+
 // Lists load a page at a time (`fetchNextPage` for older ones); `data` is every page loaded so far, as one page.
 const paged = {
   initialPageParam: null as string | null,
   getNextPageParam: (last: { next_cursor?: string | null }) => last.next_cursor ?? null,
 };
-function flat<T>(d: InfiniteData<{ items: T[]; next_cursor?: string | null }>) {
-  return { items: d.pages.flatMap((p) => p.items), next_cursor: d.pages.at(-1)?.next_cursor ?? null };
-}
 
-export function useGenerations(outputType?: "video" | "image", ops?: string[]) {
+export function useGenerations(outputType: "video" | "image", ops?: string[]) {
   const opsParam = ops?.length ? ops.join(",") : undefined;
   return useInfiniteQuery({
     queryKey: [...keys.generations(outputType), opsParam ?? ""],
@@ -72,6 +90,21 @@ export function useGenerations(outputType?: "video" | "image", ops?: string[]) {
   });
 }
 
+const rendering = (d: Paged<Generation>) => flat(d).items.filter((g) => isActive(g.status)).length;
+
+const RENDERING = [...keys.generations("active"), ""];
+
+/** How many takes are rendering now. */
+export function useRendering(): number {
+  const { data } = useInfiniteQuery({
+    queryKey: RENDERING,
+    queryFn: () => unwrap(api.GET("/generations", { params: { query: { status: "active", limit: 100 } } })),
+    ...paged,
+    select: rendering,
+  });
+  return data ?? 0;
+}
+
 export function useAssets(filter: AssetFilter) {
   return useInfiniteQuery({
     queryKey: keys.assets(filter),
@@ -79,6 +112,7 @@ export function useAssets(filter: AssetFilter) {
       unwrap(api.GET("/assets", { params: { query: { ...filter, limit: 120, cursor: pageParam ?? undefined } } })),
     ...paged,
     select: flat,
+    placeholderData: keepPreviousData, // another search or filter keeps the last answer up until its own is in
   });
 }
 
@@ -88,6 +122,19 @@ export function useAsset(id: string | undefined) {
     queryFn: () => unwrap(api.GET("/assets/{asset_id}", { params: { path: { asset_id: id! } } })),
     enabled: Boolean(id),
   });
+}
+
+const byId = (results: { data?: Asset }[]) => new Map(results.flatMap((r) => (r.data ? [[r.data.id, r.data] as const] : [])));
+
+/** Several files by id, each kept like any asset; one that isn't there is left out. */
+export function useAssetsById(wanted: string[]) {
+  const ids = useSteady(wanted);
+  const queries = useMemo(() => ids.map((id) => ({
+    queryKey: keys.asset(id),
+    queryFn: () => unwrap(api.GET("/assets/{asset_id}", { params: { path: { asset_id: id } } })),
+    staleTime: 60_000,
+  })), [ids]);
+  return useQueries({ queries, combine: byId }); // the same function each time, so the map changes only with its files
 }
 
 export function useLineage(id: string | undefined) {
@@ -300,7 +347,7 @@ export function useCheckAgain() {
 export function usePatchAsset() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, ...body }: { id: string; favorite?: boolean; title?: string; add_tags?: string[] }) =>
+    mutationFn: ({ id, ...body }: { id: string; favorite?: boolean; title?: string; tags?: string[]; add_tags?: string[] }) =>
       unwrap(api.PATCH("/assets/{asset_id}", { params: { path: { asset_id: id } }, body })),
     onSuccess: (asset) => {
       qc.setQueryData(keys.asset(asset.id), asset);
@@ -320,17 +367,30 @@ export function useGrabFrame() {
   });
 }
 
+/** Makes a picture the start frame in Create video. A model picked there that only takes words gives way to one that
+ * can start from it: the picture would be left out without a word. */
+export function useStartFrame() {
+  const { data: registry } = useRegistry();
+  return (picture: Asset) => {
+    const { video, addMedia, set } = useDraft.getState();
+    const models = registry?.models ?? [];
+    const model = modelForPicture(models, video.modelId);
+    const was = video.modelId ? modelFor(models, video.modelId) : undefined;
+    addMedia("video", "start_image", slotOf(picture), 1);
+    set("video", model ? { modelId: model.id, mode: model.modes.find((m) => m.animates)!.id } : { mode: "i2v" });
+    if (was && model && was !== model) toast(`${was.name} can’t start from a picture, so Create video is on ${model.name}.`);
+  };
+}
+
 /** Grab a clip's last frame and make it the start frame in Create video. */
 export function useContinueFromLastFrame() {
   const grab = useGrabFrame();
-  const addMedia = useDraft((s) => s.addMedia);
-  const setDraft = useDraft((s) => s.set);
+  const startFrame = useStartFrame();
   return {
     isPending: grab.isPending,
     run: async (videoId: string) => {
       const f = await grab.mutateAsync({ id: videoId });
-      addMedia("video", "start_image", { id: f.id, kind: "image", thumb: f.thumb_url, url: f.url, title: f.title }, 1);
-      setDraft("video", { mode: "i2v" });
+      startFrame(f);
       return f;
     },
   };
@@ -355,6 +415,7 @@ export function useUpdateBudget() {
       daily_cap_usd?: number;
       monthly_cap_usd?: number;
       confirm_over_usd?: number;
+      default_run_cap_usd?: number;
       live_enabled?: boolean;
       provider_mode?: "mock" | "mixed" | "live";
       llm_mode?: "mock" | "live";
@@ -370,8 +431,8 @@ export function useUpdateBudget() {
       }
       if (body.provider_mode || body.llm_mode || body.llm_smart_model || body.llm_fast_model) {
         void qc.invalidateQueries({ queryKey: keys.claude });
-        void qc.invalidateQueries({ queryKey: ["run-estimate"] });
       }
+      if (body.live_enabled == null) refreshPrices(qc); // and the cap a run is measured against
     },
     // the switch springs back to what's saved; say so, or turning paid generations off would seem to have worked
     onError: (e) => toast.error(`Couldn't save the setting${e instanceof Error ? `: ${e.message}` : ""}`),
@@ -408,19 +469,75 @@ export function uploadFile<T = Asset>(file: File, onProgress?: (fraction: number
   });
 }
 
+/** Sends files to the library one after another: how many are left, and how far the one being sent is. `send` answers
+ * with the ones that arrived; it says why the others didn't. */
+export function useUploads() {
+  const qc = useQueryClient();
+  const [left, setLeft] = useState(0);
+  const [fraction, setFraction] = useState(0);
+  const line = useRef<Promise<unknown>>(Promise.resolve()); // files added meanwhile wait their turn
+  function send(files: File[]): Promise<Asset[]> {
+    setLeft((n) => n + files.length);
+    const mine = line.current.then(async () => {
+      const sent: Asset[] = [];
+      for (const file of files) {
+        setFraction(0);
+        try {
+          const asset = await uploadFile(file, setFraction);
+          // three.js loads only for a model, whose picture the server can't draw
+          if (asset.kind === "model3d") await import("./thumbs").then((m) => m.ensureThumb(asset));
+          sent.push(asset);
+        } catch (err) {
+          toast.error(`${file.name}: ${err instanceof Error ? err.message : "it couldn't be uploaded"}`);
+        }
+        setLeft((n) => n - 1);
+      }
+      void qc.invalidateQueries({ queryKey: ["assets"] });
+      return sent;
+    });
+    line.current = mine;
+    return mine;
+  }
+  return { send, left, fraction };
+}
+
 // ---------------------------------------------------------------- cache helpers
 
-type Page = InfiniteData<{ items: Generation[]; next_cursor?: string | null }>;
+type Page = Paged<Generation>;
 const withPages = (data: Page, fn: (items: Generation[], i: number) => Generation[]): Page =>
   ({ ...data, pages: data.pages.map((p, i) => ({ ...p, items: fn(p.items, i) })) });
 const holds = (data: Page, id: string) => data.pages.some((p) => p.items.some((g) => g.id === id));
+
+/** Catches a paged list ("assets", "generations") up with what changed, by id. Changes are nearly always to the newest
+ * items, so an open list asks for its first page only; for every page when one further down changed. */
+export function refreshLists(qc: QueryClient, list: string, ids: ReadonlySet<string>) {
+  // one that's off screen reloads when it's back
+  void qc.invalidateQueries({ queryKey: [list], type: "inactive", refetchType: "none" });
+  for (const q of qc.getQueryCache().findAll({ queryKey: [list], type: "active" })) {
+    const all = () => void qc.invalidateQueries({ queryKey: q.queryKey, exact: true });
+    const loaded = () => q.state.data as Paged<Asset | Generation> | undefined;
+    const changed = (x: Asset | Generation) => ids.has(x.id) || ("assets" in x && x.assets?.some((a) => ids.has(a.id)));
+    const older = loaded()?.pages.slice(1) ?? [];
+    if (!older.length || q.state.fetchStatus !== "idle" || older.some((p) => p.items.some(changed))) {
+      all();
+      continue;
+    }
+    const first = q.options.queryFn as (at: { pageParam: null }) => Promise<Paged<Asset | Generation>["pages"][number]>;
+    first({ pageParam: null }).then((top) => {
+      const now = loaded();
+      const joined = now && q.state.fetchStatus === "idle" ? withTop(now, top, changed) : null; // another page may be loading by now
+      if (joined) qc.setQueryData(q.queryKey, joined);
+      else all();
+    }, all);
+  }
+}
 
 /** Show a new take at once in every list it belongs to. Op-filtered lists (Edit, Motion) refetch instead,
  * since only the server knows which modes match their ops. */
 export function prependGeneration(qc: ReturnType<typeof useQueryClient>, gen: Generation) {
   for (const [key, data] of qc.getQueriesData<Page>({ queryKey: ["generations"] })) {
     const [, type, ops] = key as [string, string, string?];
-    if (type !== "all" && type !== gen.output_type) continue;
+    if (type !== "active" && type !== gen.output_type) continue;
     if (ops) {
       void qc.invalidateQueries({ queryKey: key, exact: true });
       continue;
@@ -429,6 +546,7 @@ export function prependGeneration(qc: ReturnType<typeof useQueryClient>, gen: Ge
   }
 }
 
+/** Patches a take in every list that has it. False when one of them should have it and doesn't. */
 export function patchGeneration(
   qc: ReturnType<typeof useQueryClient>,
   id: string,
@@ -440,5 +558,8 @@ export function patchGeneration(
     found = true;
     qc.setQueryData<Page>(key, withPages(data, (items) => items.map((g) => (g.id === id ? { ...g, ...patch } : g))));
   }
-  return found;
+  // one that's checked again is in its history, but not among those rendering (a page of them is all that's counted)
+  const active = qc.getQueryData<Page>(RENDERING);
+  const uncounted = active && !active.pages[0].next_cursor && patch.status && isActive(patch.status) && !holds(active, id);
+  return found && !uncounted;
 }

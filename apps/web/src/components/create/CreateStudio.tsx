@@ -7,7 +7,7 @@ import { type Removal, useDeleteGenerations, useGenerations, useRegistry } from 
 import { KINDS, modelFor, modelName, modelsFor, type StudioKind } from "@/lib/studioKinds";
 import { AssetViewer } from "@/components/library/AssetViewer";
 import { TakeCard } from "@/components/takes/TakeCard";
-import { Button, Dialog, LoadMore } from "@/components/ui/controls";
+import { Button, Dialog, LoadFailed, LoadMore } from "@/components/ui/controls";
 import { SelectButton, SelectionBar, useSelection } from "@/components/ui/Selection";
 import { CreatePanel } from "./CreatePanel";
 
@@ -20,7 +20,7 @@ const EMPTY: Record<StudioKind, string> = {
 
 /**
  * A studio page: the Create form on the left, its takes on the right. `ops` narrows the models and modes
- * (Edit video passes the chosen operation); `header` sits above the form.
+ * (Edit video passes the chosen operation); `header` opens the form and scrolls with it.
  */
 export function CreateStudio({
   studio,
@@ -32,7 +32,7 @@ export function CreateStudio({
   header?: React.ReactNode;
 }) {
   const kind = KINDS[studio];
-  const { data: registry, error } = useRegistry();
+  const { data: registry, error, refetch } = useRegistry();
   // Create video/image list every take of their type; Edit and Motion only takes from their own ops.
   const takes = useGenerations(kind.output, studio === "video" || studio === "image" ? undefined : kind.ops);
   const { data: gens, isLoading } = takes;
@@ -65,22 +65,21 @@ export function CreateStudio({
     // a phone stacks the form over the takes and scrolls the page; wider screens scroll each side
     <div className="flex h-full min-h-0 flex-col max-md:overflow-y-auto md:flex-row">
       <aside className="m-3 flex shrink-0 flex-col overflow-hidden glass rounded-2xl border border-line-soft md:mr-0 md:w-[min(400px,calc(100%-1.5rem))]">
-        {header}
         <div className="min-h-0 flex-1">
-          {error ? (
-            <div className="p-5 text-sm text-muted">
-              The API isn&apos;t reachable at the configured address. Start everything with <code>pnpm dev</code>.
-            </div>
+          {error && !registry ? (
+            <div className="p-5"><LoadFailed what="the models" error={error} retry={refetch} className="mt-0" /></div>
           ) : models.length === 0 && registry ? (
             <div className="p-5 text-sm text-muted">No model in the registry does this yet.</div>
           ) : (
-            <CreatePanel studio={studio} models={models} ops={ops} />
+            <CreatePanel studio={studio} models={models} ops={ops} header={header} />
           )}
         </div>
       </aside>
 
       <section aria-label="Takes" className="min-w-0 flex-1 p-6 scrollbar-quiet md:overflow-y-auto">
-        {isLoading ? null : items.length === 0 ? (
+        {isLoading ? null : takes.error && !gens ? (
+          <LoadFailed what="your takes" error={takes.error} retry={takes.refetch} className="mx-auto mt-24" />
+        ) : items.length === 0 ? (
           <div className="mx-auto mt-24 max-w-sm text-center">
             <p className="type-title text-xl">No takes yet</p>
             <p className="mt-2 text-sm leading-relaxed text-muted">{EMPTY[studio]}</p>
@@ -105,18 +104,19 @@ export function CreateStudio({
                 <SelectButton onClick={selection.start} />
               </div>
             )}
-            <div className="grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] items-start gap-4">
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(min(300px,100%),1fr))] items-start gap-4">
               {items.map((g, i) => (
                 <TakeCard
                   key={g.id}
                   gen={g}
+                  studio={studio}
                   takeNumber={total - i}
                   modelName={viaName(g, modelName(registered, g.model_id))}
                   modelFamily={modelFor(registered, g.model_id)?.family}
                   onOpen={setOpen}
                   selecting={selection.selecting}
                   selected={selection.picked.has(g.id)}
-                  onToggle={() => selection.toggle(g.id)}
+                  onToggle={selection.toggle}
                 />
               ))}
             </div>
@@ -144,7 +144,7 @@ export function CreateStudio({
         in your spending records, and files a character or a film still uses are kept.
       </Dialog>
 
-      <AssetViewer asset={open} onClose={() => setOpen(null)} />
+      <AssetViewer asset={open} onClose={() => setOpen(null)} onOpen={setOpen} />
     </div>
   );
 }

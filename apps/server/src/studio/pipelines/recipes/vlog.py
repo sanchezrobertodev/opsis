@@ -20,17 +20,29 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from studio.db.models import StepKind
-from studio.director.elements import SLUG
+from studio.director.elements import Handle
 from studio.faceless.catalog import get_catalog
 from studio.llm.client import LLMError, LLMResult, model_for, structured
-from studio.media.assemble import GAP_S
+from studio.media.assemble import GAP_S, MAX_SLOWDOWN
 from studio.media.speech import CHARS_PER_SECOND
 from studio.pipelines.recipe import PlannedJob, Recipe, Settled, StepSpec, ok
 from studio.pipelines.recipes.common import (
+    LOOPED,
+    AiLabel,
+    Footage,
+    LookFirst,
+    PostingKit,
+    burn_in,
     clip_params,
+    film_at,
+    finished_video,
+    look_first,
     mode_with_op,
     music_params,
+    post_step,
+    shown,
     start_frame_mode,
+    timed_by,
     with_param,
 )
 from studio.pipelines.recipes.keyframe import ref_mode
@@ -45,13 +57,14 @@ LINE_CHARS = 90  # about one spoken sentence (6 s), what the writer aims for per
 
 class VlogInput(BaseModel):
     character_image: uuid.UUID | None = Field(None, description="A clear picture of the person who stars in the vlog")
-    character: str | None = Field(None, pattern=SLUG, description="Or a saved character's @handle: their pictures "
+    character: Handle | None = Field(None, description="Or a saved character's @handle: their pictures "
                                                                    "are the reference and their name is used")
     idea: str = Field(min_length=1, max_length=500, description="What the vlog is about")
     name: str = Field("", max_length=60, description="What the person is called, if they say it")
     shots: int = Field(5, ge=3, le=8)
     aspect_ratio: Literal["9:16", "16:9"] = "9:16"
     resolution: Literal["720p", "1080p"] = "1080p"
+    footage: Footage = None
     language: str = Field("English", max_length=40)
     notes: str = Field("", max_length=1000, description="Guidance for the writer")
     voice_model: str = "eleven-v4"
@@ -63,7 +76,10 @@ class VlogInput(BaseModel):
     music_model: str = "eleven-music"
     captions: bool = True
     caption_style: str = "editorial-motion-graphics"
+    ai_label: AiLabel = ""
+    posting_kit: PostingKit = False
     review_script: bool = Field(True, description="Stop for approval once the script is written")
+    review_pictures: LookFirst = False
 
     @model_validator(mode="after")
     def _one_star(self) -> VlogInput:
@@ -228,7 +244,7 @@ class VlogRecipe(Recipe):
         return with_param(spec, ref_mode(spec).id, {}, "aspect_ratio", inp.aspect_ratio)  # type: ignore[union-attr]
 
     def claude_calls(self, inp: VlogInput) -> list[str]:
-        return ["vlog.script"]
+        return ["vlog.script", *(["video.post"] if inp.posting_kit else [])]
 
     def jobs(self, inp: VlogInput, reg: Registry) -> list[PlannedJob]:
         """Before the script exists: a line of about LINE_CHARS a shot, half the shots on camera."""
@@ -236,15 +252,17 @@ class VlogRecipe(Recipe):
         video, lips = reg.models[inp.video_model], reg.models[inp.lipsync_model]
         seconds = LINE_CHARS / CHARS_PER_SECOND
         on = math.ceil(inp.shots / 2)
+        sync = lipsync_mode(lips, "image").id  # type: ignore[union-attr]
         known = tuple((m["role"], m["asset_id"]) for m in inp.refs)
         out = [PlannedJob(image.id, ref_mode(image).id, self._frame_params(inp, reg), ("image_references",),  # type: ignore[union-attr]
                           media=known) for _ in range(inp.shots)]
         out += [PlannedJob(voice.id, mode_with_op(voice, "tts").id, dict(inp.voice), prompt_chars=LINE_CHARS)  # type: ignore[union-attr]
                 for _ in range(inp.shots)]
-        out += [PlannedJob(lips.id, lipsync_mode(lips, "image").id, {}, ("character_image", "input_audio"),  # type: ignore[union-attr]
+        out += [PlannedJob(lips.id, sync, film_at(lips, sync, {}, inp.footage), ("character_image", "input_audio"),
                            planned_seconds=(("input_audio", seconds),)) for _ in range(on)]
-        out += [PlannedJob(video.id, start_frame_mode(video).id, clip_params(reg.models[inp.video_model], inp.aspect_ratio, seconds + GAP_S),  # type: ignore[union-attr]
-                           ("start_image",)) for _ in range(inp.shots - on)]
+        filmed = clip_params(video, inp.aspect_ratio, seconds + GAP_S, size=inp.footage)
+        out += [PlannedJob(video.id, start_frame_mode(video).id, filmed, ("start_image",))  # type: ignore[union-attr]
+                for _ in range(inp.shots - on)]
         if inp.music:
             music = reg.models[inp.music_model]
             out.append(PlannedJob(music.id, mode_with_op(music, "music").id,  # type: ignore[union-attr]
@@ -271,15 +289,21 @@ class VlogRecipe(Recipe):
             after = ("review",)
 
         shots: list[dict[str, Any]] = script["shots"]
+        specs += post_step(inp.posting_kit, script["title"], "\n\n".join(s["line"] for s in shots), after)
         image, voice = reg.models[inp.image_model], reg.models[inp.voice_model]
         voice_params = dict(inp.voice)
         video, lips = reg.models[inp.video_model], reg.models[inp.lipsync_model]
         refs, tts = ref_mode(image), mode_with_op(voice, "tts")
         i2v, sync = start_frame_mode(video), lipsync_mode(lips, "image")
         assert refs and tts and i2v and sync
+        voice_keys = tuple(voice_key(i) for i in range(1, len(shots) + 1))
+        frame_keys = tuple(frame_key(i) for i in range(1, len(shots) + 1))
+        look, held = look_first(settled, frame_keys, voice_keys) if inp.review_pictures else ([], False)
+        looked = tuple(s.key for s in look)
         for i, shot in enumerate(shots, 1):
+            drawn = frame_prompt(shot, inp.character)
             specs.append(StepSpec(frame_key(i), StepKind.generate, f"Shot {i}: picture", {
-                "model_id": image.id, "mode": refs.id, "prompt": frame_prompt(shot, inp.character),
+                "model_id": image.id, "mode": refs.id, "prompt": drawn,
                 "params": self._frame_params(inp, reg),
                 "media": [{**m, "role": (image.elements or {}).get("ref_role", m["role"])} for m in inp.refs]},
                 after))
@@ -287,41 +311,46 @@ class VlogRecipe(Recipe):
                 "model_id": voice.id, "mode": tts.id, "prompt": shot["line"], "params": voice_params,
                 "media": []}, after))
             frame, spoken = ok(settled, frame_key(i)), ok(settled, voice_key(i))
-            if not (frame and spoken):
+            if not (frame and spoken) or held:
                 continue
-            deps = (frame_key(i), voice_key(i))
+            deps = (frame_key(i), voice_key(i), *looked)
             if shot["on_camera"]:  # a failed lip sync falls back to the picture with the voice over it
                 specs.append(StepSpec(lip_key(i), StepKind.generate, f"Shot {i}: talking", {
                     "model_id": lips.id, "mode": sync.id,
                     "prompt": "A person talking naturally to their phone camera." if sync.prompt != "none" else "",
-                    "params": {}, "media": [{"role": "character_image", "asset_id": frame["asset_id"]},
-                                            {"role": "input_audio", "asset_id": spoken["asset_id"]}]},
-                    deps, optional=True))
+                    "params": film_at(lips, sync.id, {}, inp.footage),
+                    "media": [{"role": "character_image", "asset_id": frame["asset_id"]},
+                              {"role": "input_audio", "asset_id": spoken["asset_id"]}]},
+                    deps, optional=True, soft=looked))
             else:
                 seconds = (spoken.get("duration_ms") or 0) / 1000 + GAP_S
+                seen = shown(frame, drawn, shot["visual"]).strip().rstrip(".")
                 specs.append(StepSpec(clip_key(i), StepKind.generate, f"Shot {i}: cutaway", {
                     "model_id": video.id, "mode": i2v.id,
-                    "prompt": f"{shot['visual'].strip().rstrip('.')}. {shot.get('motion') or 'gentle handheld motion'}",
-                    "params": clip_params(reg.models[inp.video_model], inp.aspect_ratio, seconds),
-                    "media": [{"role": "start_image", "asset_id": frame["asset_id"]}]}, deps, optional=True))
+                    "prompt": f"{seen}. {shot.get('motion') or 'gentle handheld motion'}",
+                    "params": clip_params(video, inp.aspect_ratio, seconds, size=inp.footage),
+                    "media": [{"role": "start_image", "asset_id": frame["asset_id"]}]}, deps, optional=True,
+                    # a line read again leaves its clip, slowed or cut to it, unless even the slowest is too short
+                    soft=(*timed_by(settled.get(clip_key(i)), seconds, MAX_SLOWDOWN, voice_key(i)), *looked)))
 
-        voices = [ok(settled, voice_key(i)) for i in range(1, len(shots) + 1)]
-        if not all(voices):
+        specs += look
+        voices = [ok(settled, k) for k in voice_keys]
+        if not all(voices) or held:
             return specs
-        voice_keys = tuple(voice_key(i) for i in range(1, len(shots) + 1))
         if inp.music:
             total = sum((v.get("duration_ms") or 0) / 1000 + GAP_S for v in voices if v)
             music = reg.models[inp.music_model]
             specs.append(StepSpec("music", StepKind.generate, "Music", {
                 "model_id": music.id, "mode": mode_with_op(music, "music").id,  # type: ignore[union-attr]
                 "prompt": "light, upbeat lifestyle vlog background music, no vocals",
-                "params": music_params(reg.models[inp.music_model], total), "media": []}, voice_keys, optional=True))
+                "params": music_params(reg.models[inp.music_model], total), "media": []}, voice_keys, optional=True,
+                soft=timed_by(settled.get("music"), total, LOOPED, *voice_keys)))
 
         blocks = [self._block(settled, i, shot) for i, shot in enumerate(shots, 1)]
         if not all(blocks) or (inp.music and "music" not in settled):
             return specs
         music_out = ok(settled, "music") if inp.music else None
-        deps = (*voice_keys, *(frame_key(i) for i in range(1, len(shots) + 1)),
+        deps = (*voice_keys, *frame_keys,
                 *((lip_key(i) if s["on_camera"] else clip_key(i)) for i, s in enumerate(shots, 1)),
                 *(("music",) if inp.music else ()))
         specs.append(StepSpec("cut", StepKind.local, "Assemble the vlog", {
@@ -329,11 +358,12 @@ class VlogRecipe(Recipe):
             "resolution": inp.resolution, "music": music_out["asset_id"] if music_out else None,
             "blocks": [{**b, "voice": v["asset_id"]} for b, v in zip(blocks, voices, strict=True) if b and v]}, deps))
         cut = ok(settled, "cut")
-        if inp.captions and cut:
-            specs.append(StepSpec("captions", StepKind.local, "Burn in captions", {
-                "op": "captions", "video": cut["asset_id"], "voices": [v["asset_id"] for v in voices if v],
-                "narrations": [s["line"] for s in shots], "starts": cut["starts"], "style": inp.caption_style,
-                "title": script["title"]}, ("cut",)))
+        if cut:
+            specs += burn_in("Burn in captions", cut["asset_id"], {
+                "voices": [v["asset_id"] for v in voices if v],
+                "narrations": [v.get("prompt") or s["line"] for v, s in zip(voices, shots, strict=True) if v],
+                "starts": cut["starts"]} if inp.captions else None, inp.ai_label,
+                style=inp.caption_style, title=script["title"])
         return specs
 
     def _block(self, settled: Settled, i: int, shot: dict[str, Any]) -> dict[str, Any] | None:
@@ -348,9 +378,4 @@ class VlogRecipe(Recipe):
         return {"visual": frame["asset_id"]}
 
     def result(self, inp: VlogInput, settled: Settled) -> dict[str, Any] | None:
-        cut = ok(settled, "cut")
-        final = (ok(settled, "captions") if inp.captions else cut) if cut else None
-        if final is None:
-            return None
-        return {"asset_id": final["asset_id"], "master_asset_id": cut["asset_id"],  # type: ignore[index]
-                "captions_asset_id": final.get("subtitle_asset_id")}
+        return finished_video(settled, inp.captions or bool(inp.ai_label))

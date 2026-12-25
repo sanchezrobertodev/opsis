@@ -1,11 +1,14 @@
 "use client";
 
 import type { Schemas } from "@opsis/api-client";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import type { Direction } from "@/components/create/DirectorPanel";
-import { api, isActive, unwrap } from "./api";
-import { allShots, type Cut } from "./cut";
+import { api, type Asset, isActive, unwrap } from "./api";
+import { allShots, type Cut, cutOf, fitLength, newSound, type Spoken, trackOf, type Transition } from "./cut";
+import type { Grade } from "./grade";
+import { useDebounced } from "./hooks";
+import { usePolling } from "./realtime";
 
 export type Take = Schemas["TakeOut"];
 
@@ -26,7 +29,9 @@ export type Shot = {
   take_asset_id: string | null;
   trim_in: number;
   trim_out: number | null;
-  transition: "cut" | "fade";
+  transition: Transition;
+  /** The colour of its take in the cut. */
+  grade?: Grade | null;
 };
 export type Scene = { id: string; heading: string; summary: string; shots: Shot[] };
 export type CinemaSettings = {
@@ -85,6 +90,16 @@ export function moveShot(doc: CinemaDoc, shotId: string, sceneId: string, index:
   }) });
 }
 
+/** Moves a scene one place earlier or later. */
+export function moveScene(doc: CinemaDoc, sceneId: string, delta: -1 | 1): CinemaDoc {
+  const from = doc.scenes.findIndex((sc) => sc.id === sceneId);
+  const to = from + delta;
+  if (from < 0 || to < 0 || to >= doc.scenes.length) return doc;
+  const scenes = [...doc.scenes];
+  scenes.splice(to, 0, ...scenes.splice(from, 1));
+  return openOnCut({ ...doc, scenes });
+}
+
 /** Puts `added` right after the shot `afterId`, in its scene and, if the cut lists that shot, in the cut too. */
 function insertAfter(doc: CinemaDoc, afterId: string, added: Shot, replaced?: Shot): CinemaDoc {
   const scenes = doc.scenes.map((sc) => {
@@ -101,23 +116,33 @@ function insertAfter(doc: CinemaDoc, afterId: string, added: Shot, replaced?: Sh
   return { ...doc, scenes, cut: { ...doc.cut, items } };
 }
 
-/** A copy of the shot right after it: same description, direction, lines and opening frame, no take yet. */
+/** A file of the library as a shot of its own, right after the shot `afterId` or at the end: a clip is its take, a
+ * picture its opening frame. */
+export function addOwn(doc: CinemaDoc, asset: Asset, afterId = allShots(doc).at(-1)?.shot.id): CinemaDoc {
+  const shot = newShot({ action: asset.title ?? "", [asset.kind === "video" ? "take_asset_id" : "hero_asset_id"]: asset.id });
+  return afterId ? insertAfter(doc, afterId, shot)
+    : { ...doc, scenes: [...doc.scenes, { id: newId("c"), heading: "", summary: "", shots: [shot] }] };
+}
+
+/** A copy of the shot right after it: same description, direction, lines and opening frame, no take yet (nor that take's
+ * trims and colour). */
 export function duplicateShot(doc: CinemaDoc, shotId: string, id = newId("s")): { doc: CinemaDoc; id: string } {
   const shot = allShots(doc).find((x) => x.shot.id === shotId)?.shot;
   if (!shot) return { doc, id: shotId };
-  const copy: Shot = { ...structuredClone(shot), id, take_asset_id: null, trim_in: 0, trim_out: null };
+  const copy: Shot = { ...structuredClone(shot), id, take_asset_id: null, trim_in: 0, trim_out: null, grade: null };
   return { doc: insertAfter(doc, shotId, copy), id: copy.id };
 }
 
 /**
  * Splits a shot in two at `at` seconds, the second part continuing the first.
  * A filmed shot keeps its take: the first part plays it up to the split, the second from there (seconds into the
- * take, so `take` is the take's [trimmed start, used length]), and dialogue in the cut tied to the shot is given to
- * both parts, each playing its own stretch. An unfilmed shot's length and lines are shared between the parts (`at`
- * equal to its length gives both parts that length). Either way a picked closing frame goes to the second part, which
- * now ends the shot.
+ * take, so `take` is the take's [trimmed start, used length]), dialogue in the cut tied to the shot is given to
+ * both parts, each playing its own stretch, and words tied to it go to the part they start in. An unfilmed shot's
+ * lines and its length, the one it would be filmed at (`offered`, the lengths the film's model makes), are shared
+ * between the parts (`at` equal to that length gives both parts it). Either way a picked closing frame goes to the
+ * second part, which now ends the shot.
  */
-export function splitShot(doc: CinemaDoc, shotId: string, at: number, take?: [number, number],
+export function splitShot(doc: CinemaDoc, shotId: string, at: number, offered: number[], take?: [number, number],
                           id = newId("s")): { doc: CinemaDoc; id: string } {
   const shot = allShots(doc).find((x) => x.shot.id === shotId)?.shot;
   if (!shot) return { doc, id: shotId };
@@ -128,11 +153,11 @@ export function splitShot(doc: CinemaDoc, shotId: string, at: number, take?: [nu
     const point = Math.round((take[0] + at) * 100) / 100;
     first = { ...shot, trim_out: point, end_asset_id: null };
     second = newShot({ ...base, duration: shot.duration, take_asset_id: shot.take_asset_id, trim_in: point,
-                       trim_out: shot.trim_out, end_asset_id: shot.end_asset_id ?? null });
+                       trim_out: shot.trim_out, end_asset_id: shot.end_asset_id ?? null, grade: shot.grade });
   } else {
     const lines = shot.lines ?? [];
     const half = Math.ceil(lines.length / 2);
-    const length = shot.duration;
+    const length = shot.duration && fitLength(offered, shot.duration);
     // `at` as long as the shot keeps the length for both parts (the model makes nothing shorter)
     first = { ...shot, lines: lines.slice(0, half), duration: length ? at : null, end_asset_id: null };
     second = newShot({ ...base, lines: lines.slice(half), duration: length ? (at < length ? length - at : length) : null,
@@ -142,7 +167,8 @@ export function splitShot(doc: CinemaDoc, shotId: string, at: number, take?: [nu
   if (out.cut && shot.take_asset_id) {
     const tied = out.cut.audio.filter((c) => c.shot_id === shotId);
     out = { ...out, cut: { ...out.cut, audio: [...out.cut.audio, ...tied.map((c) => ({
-      ...c, id: newId("a"), shot_id: second.id }))] } };
+      ...c, id: newId("a"), shot_id: second.id }))], texts: (out.cut.texts ?? []).map((t) => (
+      t.shot_id === shotId && t.start >= at ? { ...t, start: t.start - at, shot_id: second.id } : t)) } };
   }
   return { doc: out, id: second.id };
 }
@@ -169,6 +195,29 @@ export function useCreateProject() {
   });
 }
 
+/** Puts a file of the library in a film, saved as its next version: a clip or a picture as a shot of its own at the end, a
+ * sound on its track of the cut. */
+export function useAddToFilm() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, asset }: { id: string; asset: Asset }) => {
+      const params = { path: { project_id: id } };
+      const film = await unwrap(api.GET("/projects/{project_id}", { params }));
+      const doc = film.document as CinemaDoc;
+      const cut = cutOf(doc);
+      const added = asset.kind === "audio" ? { ...doc, cut: { ...cut, audio: [...cut.audio, newSound(trackOf(asset), asset, 0)] } }
+        : addOwn(doc, asset);
+      return unwrap(api.PUT("/projects/{project_id}", { params, body: {
+        version: film.version, note: `Added ${asset.title || "a file"} from the library`.slice(0, 300), document: added as never } }));
+    },
+    onSuccess: (p) => {
+      qc.setQueryData(projectKey(p.id), p);
+      qc.invalidateQueries({ queryKey: ["projects"] });
+      qc.invalidateQueries({ queryKey: ["revisions", p.id] });
+    },
+  });
+}
+
 export function useSaveProject(id: string) {
   const qc = useQueryClient();
   return useMutation({
@@ -177,6 +226,7 @@ export function useSaveProject(id: string) {
                                                  body: { note: "", ...body, document: body.document as never } })),
     onSuccess: (p) => {
       qc.setQueryData(projectKey(id), p);
+      qc.invalidateQueries({ queryKey: ["dialogue", id] }); // it goes by the saved film's picks
       qc.invalidateQueries({ queryKey: ["projects"] });
       qc.invalidateQueries({ queryKey: ["revisions", id] });
     },
@@ -243,10 +293,11 @@ export function useDirector(id: string) {
 /** Hero frames and takes for the project, refreshed while any are being made or a run is still planning them. */
 export function useTakes(id: string, runsActive: boolean) {
   const qc = useQueryClient();
+  const every = usePolling(1500);
   const takes = useQuery({
     queryKey: ["takes", id],
     queryFn: () => unwrap(api.GET("/projects/{project_id}/takes", { params: { path: { project_id: id } } })),
-    refetchInterval: (q) => (runsActive || (q.state.data ?? []).some((t) => isActive(t.status)) ? 1500 : false),
+    refetchInterval: (q) => (runsActive || (q.state.data ?? []).some((t) => isActive(t.status)) ? every : false),
   });
   const was = useRef(runsActive);
   useEffect(() => {
@@ -265,13 +316,26 @@ export function useDialogue(id: string) {
   });
 }
 
+/** The subtitles an export would write for what's said in the film (none asked for while `speech` is null). */
+export function useSubtitles(id: string, speech: Spoken[] | null, tall: boolean) {
+  const asked = useDebounced({ speech, tall }, 300);
+  return useQuery({
+    queryKey: ["subtitles", id, asked],
+    queryFn: () => unwrap(api.POST("/projects/{project_id}/subtitles", { params: { path: { project_id: id } },
+                                                                         body: { speech: asked.speech!, tall: asked.tall } })),
+    enabled: asked.speech !== null,
+    placeholderData: keepPreviousData, // a trim moves them; they don't blink meanwhile
+  });
+}
+
 /** What the film's generations have cost so far, per shot (refreshed while runs are going). */
 export function useProjectSpend(id: string, active: boolean) {
   const qc = useQueryClient();
+  const every = usePolling(3000);
   const spend = useQuery({
     queryKey: ["project-spend", id],
     queryFn: () => unwrap(api.GET("/projects/{project_id}/spend", { params: { path: { project_id: id } } })),
-    refetchInterval: active ? 3000 : false,
+    refetchInterval: active ? every : false,
   });
   const was = useRef(active);
   useEffect(() => {
@@ -284,21 +348,25 @@ export function useProjectSpend(id: string, active: boolean) {
 
 /** Whether any of these runs is still going (polled until they all settle). */
 export function useRunsActive(ids: string[]) {
+  const every = usePolling(2000);
   const { data } = useQuery({
     queryKey: ["runs-active", ids],
     queryFn: async () => Promise.all(ids.map((id) => unwrap(api.GET("/pipelines/{run_id}", { params: { path: { run_id: id } } })))),
     enabled: ids.length > 0,
-    refetchInterval: (q) => ((q.state.data ?? []).some((r) => r.status === "running") ? 2000 : false),
+    refetchInterval: (q) => ((q.state.data ?? []).some((r) => r.status === "running") ? every : false),
   });
-  return { active: ids.length > 0 && (!data || data.some((r) => r.status === "running")), runs: data ?? [] };
+  return ids.length > 0 && (!data || data.some((r) => r.status === "running"));
 }
 
-/** Whether any run for this film is still going, wherever it started (a region edit in Object swap, too). */
-export function useProjectRunsActive(id: string) {
+/** The film's runs that aren't done, wherever they started (a region edit in Object swap, too): those still going and
+ * those waiting for an answer. */
+export function useProjectRuns(id: string) {
+  const every = usePolling(2000);
   const { data } = useQuery({
-    queryKey: ["project-runs", id],
-    queryFn: () => unwrap(api.GET("/pipelines", { params: { query: { project_id: id, status: "running", limit: 20 } } })),
-    refetchInterval: (q) => ((q.state.data ?? []).length ? 2000 : 8000),
+    queryKey: ["runs", "underway", id], // under "runs", so starting, answering or canceling one asks again
+    queryFn: () => unwrap(api.GET("/pipelines", { params: { query: {
+      project_id: id, status: ["running", "waiting"], limit: 20 } } })),
+    refetchInterval: (q) => ((q.state.data ?? []).some((r) => r.status === "running") ? every : Math.max(every, 8000)),
   });
-  return (data ?? []).length > 0;
+  return data ?? [];
 }

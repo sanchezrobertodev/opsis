@@ -11,21 +11,21 @@ from typing import Any, Literal
 
 import anyio
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, UploadFile
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from studio.api.deps import current_user, get_session
 from studio.api.schemas import AssetLineageOut, AssetOut, AssetPage, AssetPatch, FrameIn, LineageEdge
 from studio.api.serializers import asset_out
 from studio.db.base import uuid7
-from studio.db.models import Asset, AssetLineage, Generation, User
+from studio.db.models import Asset, AssetLineage, Element, ElementAsset, Generation, User
 from studio.domain import fsm
 from studio.domain.derived import frame_of
 from studio.domain.enums import ACTIVE_STATUSES, AssetKind, AssetSource, AssetStatus
 from studio.domain.removal import delete_files, remove_assets
 from studio.media import reveal
-from studio.media.derive import image_thumb
-from studio.media.ffmpeg import FFmpegError, Probe, probe
+from studio.media.derive import image_thumb, upright
+from studio.media.ffmpeg import FFmpegError, Probe, measured_ms, probe
 from studio.storage.base import asset_key
 from studio.storage.local import get_storage
 from studio.worker.tasks.assets import defer_derive
@@ -163,12 +163,23 @@ async def store_file(session: AsyncSession, user_id: uuid.UUID, tmp: Path, *, ki
             raise HTTPException(415, f"this doesn't look like a {'GLB' if kind == AssetKind.model3d else 'splat'} file")
         info = unprobed
     else:
+        if kind == AssetKind.image and (turned := await anyio.to_thread.run_sync(upright, tmp)):
+            await anyio.Path(tmp).write_bytes(turned)
+            size, content_hash = len(turned), hashlib.sha256(turned).hexdigest()
         try:
             info = await probe(tmp)
         except FFmpegError:
             raise HTTPException(415, "could not read this file as media") from None
         if set((info.format_name or "").split(",")) & POINTS_ELSEWHERE:
             raise HTTPException(415, "playlists and lists of other files can't be uploaded; upload the media itself")
+        if kind in (AssetKind.video, AssetKind.audio) and not info.duration_ms:  # prices and length limits need it
+            try:
+                info.duration_ms = await measured_ms(tmp)
+            except FFmpegError:
+                pass
+            if not info.duration_ms:
+                raise HTTPException(415, "could not tell how long this file plays; save it as MP4, MP3 or WAV and "
+                                         "upload that")
     asset_id = uuid7()
     key = asset_key(user_id, asset_id, f"original{ext}")
     get_storage().put_file(key, tmp, move=True)
@@ -256,6 +267,9 @@ async def list_assets(
     favorite: bool | None = None,
     tag: str | None = Query(None, description="Only assets with this tag (e.g. `driving` for movement clips)"),
     projection: Literal["equirectangular"] | None = Query(None, description="Only 360 panoramas"),
+    q: str | None = Query(None, max_length=200, description="Words to find in the name, the prompt, the uploaded "
+                                                            "file's name, the tags or the name of the saved character "
+                                                            "it shows; all of them must be there"),
     limit: int = Query(40, ge=1, le=200),
     cursor: str | None = None,
     session: AsyncSession = Depends(get_session),
@@ -274,6 +288,13 @@ async def list_assets(
         stmt = stmt.where(Asset.tags.contains([tag]))
     if projection:
         stmt = stmt.where(Asset.metadata_["projection"].astext == projection)
+    # shortcut: reads every row of the library; a pg_trgm index once one passes some 100,000 files
+    for word in (q or "").split():
+        theirs = select(ElementAsset.asset_id).join(Element, Element.id == ElementAsset.element_id).where(
+            Element.user_id == user.id, Element.deleted_at.is_(None), Element.name.icontains(word, autoescape=True))
+        stmt = stmt.where(or_(Asset.id.in_(theirs), *(text.icontains(word, autoescape=True) for text in (
+            Asset.title, Asset.metadata_["prompt"].astext, Asset.metadata_["original_filename"].astext,
+            func.array_to_string(Asset.tags, " ")))))
     if cursor:
         try:
             ts, aid = base64.urlsafe_b64decode(cursor.encode()).decode().split("|")

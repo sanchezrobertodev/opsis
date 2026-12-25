@@ -1,5 +1,5 @@
 """The Cinema Studio project document: scenes of shots, the takes picked for them, and the cut (order, title
-cards and the dialogue, music and SFX tracks).
+cards, words over the picture, colour, subtitles and the dialogue, music and SFX tracks).
 
 Stored as JSONB on `projects.document` and validated on every save. Shot ids are short and stable, so takes
 (generations tagged with `shot_key`) stay attached to their shot while shots are reordered or rewritten.
@@ -26,6 +26,20 @@ class _Doc(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+# how the cut enters a shot or a card: straight, a cross-fade, through black or white, pushed in or wiped in from the
+# right (ffmpeg's names for them: media/timeline.py:XFADE)
+Transition = Literal["cut", "fade", "black", "white", "slide", "wipe"]
+
+
+class Grade(_Doc):
+    """The colour of a shot's take, or of the whole film's: each from -1 to 1, 0 as filmed (web: lib/grade.ts)."""
+
+    brightness: float = Field(0.0, ge=-1, le=1)
+    contrast: float = Field(0.0, ge=-1, le=1)
+    saturation: float = Field(0.0, ge=-1, le=1, description="-1 is black and white")
+    warmth: float = Field(0.0, ge=-1, le=1)
+
+
 class ShotLine(_Doc):
     """A line as the editor holds it: it may still be blank while being written (filming skips blank lines)."""
 
@@ -37,7 +51,7 @@ class ShotLine(_Doc):
 class Shot(_Doc):
     id: str = Field(default_factory=lambda: new_id("s"), pattern=r"^[a-z][a-z0-9]{2,15}$")
     action: str = Field("", max_length=2000, description="What happens, with @mentions of saved characters")
-    duration: int | None = Field(None, ge=1, le=30, description="Seconds; the model's default when empty")
+    duration: int | None = Field(None, ge=1, le=45, description="Seconds; the model's default when empty")
     direction: ShotDirection = Field(default_factory=ShotDirection)
     lines: list[ShotLine] = Field(default_factory=list, max_length=MAX_LINES,
                                       description="What's said in the shot, in order: who (an @mention or a name) and the "
@@ -50,7 +64,8 @@ class Shot(_Doc):
     take_asset_id: str | None = Field(None, description="The picked take")
     trim_in: float = Field(0.0, ge=0)
     trim_out: float | None = Field(None, gt=0, description="Where the cut leaves this take; its end when empty")
-    transition: Literal["cut", "fade"] = Field("cut", description="How the cut enters this shot")
+    transition: Transition = Field("cut", description="How the cut enters this shot")
+    grade: Grade | None = Field(None, description="Its colour in the cut")
 
     @model_validator(mode="before")
     @classmethod
@@ -105,7 +120,7 @@ class TitleCard(_Doc):
     duration: float = Field(3.0, ge=0.5, le=20)
     background: str = Field("#0d0e10", pattern=HEX)
     color: str = Field("#f2efe8", pattern=HEX)
-    transition: Literal["cut", "fade"] = Field("fade", description="How the cut enters the card")
+    transition: Transition = Field("fade", description="How the cut enters the card")
 
 
 class CutItem(_Doc):
@@ -139,13 +154,34 @@ class AudioClip(_Doc):
     shot_id: str | None = Field(None, description="Dialogue that belongs to a shot moves with it")
 
 
+class FilmText(_Doc):
+    """Words over the picture for a while: a place, a name, a credit."""
+
+    text: str = Field(min_length=1, max_length=300)
+    start: float = Field(0.0, ge=0, le=3600, description="Seconds into the film")
+    length: float = Field(3.0, gt=0, le=3600)
+    place: Literal["top-left", "top", "top-right", "middle", "bottom-left", "bottom", "bottom-right"] = "bottom-left"
+    size: Literal["small", "medium", "large"] = "medium"
+    color: str = Field("#ffffff", pattern=HEX)
+
+
+class CutText(FilmText):
+    id: str = Field(default_factory=lambda: new_id("t"), pattern=r"^[a-z][a-z0-9]{2,15}$")
+    shot_id: str | None = Field(None, description="Moves with this shot: `start` counts from the shot's, and it ends by "
+                                                  "the shot's end")
+
+
 class Cut(_Doc):
     """The edit. With no items, every picked take plays in story order; shots added later join at the end."""
 
     items: list[CutItem] = Field(default_factory=list, max_length=200)
     audio: list[AudioClip] = Field(default_factory=list, max_length=100)
+    texts: list[CutText] = Field(default_factory=list, max_length=100)
+    subtitles: Literal["off", "burn", "file"] = Field("off", description="burn: on the picture, with a clean version and "
+                                                                         "a captions file; file: the captions file only")
+    grade: Grade | None = Field(None, description="The colour of every take, on top of each shot's own")
     duck_music: bool = Field(True, description="Lower the music while dialogue plays")
-    fade_seconds: float = Field(0.5, ge=0.1, le=2.0)
+    fade_seconds: float = Field(0.5, ge=0.1, le=2.0, description="How long a transition takes")
 
 
 class CinemaDocument(_Doc):
@@ -161,7 +197,7 @@ class CinemaDocument(_Doc):
         ids = [s.id for s in self.scenes] + [shot.id for s in self.scenes for shot in s.shots]
         if len(ids) != len(set(ids)):
             raise ValueError("scene and shot ids must be unique")
-        # a shot deleted from the storyboard leaves the cut too, with any dialogue tied to it
+        # a shot deleted from the storyboard leaves the cut too, with any dialogue and words tied to it
         known = set(ids)
         seen: set[str] = set()
         items = []
@@ -171,8 +207,10 @@ class CinemaDocument(_Doc):
             seen.add(item.shot_id or item.id)
             items.append(item)
         audio = [a for a in self.cut.audio if a.shot_id is None or a.shot_id in known]
-        if len(items) != len(self.cut.items) or len(audio) != len(self.cut.audio):
-            self.cut = self.cut.model_copy(update={"items": items, "audio": audio})
+        texts = [t for t in self.cut.texts if t.shot_id is None or t.shot_id in known]
+        kept = {"items": items, "audio": audio, "texts": texts}
+        if any(len(rows) != len(getattr(self.cut, name)) for name, rows in kept.items()):
+            self.cut = self.cut.model_copy(update=kept)
         return self
 
     def shots(self) -> list[tuple[Scene, Shot]]:

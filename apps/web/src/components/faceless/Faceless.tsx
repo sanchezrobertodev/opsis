@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { ApiError } from "@/lib/api";
 import { cn, usd } from "@/lib/cn";
 import {
+  AI_LABEL,
   type Channel,
   type EpisodeSettings,
   type TopicIdea,
@@ -20,11 +21,11 @@ import {
 } from "@/lib/faceless";
 import { useDebounced } from "@/lib/hooks";
 import { useElements } from "@/lib/elements";
-import { useRegistry } from "@/lib/queries";
+import { useModel, useRegistry } from "@/lib/queries";
 import { RUN_STATUS_TEXT, type RunCreate, useEstimateRun, useStartRun } from "@/lib/runs";
 import { useKept } from "@/lib/kept";
-import { modelFor } from "@/lib/studioKinds";
-import { AspectPicker, Button, Dialog, Field, LoadFailed, Segmented, Select, Slider, Switch } from "@/components/ui/controls";
+import { footageSizes, linesOf, modelFor } from "@/lib/studioKinds";
+import { AspectPicker, Button, Dialog, Field, LoadFailed, OptionRow, Segmented, Select, Slider, Toggle } from "@/components/ui/controls";
 import { statusTone } from "@/components/runs/Runs";
 import { useClaudeCost } from "@/components/llm/ClaudeCost";
 import { VoicePicker } from "@/components/voice/VoicePicker";
@@ -40,55 +41,88 @@ const FORMAT_HINT = {
   song: "A sing-along song: each verse and chorus gets its picture, and the lyrics run as captions.",
 } as const;
 const SONG_THEMES = ["kids"]; // the themes with a song mode
+const OPEN_SECONDS = 3;
+const MAX_LINKS = 5; // pipelines/recipes/faceless.py:FacelessInput.links, as is what a link looks like
+const WEB_LINK = /^(?=.{1,250}$)https?:\/\/[^\s/?#@]+\.[^\s/?#@]+([/?#]\S*)?$/;
+const THEME = "storytelling"; // what a new page starts on
+const STYLE = "watercolor-chronicle";
+const UNCHANGED: Partial<EpisodeSettings> = {};
 
 /** Topic or script in, narrated captioned episode out. Episodes are `faceless` runs, followed on the run page. */
 export function Faceless() {
   const router = useRouter();
   const { data: catalog, error: catalogError, refetch: reloadCatalog } = useFacelessCatalog();
   const { data: registry } = useRegistry();
-  const { data: channels } = useChannels();
+  const { data: channels, isPending: channelsPending } = useChannels();
   const startRun = useStartRun();
 
-  const [channelId, setChannelId] = useState<string>("");
-  const [theme, setTheme] = useState("storytelling");
-  const [style, setStyle] = useState("watercolor-chronicle");
-  // what's typed here outlives the page: a pasted script isn't lost by looking elsewhere
+  // what's set here outlives the page: a pasted script or a series' settings aren't lost by looking elsewhere
+  const [keptChannel, setChannelId] = useKept("faceless.channel");
+  const [theme, setTheme] = useKept("faceless.theme", THEME);
+  const [style, setStyle] = useKept("faceless.style", STYLE);
   const [own, setOwn] = useKept("faceless.own");
   const writeOwn = own === "1";
   const setWriteOwn = (v: boolean) => setOwn(v ? "1" : "");
   const { data: characters } = useElements("character");
   const [topic, setTopic] = useKept("faceless.topic");
+  const [linkText, setLinkText] = useKept("faceless.links");
   const [script, setScript] = useKept("faceless.script");
   const [title, setTitle] = useKept("faceless.title");
-  const [edited, setEdited] = useState<EpisodeSettings | null>(null);
-  const [voiceTouched, setVoiceTouched] = useState(false);
+  const [edited, setEdited] = useKept<Partial<EpisodeSettings>>("faceless.settings", UNCHANGED);
+  const [voiceTouched, setVoiceTouched] = useKept("faceless.voice", false);
   const [confirm, setConfirm] = useState<number | null>(null);
 
-  const channel = channels?.find((c) => c.id === channelId);
+  const channel = channels?.find((c) => c.id === keptChannel);
+  const channelId = channels && !channel ? "" : keptChannel; // one deleted since: a one-off episode
   const themeInfo = catalog?.themes.find((t) => t.id === theme);
-  // the catalog's defaults until something is changed
-  const s = edited ?? (catalog?.defaults as unknown as EpisodeSettings | undefined) ?? null;
+  // the catalog's defaults, with what was changed; a model replaced since is its successor
+  const s = useMemo(() => {
+    if (!catalog) return null;
+    // a style that could pass for real footage says it isn't, unless that's switched off
+    const label = catalog.styles.find((x) => x.id === style)?.lifelike ? AI_LABEL : "";
+    // a channel's notes are read from it until they're typed over here: a lesson may have joined them since
+    const all = { ...(catalog.defaults as unknown as EpisodeSettings), ai_label: label,
+                  ...(channel && { notes: channel.notes }), ...edited };
+    const now = (id: string) => modelFor(registry?.models ?? [], id)?.id ?? id;
+    return { ...all, voice_model: now(all.voice_model), image_model: now(all.image_model),
+             video_model: now(all.video_model), music_model: now(all.music_model) };
+  }, [catalog, channel, edited, registry, style]);
   const voiceId = (s?.voice.voice_id as string | undefined) ?? themeInfo?.voice_id;
   const tier = (s?.voice.tier as string | undefined) ?? "standard";
 
-  function patch(p: Partial<EpisodeSettings>) {
-    if (s) setEdited({ ...s, ...p });
-  }
+  const patch = (p: Partial<EpisodeSettings>) => setEdited((e) => ({ ...e, ...p }));
 
   function applyChannel(c: Channel | undefined) {
-    setChannelId(c?.id ?? "");
-    if (!c || !catalog) return;
+    if (!c && s) patch({ notes: s.notes }); // like its other settings, they stay on screen
+    setChannelId(c?.id);
+    if (!c) return;
+    const defaults = c.defaults as Partial<EpisodeSettings>;
     setTheme(c.theme);
     setStyle(c.style);
-    setEdited({ ...(catalog.defaults as unknown as EpisodeSettings), ...(c.defaults as Partial<EpisodeSettings>),
-                notes: c.notes });
-    setVoiceTouched(Boolean((c.defaults as Partial<EpisodeSettings>).voice?.voice_id));
+    setEdited(defaults);
+    setVoiceTouched(Boolean(defaults.voice?.voice_id));
+  }
+
+  function backToDefaults() {
+    setTheme(undefined);
+    setStyle(undefined);
+    setEdited(undefined);
+    setVoiceTouched(undefined);
   }
 
   const imageModels = (registry?.models ?? []).filter((m) => m.output_type === "image" && m.modes.some((x) => x.ops.includes("t2i")));
   const videoModels = (registry?.models ?? []).filter((m) => m.output_type === "video" && m.modes.some((x) => x.animates));
 
-  const ready = s && themeInfo && (writeOwn ? script.trim().length > 20 : topic.trim().length > 2);
+  const { data: film } = useModel(s?.format === "motion" ? modelFor(videoModels, s.video_model)?.id : undefined);
+  const footage = film ? footageSizes(film) : { sizes: [], own: null };
+  const filmed = footage.sizes.find((size) => size === s?.footage) ?? footage.own;
+
+  const links = useMemo(() => (writeOwn ? [] : linkText.split(/\s+/).filter(Boolean)), [writeOwn, linkText]);
+  const notALink = links.find((l) => !WEB_LINK.test(l));
+  const linkProblem = notALink ? `Not the link of a public web page: ${notALink}`
+    : links.length > MAX_LINKS ? `Claude reads up to ${MAX_LINKS} links.` : null;
+  const ready = s && themeInfo && !linkProblem && !(keptChannel && channelsPending) // its notes aren't here yet
+    && (writeOwn ? script.trim().length > 20 : topic.trim().length > 2 || links.length > 0);
   const body: RunCreate | null = useMemo(() => {
     if (!ready || !s) return null;
     const voice = { ...s.voice, tier, ...(voiceTouched && voiceId ? { voice_id: voiceId } : {}) };
@@ -97,11 +131,12 @@ export function Faceless() {
       input: {
         ...s, voice, theme, style, channel_id: channelId || null,
         topic: writeOwn ? "" : topic.trim(),
+        links,
         script: writeOwn ? script.trim() : null,
         title: title.trim() || null,
       },
     };
-  }, [ready, s, tier, voiceTouched, voiceId, theme, style, channelId, writeOwn, topic, script, title]);
+  }, [ready, s, tier, voiceTouched, voiceId, theme, style, channelId, writeOwn, topic, links, script, title]);
   const estimate = useEstimateRun(useDebounced(body, 400));
   // Claude's share of the price shown below: of the live price while the estimate is free
   const writing = !estimate.data ? 0
@@ -110,8 +145,12 @@ export function Faceless() {
     ? ((estimate.error.body as { errors?: string[] })?.errors ?? [estimate.error.message]).join(" ")
     : null;
   // what Claude writes: the script unless it's yours, then its picture plan; a song's lyrics come with their pictures
-  const claudeSteps = s?.format === "song" ? (writeOwn ? [] : ["faceless.song"])
-    : writeOwn ? ["faceless.plan"] : ["faceless.script", "faceless.plan"];
+  const reads = !writeOwn && (Boolean(s?.research) || links.length > 0);
+  const claudeSteps = [
+    ...(reads ? ["faceless.research"] : []),
+    ...(s?.format === "song" ? (writeOwn ? [] : ["faceless.song"]) : writeOwn ? ["faceless.plan"] : ["faceless.script", "faceless.plan"]),
+    ...(s?.posting_kit ? ["video.post"] : []),
+  ];
   const claude = useClaudeCost(...claudeSteps);
 
   async function go(confirmCost?: number) {
@@ -119,6 +158,7 @@ export function Faceless() {
     try {
       const run = await startRun.mutateAsync({ ...body, confirm_cost_usd: confirmCost ?? null });
       setTopic("");
+      setLinkText("");
       setScript("");
       setTitle("");
       router.push(`/runs/${run.id}`);
@@ -143,7 +183,7 @@ export function Faceless() {
                           Math.max(1, Math.ceil((minutes * WORDS_PER_MINUTE * 6) / 14.5 / BLOCK_SECONDS[s.format])));
   const modelName = (id: string) => modelFor(registry?.models ?? [], id)?.name ?? id;
   const madeWith = [
-    claudeSteps.length > 0 && `${claude.name} (${song ? "lyrics" : writeOwn ? "plan" : "script and plan"}${claude.price ? `; ${claude.price}` : ""})`,
+    claudeSteps.length > 0 && `${claude.name} (${reads ? "research, " : ""}${song ? "lyrics" : writeOwn ? "plan" : "script and plan"}${claude.price ? `; ${claude.price}` : ""})`,
     !song && `${modelName(s.voice_model)} (voice)`,
     `${modelName(s.image_model)} (pictures)`,
     s.format === "motion" && `${modelName(s.video_model)} (clips)`,
@@ -151,8 +191,8 @@ export function Faceless() {
   ].filter(Boolean).join(", ");
 
   return (
-    <div className="grid h-full grid-cols-1 lg:grid-cols-[minmax(0,1fr)_360px]">
-      <div className="min-h-0 overflow-y-auto p-6 scrollbar-quiet">
+    <div className="grid h-full grid-cols-1 max-lg:overflow-y-auto lg:grid-cols-[minmax(0,1fr)_360px]">
+      <div className="p-6 scrollbar-quiet lg:min-h-0 lg:overflow-y-auto">
         <div className="flex max-w-4xl flex-col gap-8">
           <ChannelBar
             channels={channels ?? []}
@@ -160,14 +200,15 @@ export function Faceless() {
             onPick={(id) => applyChannel(channels?.find((c) => c.id === id))}
             current={{ theme, style, notes: s.notes, defaults: { ...s, voice: { ...s.voice, tier,
               ...(voiceTouched && voiceId ? { voice_id: voiceId } : {}) } } }}
-            onSaved={(c) => setChannelId(c.id)}
-            onDeleted={() => setChannelId("")}
+            onSaved={applyChannel}
+            onDeleted={() => applyChannel(undefined)}
+            onReset={theme !== THEME || style !== STYLE || voiceTouched || Object.keys(edited).length > 0 ? backToDefaults : undefined}
           />
 
           <section className="flex flex-col gap-3">
             <div className="flex flex-wrap items-baseline justify-between gap-3">
               <h2 className="type-title text-lg">What&rsquo;s the episode about?</h2>
-              <div className="w-72 shrink-0">
+              <div className="w-72 max-w-full shrink-0">
                 <Segmented
                   label="Script"
                   value={writeOwn ? "own" : "claude"}
@@ -203,6 +244,21 @@ export function Faceless() {
             ) : (
               <>
                 <TopicPicker theme={theme} channelId={channelId} topic={topic} onTopic={setTopic} notes={s.notes} />
+                <Field label="Write it from links"
+                       hint={`Articles or PDFs anyone can open, one per line, up to ${MAX_LINKS}. A long PDF costs more to read. With a link, the topic can stay empty.`}>
+                  <textarea
+                    value={linkText}
+                    onChange={(e) => setLinkText(e.target.value)}
+                    rows={2}
+                    aria-label="Links to write it from"
+                    aria-invalid={Boolean(linkProblem)}
+                    placeholder="https://…"
+                    spellCheck={false}
+                    className="resize-y rounded-[var(--radius-control)] border border-line-soft bg-bay px-3 py-2 text-sm leading-relaxed outline-none placeholder:text-faint focus:border-tungsten/60"
+                  />
+                </Field>
+                <Toggle label="Research it on the web first" checked={s.research} onChange={(v) => patch({ research: v })}
+                        hint="Claude searches, notes the facts with their sources, and writes only from those. You see them beside the script, and the posting texts list the sources." />
                 <Field label="Notes for the writer" hint="Standing guidance: who it's for, the tone, what to leave out. A channel keeps them for every episode.">
                   <textarea
                     value={s.notes}
@@ -231,17 +287,17 @@ export function Faceless() {
 
           <section className="flex flex-col gap-3">
             <h2 className="type-title text-lg">Style</h2>
-            <div role="radiogroup" aria-label="Style" className="grid grid-cols-[repeat(auto-fill,minmax(176px,1fr))] gap-3">
+            <OptionRow label="Style" className="grid grid-cols-[repeat(auto-fill,minmax(min(176px,calc(50%-6px)),1fr))] gap-3">
               {catalog.styles.map((st) => (
                 <StyleCard key={st.id} style={st} selected={st.id === style} onSelect={() => setStyle(st.id)} />
               ))}
-            </div>
+            </OptionRow>
             <p className="text-2xs text-faint">The captions in each card are drawn the way that style burns them in.</p>
           </section>
         </div>
       </div>
 
-      <aside className="flex min-h-0 flex-col gap-5 overflow-y-auto border-t border-line-soft p-5 scrollbar-quiet lg:border-t-0 lg:border-l">
+      <aside className="flex flex-col gap-5 border-t border-line-soft p-5 scrollbar-quiet lg:min-h-0 lg:overflow-y-auto lg:border-t-0 lg:border-l">
         <Field label="Format" hint={FORMAT_HINT[s.format]}>
           <Segmented label="Format" value={s.format}
                      options={SONG_THEMES.includes(theme) ? (["stills", "motion", "song"] as const) : (["stills", "motion"] as const)}
@@ -254,7 +310,7 @@ export function Faceless() {
                     format={(v) => `${v} min`} />
             {!song && (
               <Toggle label="Hold to the length"
-                      hint={`Once the narration is voiced, the exact length is known: past ${Math.round(s.minutes * 60)} s, it stops before ${s.format === "motion" ? "the clips" : "the cut"} so you can shorten it.`}
+                      hint={`Once the narration is voiced, the exact length is known: more than a tenth over ${Math.round(s.minutes * 60)} s, it stops before ${s.format === "motion" ? "the clips" : "the cut"} so you can shorten it.`}
                       checked={s.max_seconds != null}
                       onChange={(v) => patch({ max_seconds: v ? Math.round(s.minutes * 60) : null })} />
             )}
@@ -288,6 +344,10 @@ export function Faceless() {
           </Field>
         )}
         <div className="flex flex-col gap-3">
+          {!song && (
+            <Toggle label="Open without narration" hint={`${OPEN_SECONDS} seconds of picture and sound first, then the narrator.`}
+                    checked={s.open_seconds > 0} onChange={(v) => patch({ open_seconds: v ? OPEN_SECONDS : 0 })} />
+          )}
           {!song && <Toggle label="Music" hint="A score ducked under the voice." checked={s.music} onChange={(v) => patch({ music: v })} />}
           {s.format === "motion" && (
             <Toggle label="Clip sound" hint="Each clip made with its own sound (animals, weather, footsteps), kept under the voice. It can cost more."
@@ -296,11 +356,19 @@ export function Faceless() {
           <Toggle label="Captions" hint={song ? "The lyrics, burned in line by line. An SRT is saved too."
                                               : "Burned in, with the spoken word highlighted. An SRT is saved too."}
                   checked={s.captions} onChange={(v) => patch({ captions: v })} />
+          <Toggle label="AI label" hint={`“${s.ai_label || AI_LABEL}”, small in a corner from start to end.`} checked={Boolean(s.ai_label)}
+                  onChange={(v) => patch({ ai_label: v ? AI_LABEL : "" })} />
           <Toggle label="Thumbnail" hint="Three options to pick from at the end." checked={s.thumbnail}
                   onChange={(v) => patch({ thumbnail: v })} />
+          <Toggle label="Posting texts" hint="Titles, a description, a caption and hashtags, ready to copy when it's done."
+                  checked={s.posting_kit} onChange={(v) => patch({ posting_kit: v })} />
           {!writeOwn && (
             <Toggle label={song ? "Review the lyrics first" : "Review the script first"} hint="Read and edit it before any images are made."
                     checked={s.review_script} onChange={(v) => patch({ review_script: v })} />
+          )}
+          {s.format === "motion" && (
+            <Toggle label="Look at the pictures first" hint="It stops once they're drawn, before any clip is paid for."
+                    checked={s.review_pictures} onChange={(v) => patch({ review_pictures: v })} />
           )}
         </div>
         <details className="group text-sm">
@@ -313,7 +381,15 @@ export function Faceless() {
             {s.format === "motion" && (
               <Field label="Animation">
                 <Select value={s.video_model} options={videoModels.map((m) => ({ value: m.id, label: m.name }))}
-                        onChange={(v) => patch({ video_model: v, video_params: {} })} />
+                        onChange={(v) => patch({ video_model: v, video_params: {}, footage: null })} />
+              </Field>
+            )}
+            {filmed && (
+              <Field label="Clip size"
+                     hint={linesOf(filmed) < linesOf(s.resolution)
+                       ? `Filmed at ${filmed} and scaled up to ${s.resolution}.${footage.sizes.length > 1 ? " Bigger clips are sharper and cost more." : ` ${film?.name} films no bigger.`}`
+                       : "A bigger clip is sharper and costs more."}>
+                <Segmented label="Clip size" value={filmed} options={footage.sizes} onChange={(v) => patch({ footage: v })} />
               </Field>
             )}
             <Field label="Resolution">
@@ -330,10 +406,10 @@ export function Faceless() {
         <div className="mt-auto space-y-3">
           <p className="text-2xs leading-relaxed text-faint">Made with {madeWith}.</p>
           <p className="text-xs leading-relaxed text-muted">
-            {problem ? (
-              <span className="text-fault">{problem}</span>
+            {linkProblem ?? problem ? (
+              <span className="text-fault">{linkProblem ?? problem}</span>
             ) : !body ? (
-              writeOwn ? "Paste a script to see the cost." : "Give it a topic to see the cost."
+              writeOwn ? "Paste a script to see the cost." : "Give it a topic or a link to see the cost."
             ) : estimate.data ? (
               <>
                 About {minutes.toFixed(1)} min in {blocks} {song ? "sections" : "blocks"}, {estimate.data.generations} takes
@@ -362,19 +438,6 @@ export function Faceless() {
         </div>
       </aside>
     </div>
-  );
-}
-
-function Toggle({ label, hint, checked, onChange }: { label: string; hint: string; checked: boolean;
-                                                     onChange: (v: boolean) => void }) {
-  return (
-    <label className="flex items-center justify-between gap-4 text-sm">
-      <span>
-        {label}
-        <span className="block text-2xs text-faint">{hint}</span>
-      </span>
-      <Switch label={label} checked={checked} onChange={onChange} />
-    </label>
   );
 }
 
@@ -431,13 +494,14 @@ function TopicPicker({ theme, channelId, topic, onTopic, notes }: {
   );
 }
 
-function ChannelBar({ channels, channel, onPick, current, onSaved, onDeleted }: {
+function ChannelBar({ channels, channel, onPick, current, onSaved, onDeleted, onReset }: {
   channels: Channel[];
   channel: Channel | undefined;
   onPick: (id: string) => void;
   current: { theme: string; style: string; notes: string; defaults: EpisodeSettings };
   onSaved: (c: Channel) => void;
   onDeleted: () => void;
+  onReset?: () => void; // something is set differently from a new page
 }) {
   const save = useSaveChannel();
   const remove = useDeleteChannel();
@@ -487,6 +551,11 @@ function ChannelBar({ channels, channel, onPick, current, onSaved, onDeleted }: 
           ))}
         </select>
         <div className="ml-auto flex gap-2">
+          {!channel && onReset && (
+            <Button size="sm" tone="ghost" onClick={onReset} title="Theme, style, voice, notes and settings">
+              Back to the defaults
+            </Button>
+          )}
           {channel && (
             <Button size="sm" tone="ghost" onClick={() => void store(channel.id)} disabled={save.isPending}>
               Save settings to channel
@@ -505,6 +574,7 @@ function ChannelBar({ channels, channel, onPick, current, onSaved, onDeleted }: 
         <p className="text-2xs text-faint">
           {channel.episodes === 0 ? "No episodes yet." : `${channel.episodes} episode${channel.episodes === 1 ? "" : "s"}.`}{" "}
           Theme, style, voice, notes and settings below come from the channel.
+          {channel.episodes > 0 && " Claude is told what its latest episodes were about, so a new one doesn’t repeat them, and people and places that come back look the same."}
         </p>
       )}
       {episodes && episodes.length > 0 && (
@@ -534,7 +604,7 @@ function ChannelBar({ channels, channel, onPick, current, onSaved, onDeleted }: 
         )}
       >
         {naming === "new" && (
-          <p className="mb-3">A channel remembers the theme, style, voice, notes and settings you have now, so every episode matches.</p>
+          <p className="mb-3">A channel remembers the theme, style, voice, notes and settings you have now, so every episode matches, and what its episodes were about, so none repeats.</p>
         )}
         <input
           value={name}

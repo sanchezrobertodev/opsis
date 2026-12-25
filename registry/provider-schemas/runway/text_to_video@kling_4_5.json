@@ -1,0 +1,53 @@
+{
+ "endpoint": "text_to_video",
+ "variant": "kling_4_5",
+ "input": {
+  "draft": {
+   "type": "boolean"
+  },
+  "draftTaskId": {
+   "type": "string"
+  },
+  "duration": {
+   "type": "integer|str",
+   "enum": [
+    "auto"
+   ],
+   "minimum": 3,
+   "maximum": 45
+  },
+  "model": {
+   "type": "str",
+   "enum": [
+    "kling_4_5"
+   ]
+  },
+  "promptText": {
+   "type": "string"
+  },
+  "ratio": {
+   "type": "string",
+   "enum": [
+    "992:432",
+    "854:480",
+    "752:560",
+    "640:640",
+    "560:752",
+    "480:854",
+    "2206:946",
+    "1920:1080",
+    "1664:1248",
+    "1440:1440",
+    "1248:1664",
+    "1080:1920",
+    "auto_480p",
+    "auto_1080p"
+   ]
+  }
+ },
+ "required": [
+  "model"
+ ],
+ "output": [],
+ "deprecated": false
+}

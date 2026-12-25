@@ -29,16 +29,18 @@ export function sparkIn(scene: THREE.Scene): SparkRenderer | null {
 }
 
 /** A splat file (.spz or .ply) by URL. Key it by URL: a new file is a new mesh. */
-export function Splat({ url, onLoad }: { url: string; onLoad?: (mesh: SplatMesh) => void }) {
+export function Splat({ url, onLoad, onFail }: { url: string; onLoad?: (mesh: SplatMesh) => void; onFail?: () => void }) {
   const [mesh] = useState(() => {
     const m = new SplatMesh({ url, withCredentials: true });
-    m.userData.splat = true; // render passes hide splats where they draw data instead of pictures
+    m.userData.loading = true; // a render waits for its file, as it does for a model's (`viewReady`)
+    const settled = () => { m.userData.loading = false; };
+    void m.initialized.then(settled, settled);
     return m;
   });
   useEffect(() => {
     let live = true;
-    void mesh.initialized.then((m) => { if (live) onLoad?.(m); });
+    void mesh.initialized.then((m) => { if (live) onLoad?.(m); }, () => { if (live) onFail?.(); });
     return () => { live = false; disposeWhenDetached(mesh); };
-  }, [mesh, onLoad]);
+  }, [mesh, onLoad, onFail]);
   return <primitive object={mesh} />;
 }

@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from studio.api.deps import current_user, get_session
 from studio.budget.guard import BudgetBlocked
 from studio.db.models import Channel, PipelineRun, User
+from studio.faceless import series
 from studio.faceless.catalog import get_catalog
 from studio.faceless.writer import suggest_topics
 from studio.llm.client import LLMError, LLMUnavailable
@@ -25,8 +26,8 @@ from studio.pipelines.recipes.faceless import FacelessInput
 
 router = APIRouter(prefix="/faceless", tags=["faceless"])
 
-# Episode fields a channel may preset; the topic, script and title belong to each episode.
-DEFAULT_FIELDS = sorted(set(FacelessInput.model_fields) - {"topic", "script", "title", "channel_id", "theme", "style"})
+# Episode fields a channel may preset; the topic, links, script and title belong to each episode.
+DEFAULT_FIELDS = sorted(set(FacelessInput.model_fields) - {"topic", "links", "script", "title", "channel_id", "theme", "style"})
 
 
 class ThemeOut(BaseModel):
@@ -41,6 +42,7 @@ class StyleOut(BaseModel):
     label: str
     summary: str
     prompt: str
+    lifelike: bool
     caption: dict[str, Any]
 
 
@@ -53,10 +55,10 @@ class CatalogOut(BaseModel):
 @router.get("/catalog", response_model=CatalogOut)
 async def catalog() -> CatalogOut:
     cat = get_catalog()
-    defaults = FacelessInput(topic="x").model_dump(mode="json", include=set(DEFAULT_FIELDS))
+    defaults = FacelessInput(topic="x", review_pictures=True, posting_kit=True).model_dump(mode="json", include=set(DEFAULT_FIELDS))
     return CatalogOut(
         themes=[ThemeOut(id=t.id, label=t.label, summary=t.summary, voice_id=t.voice_id) for t in cat.themes],
-        styles=[StyleOut(id=s.id, label=s.label, summary=s.summary, prompt=s.prompt,
+        styles=[StyleOut(id=s.id, label=s.label, summary=s.summary, prompt=s.prompt, lifelike=s.lifelike,
                          caption=s.caption.model_dump()) for s in cat.styles],
         defaults=defaults)
 
@@ -88,14 +90,16 @@ class TopicsOut(BaseModel):
                         503: {"description": "No Anthropic key"}})
 async def topics(body: TopicsIn, session: AsyncSession = Depends(get_session),
                  user: User = Depends(current_user)) -> TopicsOut:
-    """Four topic ideas for a channel's theme. Billed to your budget in live LLM mode."""
+    """Four topic ideas for a channel's theme, none of them made in it before. Billed to your budget in live LLM mode."""
     theme = get_catalog().theme(body.theme)
     if theme is None:
         raise HTTPException(404, f"unknown theme {body.theme!r}")
     channel = await _channel(session, user, body.channel_id) if body.channel_id else None
     notes = "\n".join(n for n in dict.fromkeys((channel.notes if channel else "", body.notes)) if n)
+    told = series.stories(await series.earlier(session, user.id, str(channel.id))) if channel else ""
     try:
-        result = await suggest_topics(session, user.id, theme=theme, channel=channel.name if channel else "", notes=notes)
+        result = await suggest_topics(session, user.id, theme=theme, channel=channel.name if channel else "", notes=notes,
+                                      earlier=told)
     except BudgetBlocked as exc:
         raise HTTPException(402, f"Asking Claude would go over your spending limit: {exc}") from exc
     except LLMUnavailable as exc:
