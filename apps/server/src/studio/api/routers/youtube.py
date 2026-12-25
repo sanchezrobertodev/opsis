@@ -1,4 +1,5 @@
-"""The user's YouTube channel (studio/youtube.py) and the videos sent to it (studio/domain/posts.py)."""
+"""The user's YouTube channel (studio/youtube.py), the videos sent to it (studio/domain/posts.py) and how they're watched
+(studio/domain/viewers.py)."""
 
 from __future__ import annotations
 
@@ -14,9 +15,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from studio import youtube
 from studio.api.deps import current_user, get_session
 from studio.api.schemas import ApiModel
+from studio.api.serializers import asset_out
 from studio.budget import modes
+from studio.budget.guard import BudgetBlocked
 from studio.db.models import Asset, Post, PostStatus, User
+from studio.domain import viewers
 from studio.domain.enums import AssetKind, AssetStatus
+from studio.faceless.writer import write_lesson
+from studio.llm.client import LLMError, LLMUnavailable
 from studio.storage.local import get_storage
 from studio.worker.tasks.posts import defer_post
 
@@ -92,6 +98,40 @@ class PostOut(ApiModel):
     url: str | None = Field(description="Where to watch it")
     note: str | None = Field(description="Why it failed, or what a posted one still needs")
     created_at: datetime
+
+
+class ShotOut(ApiModel):
+    start: float = Field(description="Seconds into the video")
+    end: float
+    said: str = Field(description="The words in it")
+    picture: str | None = Field(description="Where its picture is")
+    watching: float = Field(description="The share of the views still there at its end, from 0 to 1; more when it's watched again")
+    left: float = Field(description="The share that left during it")
+
+
+class ViewersOut(ApiModel):
+    """How a posted video is watched. Without `views`, YouTube has no numbers yet."""
+
+    mock: bool = Field(description="Made up: nothing went to YouTube")
+    read_at: datetime | None = Field(description="When YouTube last told the studio")
+    note: str | None = Field(description="Why it couldn't be asked since")
+    seconds: float = Field(description="How long the video is")
+    views: int | None = None
+    average_seconds: float | None = None
+    likes: int | None = None
+    comments: int | None = None
+    shares: int | None = None
+    subscribers: int | None = None
+    better_than: float | None = Field(None, description="The share of the videos of its length that keep fewer viewers")
+    curve: list[tuple[float, float]] = Field([], description="Points of the video, from 0 to 1, and the share of the views "
+                                                             "still there")
+    shots: list[ShotOut] = []
+    worst: int | None = Field(None, description="Which shot loses the most, the first aside")
+
+
+class LessonOut(ApiModel):
+    lesson: str
+    why: str
 
 
 def _out(p: Post) -> PostOut:
@@ -202,14 +242,60 @@ async def create_post(body: PostIn, session: AsyncSession = Depends(get_session)
 async def stop_post(post_id: uuid.UUID, session: AsyncSession = Depends(get_session),
                     user: User = Depends(current_user)) -> PostOut:
     """Stop a video that's still on its way: a part of one never shows on the channel."""
-    post = await session.get(Post, post_id, with_for_update=True)
-    if post is None or post.user_id != user.id:
-        raise HTTPException(404, "post not found")
+    post = await _post(session, user, post_id, lock=True)
     if post.status != PostStatus.uploading or post.sent >= post.size:  # the last piece may be there already
         raise HTTPException(409, "too late: YouTube has it")
     post.status = PostStatus.canceled
     await session.commit()
     return _out(post)
+
+
+@router.get("/posts/{post_id}/viewers", response_model=ViewersOut)
+async def get_viewers(post_id: uuid.UUID, session: AsyncSession = Depends(get_session),
+                      user: User = Depends(current_user)) -> ViewersOut:
+    """How a posted video is watched, and which of its shots lose viewers. The worker asks YouTube once a day."""
+    post = await _post(session, user, post_id)
+    video = await session.get_one(Asset, post.asset_id)
+    numbers = post.viewers or {}
+    shots = await viewers.shots(session, video) if numbers.get("curve") else []
+    lost = viewers.losses(numbers.get("curve", []), shots)
+    return ViewersOut(
+        mock=post.mock, read_at=post.viewers_at, note=post.viewers_note, seconds=(video.duration_ms or 0) / 1000, **numbers,
+        shots=[ShotOut(start=s.start, end=s.end, said=s.said, picture=asset_out(s.picture).thumb_url if s.picture else None,
+                       **loss._asdict()) for s, loss in zip(shots, lost, strict=True)],
+        worst=viewers.worst(lost))
+
+
+@router.post("/posts/{post_id}/lesson", response_model=LessonOut,
+             responses={402: {"description": "Spending limit"}, 409: {"description": "No numbers yet"},
+                        502: {"description": "Claude failed"}, 503: {"description": "No Anthropic key"}})
+async def post_lesson(post_id: uuid.UUID, session: AsyncSession = Depends(get_session),
+                      user: User = Depends(current_user)) -> LessonOut:
+    """What the next episodes can learn from how this one was watched. Billed to your budget in live LLM mode; nothing keeps
+    it but you."""
+    post = await _post(session, user, post_id)
+    shots = await viewers.shots(session, await session.get_one(Asset, post.asset_id))
+    if not shots or not (post.viewers or {}).get("curve"):
+        raise HTTPException(409, "YouTube can't say yet where this video's viewers leave" if shots
+                            else "this video has no shots the studio knows of")
+    try:
+        result = await write_lesson(session, user.id, watched=viewers.told(post.title, post.viewers or {}, shots))
+    except BudgetBlocked as exc:
+        raise HTTPException(402, f"Asking Claude would go over your spending limit: {exc}") from exc
+    except LLMUnavailable as exc:
+        raise HTTPException(503, exc.message) from exc
+    except LLMError as exc:
+        await session.commit()  # a refusal was still billed
+        raise HTTPException(502, exc.message) from exc
+    await session.commit()
+    return LessonOut(**result.output.model_dump())
+
+
+async def _post(session: AsyncSession, user: User, post_id: uuid.UUID, lock: bool = False) -> Post:
+    post = await session.get(Post, post_id, with_for_update=lock or None)
+    if post is None or post.user_id != user.id:
+        raise HTTPException(404, "post not found")
+    return post
 
 
 async def _asset(session: AsyncSession, user: User, asset_id: uuid.UUID, kind: AssetKind, lock: bool = False) -> Asset:

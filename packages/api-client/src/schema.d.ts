@@ -1765,6 +1765,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/youtube/posts/{post_id}/viewers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Viewers
+         * @description How a posted video is watched, and which of its shots lose viewers. The worker asks YouTube once a day.
+         */
+        get: operations["get_viewers_youtube_posts__post_id__viewers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/youtube/posts/{post_id}/lesson": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post Lesson
+         * @description What the next episodes can learn from how this one was watched. Billed to your budget in live LLM mode; nothing keeps
+         *     it but you.
+         */
+        post: operations["post_lesson_youtube_posts__post_id__lesson_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3508,6 +3549,13 @@ export interface components {
             /** Value */
             value: string;
         };
+        /** LessonOut */
+        LessonOut: {
+            /** Lesson */
+            lesson: string;
+            /** Why */
+            why: string;
+        };
         /**
          * LightChoice
          * @description One source on the lighting console.
@@ -5097,6 +5145,36 @@ export interface components {
              */
             dialogue?: components["schemas"]["DialogueLine"][];
         };
+        /** ShotOut */
+        ShotOut: {
+            /**
+             * Start
+             * @description Seconds into the video
+             */
+            start: number;
+            /** End */
+            end: number;
+            /**
+             * Said
+             * @description The words in it
+             */
+            said: string;
+            /**
+             * Picture
+             * @description Where its picture is
+             */
+            picture: string | null;
+            /**
+             * Watching
+             * @description The share of the views still there at its end, from 0 to 1; more when it's watched again
+             */
+            watching: number;
+            /**
+             * Left
+             * @description The share that left during it
+             */
+            left: number;
+        };
         /**
          * ShotsParam
          * @description Several shots rendered in one call (multi-shot): [{"prompt": str, "duration": seconds}] in order, each shot
@@ -5796,6 +5874,68 @@ export interface components {
              * @description Refused for the run's cap alone: the cap it would need
              */
             needs_cap_usd?: number | null;
+        };
+        /**
+         * ViewersOut
+         * @description How a posted video is watched. Without `views`, YouTube has no numbers yet.
+         */
+        ViewersOut: {
+            /**
+             * Mock
+             * @description Made up: nothing went to YouTube
+             */
+            mock: boolean;
+            /**
+             * Read At
+             * @description When YouTube last told the studio
+             */
+            read_at: string | null;
+            /**
+             * Note
+             * @description Why it couldn't be asked since
+             */
+            note: string | null;
+            /**
+             * Seconds
+             * @description How long the video is
+             */
+            seconds: number;
+            /** Views */
+            views?: number | null;
+            /** Average Seconds */
+            average_seconds?: number | null;
+            /** Likes */
+            likes?: number | null;
+            /** Comments */
+            comments?: number | null;
+            /** Shares */
+            shares?: number | null;
+            /** Subscribers */
+            subscribers?: number | null;
+            /**
+             * Better Than
+             * @description The share of the videos of its length that keep fewer viewers
+             */
+            better_than?: number | null;
+            /**
+             * Curve
+             * @description Points of the video, from 0 to 1, and the share of the views still there
+             * @default []
+             */
+            curve: [
+                number,
+                number
+            ][];
+            /**
+             * Shots
+             * @default []
+             */
+            shots: components["schemas"]["ShotOut"][];
+            /**
+             * Worst
+             * @description Which shot loses the most, the first aside
+             */
+            worst?: number | null;
         };
         /**
          * VirtualEngine
@@ -9532,6 +9672,96 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    get_viewers_youtube_posts__post_id__viewers_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                post_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ViewersOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_lesson_youtube_posts__post_id__lesson_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                post_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LessonOut"];
+                };
+            };
+            /** @description Spending limit */
+            402: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No numbers yet */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Claude failed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No Anthropic key */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

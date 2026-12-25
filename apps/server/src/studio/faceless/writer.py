@@ -79,6 +79,11 @@ class Post(BaseModel):
     hashtags: list[str] = Field(description="Five hashtags, the most specific first")
 
 
+class Lesson(BaseModel):
+    lesson: str = Field(description="One instruction for the writer of the next episodes, under 200 characters")
+    why: str = Field(description="The numbers it comes from, in one short sentence that names the shot")
+
+
 # ---------------------------------------------------------------- prompts
 
 TOPICS_SYSTEM = """You suggest topics for a faceless narrated video channel (visuals with a voiceover).
@@ -135,6 +140,14 @@ POST_SYSTEM = """You write what a finished video is posted with on YouTube, TikT
 Write in the script's own language, in plain words. Use only what the script says: no names, places, numbers or claims
 of your own, and no promise the video doesn't keep. No emojis. The pictures were made with AI: never say or hint that they
 are real footage."""
+
+
+LESSON_SYSTEM = """You help someone who makes a series of short videos learn from how one of them was watched. You get its
+shots, and how many of every 100 views were still on at the end of each. Write one lesson for whoever writes the next
+episodes: an instruction that fits any episode, about what is said or shown and when, never about this one's story. Every
+video loses many viewers in its first seconds and some all along, so look for a shot that loses more than those around it, or
+one that holds them. Say only what the numbers bear out; when nothing stands out, the lesson is about the opening. Plain
+English, no jargon."""
 
 
 def episode_seconds(speech_s: float, fmt: Format) -> float:
@@ -239,6 +252,17 @@ async def write_post(session: AsyncSession, user_id: uuid.UUID, *, title: str, s
         prompt=prompt, output=Post, mock=lambda: _mock_post(title, script), effort="low", max_tokens=3000)
     result.output = fit_post(result.output, title)
     result.output.description = with_sources(result.output.description, sources)
+    return result
+
+
+async def write_lesson(session: AsyncSession, user_id: uuid.UUID, *, watched: str) -> LLMResult[Lesson]:
+    """What the next episodes can learn from how one was watched (`viewers.told`)."""
+    result = await structured(
+        session, user_id, purpose="faceless.lesson", model=await model_for(session, user_id, "fast"), system=LESSON_SYSTEM,
+        prompt=watched, output=Lesson, effort="low", max_tokens=2000,
+        mock=lambda: Lesson(lesson="Show the strangest thing in the first shot, and say why it matters in the first sentence.",
+                            why="The first shot loses more viewers than any other."))
+    result.output.lesson = textwrap.shorten(result.output.lesson, 200, placeholder="…")
     return result
 
 

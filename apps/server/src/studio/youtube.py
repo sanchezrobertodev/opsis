@@ -13,9 +13,12 @@ from __future__ import annotations
 
 import re
 import uuid
+from datetime import UTC, datetime
 from pathlib import Path
+from statistics import fmean
 from typing import Any, Self
 from urllib.parse import urlencode
+from zoneinfo import ZoneInfo
 
 import anyio
 import httpx
@@ -28,18 +31,24 @@ from studio.config import get_settings
 from studio.db.models import ProviderKey, User
 
 TOKEN = "youtube_refresh_token"  # its place in provider_keys. Not one of keys.KEYS, so the keys API can't touch it
-SCOPES = ("https://www.googleapis.com/auth/youtube.upload", "https://www.googleapis.com/auth/youtube.readonly")
+SCOPES = ("https://www.googleapis.com/auth/youtube.upload", "https://www.googleapis.com/auth/youtube.readonly",
+          "https://www.googleapis.com/auth/yt-analytics.readonly")
 SIGN_IN_S = 900  # how long the user may take at Google
 CONSENT_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 OAUTH_URL = "https://oauth2.googleapis.com"
 API_URL = "https://www.googleapis.com/youtube/v3"
 UPLOAD_URL = "https://www.googleapis.com/upload/youtube/v3"
+REPORT_URL = "https://youtubeanalytics.googleapis.com/v2/reports"
+DAYS = ZoneInfo("America/Los_Angeles")  # its reports' days are Pacific time
+TOTALS = {"views": "views", "averageViewDuration": "average_seconds", "likes": "likes", "comments": "comments",
+          "shares": "shares", "subscribersGained": "subscribers"}
 PIECE = 8 << 20  # of a file, per request: YouTube wants multiples of 256 KB, and progress shows after each
 # where our words say more than YouTube's
 PLAINLY = {
     "quotaExceeded": "your Google project has used up what YouTube allows it a day; it starts again at midnight Pacific time",
     "uploadLimitExceeded": "YouTube won't take more videos from this channel today",
     "youtubeSignupRequired": "this Google account has no YouTube channel yet; make one on youtube.com, then connect again",
+    "insufficientPermissions": "the studio may not do this on your channel yet; disconnect it in Settings > YouTube, then connect it again",
 }
 
 
@@ -91,8 +100,8 @@ async def connect(session: AsyncSession, user: User, *, code: str, state: str) -
     token = answer.get("refresh_token", "")
     if not token or not set(SCOPES) <= set(answer.get("scope", "").split()):
         await _oauth("revoke", {"token": token or answer["access_token"]})
-        raise YouTubeError("leave every box on Google's page ticked: the studio posts your videos and reads whether "
-                           "YouTube is done with them, nothing else")
+        raise YouTubeError("leave every box on Google's page ticked: the studio posts your videos and reads how they "
+                           "do, nothing else")
     async with Channel(token) as yt:
         me = await yt.me()
     await keys.save(session, user.id, TOKEN, token)
@@ -237,6 +246,26 @@ class Channel:
     async def video(self, video_id: str) -> dict[str, Any] | None:
         found = await self._json("GET", f"{API_URL}/videos", params={"part": "status,processingDetails", "id": video_id})
         return next(iter(found.get("items", [])), None)
+
+    async def viewers(self, video_id: str, since: datetime) -> dict[str, Any] | None:
+        """How a video has done: its totals, and at each hundredth of it, the share of its views still watching. None until
+        YouTube has numbers, two or three days after it's out."""
+        first, last = (t.astimezone(DAYS).date().isoformat() for t in (since, datetime.now(UTC)))
+
+        async def report(**what: str) -> list[dict[str, Any]]:
+            body = await self._json("GET", REPORT_URL, params={
+                "ids": "channel==MINE", "startDate": first, "endDate": last, "filters": f"video=={video_id}", **what})
+            names = [h["name"] for h in body.get("columnHeaders", [])]
+            return [dict(zip(names, row, strict=True)) for row in body.get("rows", [])]
+
+        totals = await report(metrics=",".join(TOTALS))
+        if not totals or not totals[0]["views"]:
+            return None
+        curve = await report(dimensions="elapsedVideoTimeRatio", metrics="audienceWatchRatio,relativeRetentionPerformance")
+        beside = [x for r in curve if (x := r["relativeRetentionPerformance"]) is not None]
+        return {**{ours: totals[0][theirs] for theirs, ours in TOTALS.items()},
+                "curve": sorted([r["elapsedVideoTimeRatio"], r["audienceWatchRatio"]] for r in curve),
+                "better_than": fmean(beside) if beside else None}  # the share of videos its length that keep fewer
 
     async def set_cover(self, video_id: str, picture: Path, mime: str) -> None:
         await self._json("POST", f"{UPLOAD_URL}/thumbnails/set", params={"videoId": video_id},

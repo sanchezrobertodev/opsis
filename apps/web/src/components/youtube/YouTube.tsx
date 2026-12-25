@@ -67,7 +67,8 @@ export function YouTube() {
       <div>
         <h2 id="youtube-title" className="type-title text-xl">YouTube</h2>
         <p className="mt-1 max-w-2xl text-xs leading-relaxed text-muted">
-          Post finished videos to your own channel from here. Nothing is ever posted without your click.
+          Post finished videos to your own channel from here, then see on their run’s page where viewers leave. Nothing is
+          ever posted without your click.
         </p>
       </div>
 
@@ -100,7 +101,8 @@ export function YouTube() {
         <ol className="max-w-2xl list-decimal space-y-2 pl-5 text-xs leading-relaxed text-muted marker:text-faint">
           <li>
             In a new Google Cloud project, switch on the{" "}
-            <Out href="https://console.cloud.google.com/apis/library/youtube.googleapis.com">YouTube Data API</Out>.
+            <Out href="https://console.cloud.google.com/apis/library/youtube.googleapis.com">YouTube Data API</Out> and the{" "}
+            <Out href="https://console.cloud.google.com/apis/library/youtubeanalytics.googleapis.com">YouTube Analytics API</Out>.
           </li>
           <li>
             Under <Out href="https://console.cloud.google.com/auth/audience">Audience</Out>, choose <b className="font-medium text-chalk">Personal</b>:
@@ -131,8 +133,8 @@ export function YouTube() {
         Opsis uses YouTube API Services. By posting you agree to{" "}
         <a href={TERMS} target="_blank" rel="noreferrer" className={LINK}>YouTube’s Terms of Service</a>;{" "}
         <a href="https://www.google.com/policies/privacy" target="_blank" rel="noreferrer" className={LINK}>Google’s Privacy Policy</a> says
-        what Google keeps. What Opsis keeps stays on this server: the permission, encrypted, your channel’s name and what was posted from
-        here. Disconnecting deletes it all. You can also take the permission back on{" "}
+        what Google keeps. What Opsis keeps stays on this server: the permission, encrypted, your channel’s name, what was posted from
+        here and how it’s watched. Disconnecting deletes it all. You can also take the permission back on{" "}
         <a href="https://security.google.com/settings/security/permissions" target="_blank" rel="noreferrer" className={LINK}>Google’s page</a>.
       </p>
     </section>

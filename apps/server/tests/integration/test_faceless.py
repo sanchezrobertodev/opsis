@@ -95,6 +95,17 @@ async def test_stills_episode_from_a_topic(client, in_memory_queue):
     assert info.duration_ms / 1000 == pytest.approx(expected, abs=0.3)
     assert master.duration_ms == pytest.approx(final.duration_ms, abs=150)
 
+    # once it's posted, its viewers are followed over the shots the cut was made of
+    posted = await client.post("/youtube/posts", json={"asset_id": out["asset_id"], "title": "The last lamp",
+                                                       "privacy": "private", "made_for_kids": False, "synthetic": True})
+    await drain(in_memory_queue)
+    seen = (await client.get(f"/youtube/posts/{posted.json()['id']}/viewers")).json()
+    assert [shot["said"] for shot in seen["shots"]] == [b["narration"] for b in blocks] and seen["mock"]
+    assert all(shot["picture"] for shot in seen["shots"])
+    assert seen["shots"][0]["start"] == 0 and seen["shots"][-1]["end"] == seen["seconds"]
+    lesson = await client.post(f"/youtube/posts/{posted.json()['id']}/lesson")
+    assert lesson.status_code == 200 and lesson.json()["lesson"], lesson.text
+
     # a page on another port can't name a download itself: the file comes to be saved, under its own title
     r = await client.get(done["output_asset"]["url"], params={"download": "../The last \"lamp\"\r\n: 1"})
     assert r.headers["content-disposition"] == "attachment; filename*=utf-8''The%20last%20lamp%201.mp4"

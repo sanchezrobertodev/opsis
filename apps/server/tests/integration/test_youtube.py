@@ -19,7 +19,7 @@ from studio.api.main import app as api
 from studio.config import get_settings
 from studio.db.models import Asset, Post, PostStatus, ProviderKey, User
 from studio.db.session import session_scope
-from studio.domain import posts
+from studio.domain import posts, viewers
 from studio.domain.enums import AssetKind, AssetSource, AssetStatus
 from studio.storage.local import get_storage
 from studio.worker.tasks.maintenance import reap
@@ -33,8 +33,9 @@ class Google:
 
     def __init__(self, router) -> None:
         self.scope = " ".join(youtube.SCOPES)
-        self.has_channel = True
+        self.channel: str | None = "Griffin Tales"
         self.withdrawn = False
+        self.down = False
         self.files: dict[str, bytearray] = {}  # an upload's address -> what's there of its file
         self.asked: list[dict] = []  # what each upload said was coming
         self.sizes: dict[str, int] = {}
@@ -44,6 +45,10 @@ class Google:
         self.status = {"uploadStatus": "processed"}
         self.processing = "succeeded"
         self.covers: list[tuple[str, bytes]] = []
+        self.reports: list[dict] = []  # what was asked about viewers
+        self.totals: list[float] = []  # and what's known of them
+        self.curve: list[list[float]] = []
+        self.no_report: httpx.Response | None = None
         self.revoked: list[str] = []
         router.post("https://oauth2.googleapis.com/token").mock(side_effect=self._token)
         router.post("https://oauth2.googleapis.com/revoke").mock(side_effect=self._revoke)
@@ -52,6 +57,7 @@ class Google:
         router.post(f"{youtube.UPLOAD_URL}/videos").mock(side_effect=self._open)
         router.put(url__startswith="https://upload.example/").mock(side_effect=self._piece)
         router.post(f"{youtube.UPLOAD_URL}/thumbnails/set").mock(side_effect=self._cover)
+        router.get(youtube.REPORT_URL).mock(side_effect=self._report)
 
     def _token(self, request: httpx.Request) -> httpx.Response:
         form = {k: v[0] for k, v in parse_qs(request.content.decode()).items()}
@@ -69,7 +75,9 @@ class Google:
         return httpx.Response(200, json={})
 
     def _channels(self, request: httpx.Request) -> httpx.Response:
-        mine = [{"id": "UC1", "snippet": {"title": "Griffin Tales"}}] if self.has_channel else []
+        if self.down:
+            return httpx.Response(503)
+        mine = [{"id": "UC1", "snippet": {"title": self.channel}}] if self.channel else []
         return httpx.Response(200, json={"items": mine} if mine else {})
 
     def _open(self, request: httpx.Request) -> httpx.Response:
@@ -107,6 +115,16 @@ class Google:
     def _cover(self, request: httpx.Request) -> httpx.Response:
         self.covers.append((request.url.params["videoId"], request.content))
         return httpx.Response(200, json={})
+
+    def _report(self, request: httpx.Request) -> httpx.Response:
+        asked = dict(request.url.params)
+        self.reports.append(asked)
+        if self.no_report:
+            return self.no_report
+        by = [asked["dimensions"]] if "dimensions" in asked else []
+        rows = self.curve if by else [self.totals] if self.totals else []
+        return httpx.Response(200, json={"columnHeaders": [{"name": n} for n in [*by, *asked["metrics"].split(",")]],
+                                         **({"rows": rows} if rows else {})})  # left out when there's nothing yet
 
 
 @pytest.fixture
@@ -179,7 +197,7 @@ async def test_connecting_keeps_the_token_out_of_sight_and_takes_only_its_own_si
     google.scope = youtube.SCOPES[1]  # a box was left unticked on Google's page
     r = await sign_in(client)
     assert r.status_code == 422 and "ticked" in r.json()["detail"] and google.revoked == [REFRESH]
-    google.scope, google.has_channel = " ".join(youtube.SCOPES), False
+    google.scope, google.channel = " ".join(youtube.SCOPES), None
     assert "no YouTube channel" in (await sign_in(client)).json()["detail"]
 
 
@@ -328,6 +346,61 @@ async def test_stopping_and_disconnecting(client, google, in_memory_queue):
     assert (await client.get("/youtube/posts", params={"asset_id": film})).json() == []
     async with session_scope() as s:
         assert await s.scalar(select(ProviderKey).where(ProviderKey.setting == youtube.TOKEN)) is None
+
+
+async def test_how_its_watched_is_read_once_a_day_and_kept_only_as_long_as_youtube_allows(client, google, in_memory_queue):
+    await sign_in(client)
+    pid = (await post(client, await file(AssetKind.video, "video/mp4", FILM))).json()["id"]
+    await drain(in_memory_queue)
+    now = datetime.now(UTC)
+
+    async def after(**time) -> dict:
+        await viewers.refresh(now + timedelta(**time))
+        return (await client.get(f"/youtube/posts/{pid}/viewers")).json()
+
+    new = await after(minutes=1)  # YouTube takes days
+    assert (new["views"], new["curve"], new["note"], new["mock"]) == (None, [], None, False)
+    assert google.reports[0]["filters"] == "video==video-0" and google.reports[0]["ids"] == "channel==MINE"
+    assert (await client.post(f"/youtube/posts/{pid}/lesson")).status_code == 409
+
+    google.totals, google.curve = [120, 7, 3, 2, 1, 4], [[1.0, 0.35, 0.8], [0.5, 1.1, 0.6]]
+    google.channel = "Griffin Stories"
+    assert (await after(hours=2))["views"] is None and len(google.reports) == 1
+    google.down = True
+    assert (await after(hours=24))["views"] is None
+    google.down = False
+    read = await after(hours=25)
+    assert [read[k] for k in ("views", "average_seconds", "likes", "comments", "shares", "subscribers")] == google.totals
+    assert read["curve"] == [[0.5, 1.1], [1.0, 0.35]] and read["better_than"] == pytest.approx(0.7)
+    assert (await client.get("/youtube")).json()["channel"] == "Griffin Stories"
+
+    google.no_report = httpx.Response(403, json={"error": {"message": "Insufficient Permission", "errors": [
+        {"reason": "insufficientPermissions"}]}})
+    kept = await after(days=3)
+    assert kept["views"] == 120 and "connect it again" in kept["note"]
+    assert (await after(days=32))["views"] is None
+
+    google.no_report = None
+    assert (await after(days=33))["note"] is None
+    google.withdrawn = True  # on Google's own page: what the permission gave goes with it
+    gone = await after(days=34)
+    assert gone["views"] is None and "no YouTube channel is connected" in gone["note"]
+    assert (await client.get("/youtube")).json()["channel"] is None
+
+
+def test_the_shot_that_loses_the_most_after_the_first():
+    shots = [viewers.Shot(0, 4, "It wakes.", "a griffin", None), viewers.Shot(4, 8, "", "a lake", None),
+             viewers.Shot(8, 12, "It flies.", "", None)]
+    curve = [[0.01, 1.0], [1 / 3, 0.6], [2 / 3, 0.35], [1.0, 0.4]]
+    lost = viewers.losses(curve, shots)
+    assert [round(x.left, 2) for x in lost] == [0.4, 0.25, -0.05] and viewers.worst(lost) == 1
+    assert viewers.watching(curve, 0.5) == pytest.approx(0.475)
+    assert viewers.worst(lost[:1]) is None and viewers.worst([]) is None and viewers.losses([], shots) == []
+    told = viewers.told("Griffin", {"views": 9, "average_seconds": 5, "better_than": 0.7, "curve": curve}, shots).splitlines()
+    assert "better than 70%" in told[2]
+    assert told[-3:] == ['1. 0 to 4 s, 60 still on, 40 left during it. Said: "It wakes." Shown: a griffin',
+                         "2. 4 to 8 s, 35 still on, 25 left during it. Shown: a lake",
+                         '3. 8 to 12 s, 40 still on, -5 left during it. Said: "It flies."']
 
 
 async def test_a_stand_in_never_reaches_google(client, in_memory_queue, respx_mock):

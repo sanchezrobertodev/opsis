@@ -83,6 +83,7 @@ TYPICAL_CALLS = {
     "faceless.song": ("smart", 1_500, 1_500),  # a brief; a song's lyrics in sections
     "faceless.plan": ("smart", 2_500, 2_500),  # the script; a picture prompt per spoken beat
     "video.post": ("fast", 1_000, 600),  # a script or lyrics; titles, a description, a caption and hashtags
+    "faceless.lesson": ("fast", 2_500, 400),  # an episode's shots and how many stayed for each; one lesson
     "vlog.script": ("smart", 1_500, 1_000),  # the idea and the character; a shot list with lines
     "music_video.lyrics": ("smart", 1_500, 1_500),  # a brief; a song's lyrics in sections
     "music_video.plan": ("smart", 2_500, 2_500),  # the lyrics by section; a visual per shot

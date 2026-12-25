@@ -752,8 +752,16 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
 - Only `live` posts for real; in mock and mixed a post is a stand-in (`mock`) that never contacts Google. Nothing posts by
   itself: each post is a click in `PostToYouTube` (run results and the library's viewer), filled in from the run's `post`
   step, with "made for kids" always asked and the AI label on. There's no MCP tool for it.
-- YouTube's rules for apps bind it: disconnecting revokes the permission and deletes the posts, and whatever else is stored
-  from its API has to be deleted then too, and refreshed or deleted within 30 days.
+- **Where viewers leave** (`domain/viewers.py`, `components/youtube/Viewers.tsx` on the run's page): `post.viewers` looks
+  each hour for a channel not asked for a day and saves YouTube Analytics' totals and retention curve on the post
+  (`viewers`, `viewers_at`; `viewers_note` says why it couldn't be asked). `viewers.shots` lays the curve over the cut's
+  shots, from what its assembly noted: `metadata.starts` and its lineage (`block_NN`, `narration_NN`, a film's `items`), so
+  an assembly that stops noting them loses this. The curve reads one video a request, and comes two or three days late. A
+  stand-in post gets made-up numbers. `POST /youtube/posts/{id}/lesson` asks Claude for one lesson (`faceless.lesson`),
+  which joins the channel's notes only when the user keeps it.
+- YouTube's rules for apps bind it: disconnecting revokes the permission and deletes the posts with their numbers;
+  whatever is stored from its API is refreshed or deleted within 30 days (`viewers.KEPT`), and anything else that's stored
+  from it has to be too.
 
 ## Library
 - `GET /assets?q=` finds files whose name, prompt, uploaded file name, tags or saved character's name (for a picture of
