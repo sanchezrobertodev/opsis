@@ -1,16 +1,20 @@
 "use client";
 
 import { Player, type PlayerRef } from "@remotion/player";
-import { linearTiming, TransitionSeries } from "@remotion/transitions";
+import { linearTiming, TransitionSeries, type TransitionPresentation,
+         type TransitionPresentationComponentProps } from "@remotion/transitions";
 import { fade } from "@remotion/transitions/fade";
-import { forwardRef, type ReactNode } from "react";
-import { AbsoluteFill, Audio, Html5Video, Sequence } from "remotion";
-import { FPS, type TitleCard, type Track } from "@/lib/cut";
+import { slide } from "@remotion/transitions/slide";
+import { wipe } from "@remotion/transitions/wipe";
+import { type CSSProperties, forwardRef, type ReactNode, useId } from "react";
+import { AbsoluteFill, Audio, Html5Video, Sequence, useCurrentFrame, useVideoConfig } from "remotion";
+import { type CutText, FPS, type Place, type TitleCard, type Track, type Transition } from "@/lib/cut";
 
 /** One item on the picture track, in frames (see lib/cut.ts:sequence). */
 export type PreviewItem = {
-  key: string; frames: number; overlapIn: number; overlapOut: number;
-  take?: { src: string; trimBefore: number; volume: number };
+  key: string; frames: number; overlapIn: number; overlapOut: number; transition: Transition;
+  /** `grade`: its colours (lib/grade.ts), when they aren't as filmed. */
+  take?: { src: string; trimBefore: number; volume: number; grade?: number[] };
   card?: TitleCard;
 };
 /** One clip on an audio track, in frames. */
@@ -18,7 +22,12 @@ export type PreviewSound = {
   key: string; track: Track; src: string; from: number; frames: number; trimBefore: number; volume: number;
   fadeIn: number; fadeOut: number;
 };
-type FilmProps = { items: PreviewItem[]; sounds: PreviewSound[]; duck: boolean };
+/** Words over the picture, in frames. */
+export type PreviewText = Pick<CutText, "text" | "place" | "size" | "color"> & { key: string; from: number; frames: number };
+export type PreviewCue = { text: string; from: number; frames: number };
+type FilmProps = { items: PreviewItem[]; sounds: PreviewSound[]; duck: boolean; texts: PreviewText[];
+                   /** Subtitles on the picture: null when it gets none (the low texts then sit lower). */
+                   cues: PreviewCue[] | null };
 
 const DUCKED = 0.35; // about what the export's compressor takes off the music under speech
 
@@ -43,24 +52,110 @@ function CardView({ card }: { card: TitleCard }) {
   );
 }
 
-/** The film as the export makes it: items with cuts or fades, and the tracks under them. */
-export function Film({ items, sounds, duck }: FilmProps) {
+const smoothstep = (from: number, to: number, x: number) => {
+  const t = Math.min(1, Math.max(0, (x - from) / (to - from)));
+  return t * t * (3 - 2 * t);
+};
+
+/** Out to a colour and in from it, by the same curve as ffmpeg's fadeblack and fadewhite: the first picture goes fast, the
+ * second comes slowly. */
+function Through({ children, presentationDirection, presentationProgress, passedProps }:
+                 TransitionPresentationComponentProps<{ color: string }>) {
+  const left = 1 - presentationProgress;
+  const next = (1 - smoothstep(0.2, 1, left)) * presentationProgress;
+  if (presentationDirection === "entering") return <AbsoluteFill style={{ opacity: next }}>{children}</AbsoluteFill>;
+  const opacity = next < 1 ? (smoothstep(0.8, 1, left) * left) / (1 - next) : 0; // the next picture covers it
+  return (
+    <AbsoluteFill style={{ background: passedProps.color }}>
+      <AbsoluteFill style={{ opacity }}>{children}</AbsoluteFill>
+    </AbsoluteFill>
+  );
+}
+
+/** The export's transitions (media/timeline.py:XFADE). */
+function presentationOf(t: Transition): TransitionPresentation<Record<string, unknown>> {
+  const made = t === "slide" ? slide({ direction: "from-right" }) : t === "wipe" ? wipe({ direction: "from-right" })
+    : t === "black" || t === "white" ? { component: Through, props: { color: t } } : fade();
+  return made as unknown as TransitionPresentation<Record<string, unknown>>;
+}
+
+/** Pixels of a picture 1080 across its short side, which the export's sizes are given in. */
+const px = (n: number) => `${n / 10.8}cqmin`;
+const TEXT_PX = { small: 34, medium: 56, large: 96 };
+const SUBTITLE_PX = [44, 58]; // bigger on a phone (film_look)
+const EM = 1.117; // what the export counts as a font's size is its line, taller than its em by this in Arial
+
+function useTall() {
+  const { width, height } = useVideoConfig();
+  return height > width;
+}
+
+/** Words where and as the export writes them (media/captions.py: _clear, texts_ass, to_ass). */
+function Words({ text, place, size, color = "#ffffff", bold, line, lift = 0, style }: {
+  text: string; place: Place; size: number; color?: string; bold: boolean; line: number; lift?: number;
+  style?: CSSProperties;
+}) {
+  const tall = useTall();
+  const [row, side] = place === "middle" || place === "top" || place === "bottom" ? [place, "center"] : place.split("-");
+  return (
+    <div style={{
+      position: "absolute", left: tall ? "10cqw" : px(80), right: tall ? "10cqw" : px(80),
+      ...(row === "middle" ? { top: "50%", transform: "translateY(-50%)" }
+        : row === "top" ? { top: tall ? "14cqh" : px(60) }
+        : { bottom: `calc(${tall ? "35cqh" : px(140)} + ${px(lift)})` }),
+      textAlign: side as CSSProperties["textAlign"], textWrap: "balance", whiteSpace: "pre-line", color,
+      fontFamily: "Arial, Helvetica, sans-serif", fontWeight: bold ? 700 : 400, fontSize: px(size / EM), lineHeight: EM,
+      paintOrder: "stroke fill", WebkitTextStroke: `${px(2 * line)} rgb(0 0 0 / 0.7)`,
+      textShadow: `${px(line)} ${px(line)} 0 rgb(0 0 0 / 0.45)`, ...style,
+    }}>{text}</div>
+  );
+}
+
+function FilmText({ text, lift }: { text: PreviewText; lift: number }) {
+  const f = useCurrentFrame();
+  const size = TEXT_PX[text.size];
+  const soft = FPS / 4; // a quarter of a second in and out
+  return <Words text={text.text} place={text.place} size={size} color={text.color} bold line={size / 24}
+                lift={lift} style={{ opacity: Math.max(0, Math.min(1, f / soft, (text.frames - f) / soft)) }} />;
+}
+
+function TakeView({ take, frames, fadeIn, fadeOut }: {
+  take: NonNullable<PreviewItem["take"]>; frames: number; fadeIn: number; fadeOut: number;
+}) {
+  const id = useId();
+  const g = take.grade;
+  return (
+    <AbsoluteFill style={{ background: "black" }}>
+      {g && (
+        <svg width="0" height="0" style={{ position: "absolute" }} aria-hidden>
+          <filter id={id} colorInterpolationFilters="sRGB">
+            <feColorMatrix values={[...[0, 4, 8].flatMap((r) => [g[r], g[r + 1], g[r + 2], 0, g[r + 3]]), 0, 0, 0, 1, 0].join(" ")} />
+          </filter>
+        </svg>
+      )}
+      <Html5Video src={take.src} trimBefore={take.trimBefore} pauseWhenBuffering
+                  volume={(f) => take.volume * ramp(f, frames, fadeIn, fadeOut)}
+                  style={{ width: "100%", height: "100%", objectFit: "contain", filter: g && `url(#${CSS.escape(id)})` }} />
+    </AbsoluteFill>
+  );
+}
+
+/** The film as the export makes it: items with cuts or transitions, words over them, and the tracks under them. */
+export function Film({ items, sounds, duck, texts, cues }: FilmProps) {
+  const tall = useTall();
+  const subtitle = SUBTITLE_PX[tall ? 1 : 0];
   const speech = sounds.filter((s) => s.track === "dialogue");
   const underSpeech = (frame: number) => speech.some((s) => frame >= s.from && frame < s.from + s.frames);
   const series: ReactNode[] = [];
   items.forEach((item, i) => {
     if (i > 0 && item.overlapIn > 0) {
-      series.push(<TransitionSeries.Transition key={`fade-${item.key}`} presentation={fade()}
+      series.push(<TransitionSeries.Transition key={`into-${item.key}`} presentation={presentationOf(item.transition)}
                                                timing={linearTiming({ durationInFrames: item.overlapIn })} />);
     }
     series.push(
       <TransitionSeries.Sequence key={item.key} durationInFrames={item.frames}>
         {item.card ? <CardView card={item.card} /> : item.take && (
-          <AbsoluteFill style={{ background: "black" }}>
-            <Html5Video src={item.take.src} trimBefore={item.take.trimBefore} pauseWhenBuffering
-                        volume={(f) => item.take!.volume * ramp(f, item.frames, item.overlapIn, item.overlapOut)}
-                        style={{ width: "100%", height: "100%", objectFit: "contain" }} />
-          </AbsoluteFill>
+          <TakeView take={item.take} frames={item.frames} fadeIn={item.overlapIn} fadeOut={item.overlapOut} />
         )}
       </TransitionSeries.Sequence>,
     );
@@ -68,6 +163,17 @@ export function Film({ items, sounds, duck }: FilmProps) {
   return (
     <AbsoluteFill style={{ background: "black", containerType: "size" }}>
       <TransitionSeries>{series}</TransitionSeries>
+      {texts.map((t) => (
+        <Sequence key={t.key} from={t.from} durationInFrames={t.frames} layout="none">
+          {/* clear of two lines of subtitles */}
+          <FilmText text={t} lift={cues && t.place.startsWith("bottom") ? 2.5 * subtitle : 0} />
+        </Sequence>
+      ))}
+      {cues?.map((c, i) => (
+        <Sequence key={i} from={c.from} durationInFrames={c.frames} layout="none">
+          <Words text={c.text} place="bottom" size={subtitle} bold={tall} line={4} />
+        </Sequence>
+      ))}
       {sounds.map((s) => (
         <Sequence key={s.key} from={s.from} durationInFrames={Math.max(1, s.frames)} layout="none">
           <Audio src={s.src} trimBefore={s.trimBefore} pauseWhenBuffering
@@ -79,7 +185,7 @@ export function Film({ items, sounds, duck }: FilmProps) {
   );
 }
 
-/** The preview player: the same frames, order and fades the export renders. */
+/** The preview player: the same frames, order, transitions and words the export renders. */
 export const CutPlayer = forwardRef<PlayerRef, FilmProps & { frames: number; width: number; height: number }>(
   function CutPlayer({ frames, width, height, ...film }, ref) {
     return (

@@ -9,12 +9,14 @@ test("a page whose list can't load says so instead of looking empty", async ({ c
     ["/jutsu3d", "projects?*", "your scenes"], ["/settings", "budget", "the settings"],
   ] as const).map(async ([path, call, what]) => {
     const page = await context.newPage();
+    // a take an earlier test left rendering would reload the list before the button is pressed
+    await page.route(`${API}/events/stream`, (r) => r.abort());
     await page.route(`${API}/${call}`, (r) => r.abort());
     await page.goto(path);
     const failed = page.getByRole("alert").filter({ hasText: `Couldn’t load ${what}` });
     await expect(failed).toBeVisible({ timeout: 30_000 });
     await expect(page.getByText(/^No (takes|scenes) yet/)).toHaveCount(0);
-    await page.unrouteAll();
+    await page.unroute(`${API}/${call}`);
     await failed.getByRole("button", { name: "Try again" }).click();
     await expect(failed).toHaveCount(0);
   }));

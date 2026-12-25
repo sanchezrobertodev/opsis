@@ -738,16 +738,23 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
   image model's first reference picture)
   (`GET /projects/{id}/takes`); the editor picks them into the document.
 - The cut is `document.cut`: picture items (shots, whose picked takes play trimmed as the shot says, and title
-  cards) in order, and audio clips on dialogue, music and SFX tracks; with no items, picked takes play in story
-  order. Timing is in whole frames at 24 fps on both sides: `media/timeline.py:plan` and `web/src/lib/cut.ts`
+  cards) in order, words over them (`texts`, at a time of the film or tied to a shot), and audio clips on dialogue, music
+  and SFX tracks; with no items, picked takes play in story order. Timing is in whole frames at 24 fps on both sides: `media/timeline.py:plan` and `web/src/lib/cut.ts`
   (fades overlap like `xfade`), so the Remotion preview (`CutPreview.tsx`, `TransitionSeries`) and the
-  `cinema_export` file have the same length and order (`web/src/lib/cut.parity.json`: the preview's plan of 83 films,
+  `cinema_export` file have the same length and order (`web/src/lib/cut.parity.json`: the preview's plan of 86 films,
   kept by `cut.parity.test.mts`, which `tests/unit/test_cut_parity.py` checks the export against; after a deliberate
   change to the preview, `UPDATE_CUT_PARITY=1 pnpm --filter @opsis/web test`). The export renders each item to its frame count, joins
   them, then mixes the tracks (dialogue to a WAV first so the music can duck under it). Dialogue tied to a shot
   (`shot_id`) follows the shot; `GET /projects/{id}/dialogue` finds each shot's speech (what its picked take, or the one
-  it was made from, was lip-synced to, else the shot's joined lines; none when the speech is among sounds added to the
-  take). Remotion's license is free for individuals and small companies.
+  it was made from, was lip-synced to, else the shot's joined lines; `mixed` when sounds were added around it, so it's
+  heard in the take and is no track of its own). Remotion's license is free for individuals and small companies.
+- How the cut looks is worked out twice, once per side, and must stay the same: transitions (`timeline.XFADE` and
+  `CutPreview.tsx:presentationOf`), words (`captions.texts_ass` / `film_look` and `Words`: sizes and margins) and colour.
+  A `grade` on a shot and one on the film (four sliders, -1 to 1) make one matrix (`web/src/lib/grade.ts`), drawn with
+  `feColorMatrix` and exported as a LUT (`timeline.write_cube`); `matchGrade` sets a shot's sliders to look like another.
+- A film's subtitles (`cut.subtitles`: off, burn, file) are what its speech says (`cinema/subtitles.py`: each recording's
+  word times, or a shot's own lines spread over it; `POST /projects/{id}/subtitles` for the preview). Burned in, the
+  export is that film with the clean one and the `.srt` beside it (`files.master`, `files.captions`).
 - More takes from a take: `cinema_scene` films a scene's shots in one multi-shot call and `split_shots` cuts it back
   into a take per shot; `cinema_extend` continues a take from its last frame (`after`) or draws a frame from a moment
   earlier and animates it into the take's first frame (`before`, needs a start+end-frame mode), then `join_takes`;

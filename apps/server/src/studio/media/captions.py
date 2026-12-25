@@ -158,35 +158,44 @@ def _clean(text: str, upper: bool) -> str:
     return text.upper() if upper else text
 
 
+def _clear(width: int, height: int, low: bool) -> tuple[int, int]:
+    """How far words stay from the sides and from the bottom (`low`) or top, in pixels. Phone apps draw their title and
+    buttons over a tall video: Google asks to keep the bottom 25% and right 10% clear, Meta the bottom 35% and top 14%
+    (their guides for ads, read 2026-12-24)."""
+    if height > width:
+        return round(0.1 * width), round((0.35 if low else 0.14) * height)
+    scale = min(width, height) / 1080
+    return round(80 * scale), round((140 if low else 60) * scale)
+
+
+def _ass(width: int, height: int, styles: list[str], events: list[str], *, wrap: bool) -> str:
+    return "\n".join([
+        "[Script Info]", "ScriptType: v4.00+", f"PlayResX: {width}", f"PlayResY: {height}",
+        f"WrapStyle: {0 if wrap else 2}",  # wrap: a line too wide for the clear part breaks
+        "ScaledBorderAndShadow: yes", "", "[V4+ Styles]",
+        "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, "
+        "Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, "
+        "MarginR, MarginV, Encoding", *styles,
+        "", "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text", *events,
+    ]) + "\n"
+
+
 def to_ass(items: list[Cue], look: CaptionLook, width: int, height: int, label: str = "") -> str:
     """`label`: small plain words kept in a corner from start to end (that the video is AI-made)."""
     scale = min(width, height) / 1080
     size = round(look.size * scale)
     outline = max(2, round(4 * scale))
-    tall, bottom = height > width, look.position == "bottom"
-    # phone apps draw their title and buttons over a tall video: Google asks to keep the bottom 25% and right 10% clear,
-    # Meta the bottom 35% and top 14% (their guides for ads, read 2026-12-24)
-    def clear(low: bool) -> int:
-        return round((0.35 if low else 0.14) * height if tall else (140 if low else 60) * scale)
-
-    margin_h = round(0.1 * width if tall else 80 * scale)
+    margin_h, margin_v = _clear(width, height, look.position == "bottom")
     align = {"bottom": 2, "middle": 5, "top": 8}[look.position]
-    header = "\n".join([
-        "[Script Info]", "ScriptType: v4.00+", f"PlayResX: {width}", f"PlayResY: {height}",
-        f"WrapStyle: {0 if tall else 2}",  # tall: a line too wide for the clear part breaks
-        "ScaledBorderAndShadow: yes", "", "[V4+ Styles]",
-        "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, "
-        "Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, "
-        "MarginR, MarginV, Encoding",
+    styles = [
         f"Style: Default,{look.font},{size},{ass_color(look.color)},{ass_color(look.highlight)},"
         f"{ass_color(look.outline)},{ass_color(look.outline, 0x60)},{-1 if look.bold else 0},0,0,0,100,100,0,0,1,"
-        f"{outline},{max(1, outline // 2)},{align},{margin_h},{margin_h},{clear(bottom)},1",
+        f"{outline},{max(1, outline // 2)},{align},{margin_h},{margin_h},{margin_v},1",
         # at the top left, or under captions that are up there themselves
         f"Style: Label,Arial,{round(34 * scale)},{ass_color('#FFFFFF', 0x18)},&H00FFFFFF,{ass_color('#000000', 0x30)},"
         f"&H00000000,0,0,0,0,100,100,0,0,1,{max(1, round(3 * scale))},0,{1 if look.position == 'top' else 7},"
-        f"{margin_h},{margin_h},{clear(look.position == 'top')},1",
-        "", "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
-    ])
+        f"{margin_h},{margin_h},{_clear(width, height, look.position == 'top')[1]},1",
+    ]
     hi = ass_color(look.highlight)
     events = [f"Dialogue: 0,0:00:00.00,9:59:59.00,Label,,0,0,0,,{_clean(label, False)}"] if label else []
     for cue in items:
@@ -204,7 +213,49 @@ def to_ass(items: list[Cue], look: CaptionLook, width: int, height: int, label: 
                     parts.append(f"{{\\1c{hi}}}{text}{{\\r}}" if w is current else text)
                 lines.append(" ".join(parts))
             events.append(f"Dialogue: 0,{_ass_time(start)},{_ass_time(end)},Default,,0,0,0,,{'\\N'.join(lines)}")
-    return header + "\n" + "\n".join(events) + "\n"
+    return _ass(width, height, styles, events, wrap=height > width)
+
+
+def film_look(tall: bool) -> CaptionLook:
+    """A film's subtitles: plain and small, with no spoken word picked out; bigger on a phone."""
+    return CaptionLook(size=58 if tall else 44, bold=tall, highlight="#FFFFFF", max_chars=30 if tall else 42)
+
+
+# ---------------------------------------------------------------- words over a film's picture
+
+# where they sit, as ASS counts places (a number pad), and how big, for a picture 1080 across its short side
+PLACES = {"bottom-left": 1, "bottom": 2, "bottom-right": 3, "middle": 5, "top-left": 7, "top": 8, "top-right": 9}
+SIZES = {"small": 34, "medium": 56, "large": 96}
+
+
+@dataclass
+class Text:
+    """Words over the picture for a while: a place, a name, a credit."""
+
+    text: str
+    start: float  # seconds into the film
+    length: float
+    place: str = "bottom-left"
+    size: str = "medium"
+    color: str = "#ffffff"
+
+
+def texts_ass(texts: list[Text], width: int, height: int, *, subtitled: bool = False) -> str:
+    """Words over the picture, each fading in and out; `subtitled` keeps the low ones above two lines of subtitles. The
+    Cut tab's preview draws them alike (CutPreview.tsx)."""
+    scale = min(width, height) / 1080
+    lift = round(2.5 * film_look(height > width).size * scale) if subtitled else 0
+    side = _clear(width, height, True)[0]
+    style = (f"Style: Text,Arial,{round(SIZES['medium'] * scale)},&H00FFFFFF,&H00FFFFFF,{ass_color('#000000', 0x50)},"
+             f"{ass_color('#000000', 0x90)},-1,0,0,0,100,100,0,0,1,1,1,1,{side},{side},0,1")
+    events = []
+    for t in texts:
+        size, low = SIZES[t.size] * scale, t.place.startswith("bottom")
+        words = "\\N".join(_clean(line, False) for line in t.text.splitlines())
+        events.append(f"Dialogue: 0,{_ass_time(t.start)},{_ass_time(t.start + t.length)},Text,,0,0,"
+                      f"{_clear(width, height, low)[1] + (lift if low else 0)},,{{\\an{PLACES[t.place]}\\fs{round(size)}"
+                      f"\\1c{ass_color(t.color)}\\bord{size / 24:.1f}\\shad{size / 24:.1f}\\fad(250,250)}}{words}")
+    return _ass(width, height, [style], events, wrap=True)
 
 
 async def burn_captions(src: Path, ass_text: str, dest: Path, workdir: Path) -> None:

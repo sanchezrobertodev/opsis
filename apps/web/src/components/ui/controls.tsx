@@ -65,15 +65,19 @@ export function Segmented<T extends string | number>({
   onChange,
   label,
   render,
+  columns,
 }: {
   value: T | undefined;
   options: readonly T[];
   onChange: (v: T) => void;
   label: string;
   render?: (v: T) => React.ReactNode;
+  /** Even rows of this many, for more options than one row holds. */
+  columns?: number;
 }) {
   return (
-    <div role="radiogroup" aria-label={label} className="flex flex-wrap gap-1 rounded-[var(--radius-control)] bg-bay p-1">
+    <div role="radiogroup" aria-label={label} style={columns ? { gridTemplateColumns: `repeat(${columns}, 1fr)` } : undefined}
+         className={cn("gap-1 rounded-[var(--radius-control)] bg-bay p-1", columns ? "grid" : "flex flex-wrap")}>
       {options.map((opt) => {
         const selected = opt === value;
         return (

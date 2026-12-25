@@ -14,6 +14,7 @@ import anyio
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from studio.cinema.subtitles import Spoken, film_cues
 from studio.db.base import uuid7
 from studio.db.models import Asset, Element, ElementAsset, PipelineRun, PipelineStep
 from studio.director.elements import UNATTACHED_VIEWS, identities
@@ -21,7 +22,17 @@ from studio.domain.derived import frame_of, save_derived
 from studio.domain.enums import AssetKind, AssetSource
 from studio.faceless.catalog import CaptionLook, get_catalog
 from studio.media.assemble import Block, assemble_episode, frame_size
-from studio.media.captions import burn_captions, cues, fit_words, line_cues, place_words, to_ass, to_srt
+from studio.media.captions import (
+    Text,
+    burn_captions,
+    cues,
+    film_look,
+    fit_words,
+    line_cues,
+    place_words,
+    to_ass,
+    to_srt,
+)
 from studio.media.ffmpeg import ffmpeg, probe
 from studio.media.ops import concat_clips
 from studio.media.speech import join_speech
@@ -273,13 +284,20 @@ async def narrated_cut(session: AsyncSession, run: PipelineRun, step: PipelineSt
 
 async def captions(session: AsyncSession, run: PipelineRun, step: PipelineStep) -> dict[str, Any]:
     """Burn captions into a narrated cut from the narration's word timings; also keep them as an SRT. `label`: small
-    words kept in a corner too, or alone when no `voices` are given."""
+    words kept in a corner too, or alone when no `voices` are given. A film says its `speech` instead, and may want only
+    the SRT (`burn` false)."""
     inp = step.input
     (video,) = await _assets(session, run, [inp["video"]])
     voices = await _assets(session, run, inp.get("voices", []))
     style = get_catalog().style(inp.get("style", ""))
     look = style.caption if style else CaptionLook()
-    if inp.get("sung"):  # a song: its lines, each in its share of the section after the bar of lead-in
+    burn = inp.get("burn", True)
+    if "speech" in inp:
+        tall = (video.height or 0) > (video.width or 0)
+        look = film_look(tall)
+        items, _ = await film_cues(session, run.user_id, [Spoken.model_validate(s) for s in inp["speech"]], tall=tall)
+        burn = burn and bool(items)  # nothing said: the film is as it was
+    elif inp.get("sung"):  # a song: its lines, each in its share of the section after the bar of lead-in
         lead = float(inp.get("lead_in") or 0)
         items = line_cues([(t + lead, t + _seconds(v), lines)
                            for v, t, lines in zip(voices, inp["starts"], inp["sung"], strict=True)],
@@ -298,9 +316,10 @@ async def captions(session: AsyncSession, run: PipelineRun, step: PipelineStep) 
     work.mkdir(parents=True)
     try:
         dest = work / "captioned.mp4"
-        await burn_captions(storage.path_for(video.storage_key),
-                            to_ass(items, look, video.width or 1920, video.height or 1080, inp.get("label", "")),
-                            dest, work)
+        if burn:
+            await burn_captions(storage.path_for(video.storage_key),
+                                to_ass(items, look, video.width or 1920, video.height or 1080, inp.get("label", "")),
+                                dest, work)
         title = inp.get("title") or video.title or run.title
         srt = None
         if items:
@@ -309,6 +328,8 @@ async def captions(session: AsyncSession, run: PipelineRun, step: PipelineStep) 
             srt = await save_derived(session, run.user_id, srt_path, kind=AssetKind.subtitle, source=AssetSource.pipeline,
                                      title=f"Captions: {title}", parents=[(video.id, "captions_for")],
                                      pipeline_run_id=run.id, metadata={"cues": len(items)})
+        if not burn:
+            return {"asset_id": str(video.id), "subtitle_asset_id": str(srt.id) if srt else None}
         out = await save_derived(session, run.user_id, dest, kind=AssetKind.video, source=AssetSource.pipeline,
                                  title=title, pipeline_run_id=run.id,
                                  parents=[(video.id, "captioned_from"), *([(srt.id, "captions")] if srt else [])],
@@ -439,8 +460,8 @@ async def keep_background(session: AsyncSession, run: PipelineRun, step: Pipelin
 
 
 async def timeline_cut(session: AsyncSession, run: PipelineRun, step: PipelineStep) -> dict[str, Any]:
-    """The film: takes and title cards in order, each trimmed, with cuts or fades between them, and the dialogue,
-    music and SFX tracks mixed under them. Older runs list plain `clips`."""
+    """The film: takes and title cards in order, each trimmed, with cuts or transitions between them, words over the
+    picture, and the dialogue, music and SFX tracks mixed under them. Older runs list plain `clips`."""
     inp = step.input
     entries = inp.get("items") or [{"take": c} for c in inp.get("clips", [])]
     takes = [e["take"] for e in entries if e.get("take")]
@@ -453,13 +474,13 @@ async def timeline_cut(session: AsyncSession, run: PipelineRun, step: PipelineSt
     for e in entries:
         if t := e.get("take"):
             items.append(Clip(storage.path_for(by_id[t["asset_id"]].storage_key), t.get("trim_in", 0.0),
-                              t.get("trim_out"), t.get("transition", "cut"), t.get("volume", 1.0)))
+                              t.get("trim_out"), t.get("transition", "cut"), t.get("volume", 1.0), t.get("grade")))
         else:
             c = e["card"]
             items.append(Card(c["text"], c.get("subtext", ""), c.get("duration", 3.0), c.get("background", "#0d0e10"),
                               c.get("color", "#f2efe8"), c.get("transition", "fade")))
-    if items and items[0].transition == "fade":
-        items[0].transition = "cut"  # nothing to fade from
+    if items:
+        items[0].transition = "cut"  # nothing to come from
     sounds = [Sound(storage.path_for(by_id[a["asset_id"]].storage_key), a["track"], a.get("start", 0.0),
                     a.get("trim_in", 0.0), a.get("length"), a.get("volume", 1.0), a.get("fade_in", 0.0),
                     a.get("fade_out", 0.0)) for a in sounds_in]
@@ -467,7 +488,8 @@ async def timeline_cut(session: AsyncSession, run: PipelineRun, step: PipelineSt
     try:
         dest = work / "film.mp4"
         plan = await cut_film(items, dest, work, fade=inp.get("fade_seconds", 0.5), sounds=sounds,
-                              duck_music=inp.get("duck_music", True), aspect=inp.get("aspect_ratio"))
+                              duck_music=inp.get("duck_music", True), aspect=inp.get("aspect_ratio"),
+                              texts=[Text(**t) for t in inp.get("texts", [])], subtitled=inp.get("subtitled", False))
         film = await save_derived(
             session, run.user_id, dest, kind=AssetKind.video, source=AssetSource.pipeline,
             title=inp.get("title") or run.title, pipeline_run_id=run.id,

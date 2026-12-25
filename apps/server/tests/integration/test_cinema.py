@@ -847,6 +847,15 @@ async def test_dialogue_is_voiced_and_lip_synced_on_models_that_dont(client, in_
     track = steps["track[sone]"]["output"]["asset_id"]
     assert dialogue["shot_key"] == "sone" and dialogue["asset"]["id"] == track and dialogue["lip_synced"] is True
     assert abs(dialogue["asset"]["duration_ms"] - track_ms) < 50  # joined audio knows its length
+    # and for its subtitles: each line's own word times, where the track has the line
+    told = (await client.post(f"/projects/{pid}/subtitles", json={"speech": [{"asset_id": track, "start": 2.0}]})).json()
+    assert told["untimed"] == 0
+    said = [" ".join(told_line["text"].split()) for told_line in told["cues"]]
+    first = [w["text"] for w in lines[0]["metadata"]["alignment"]["words"]]
+    second = next(c for c in told["cues"] if not " ".join(first).startswith(c["text"].replace("\n", " ")))
+    assert " ".join(said) == " ".join([*first, *(w["text"] for w in lines[1]["metadata"]["alignment"]["words"])])
+    assert told["cues"][0]["start"] == 2.0
+    assert second["start"] == pytest.approx(2.0 + lines[0]["duration_ms"] / 1000 + 0.35, abs=0.02)
     # a raw take still finds the shot's track among the run's outputs
     doc["scenes"][0]["shots"][0]["take_asset_id"] = raw
     assert (await client.put(f"/projects/{pid}", json={"version": 2, "document": doc})).status_code == 200
@@ -876,13 +885,14 @@ async def test_dialogue_is_voiced_and_lip_synced_on_models_that_dont(client, in_
         assert (await client.put(f"/projects/{pid}", json={"version": version, "document": doc})).status_code == 200
         (dialogue,) = (await client.get(f"/projects/{pid}/dialogue")).json()
         assert dialogue["asset"]["id"] == track and dialogue["lip_synced"] is lip_synced, model
-    # sounds added around the speech keep it in the take: no track, or it would be heard twice
+    # sounds added around the speech keep it in the take: a track of it would be heard twice
     run = await start(client, "cinema_edit", project_id=pid, shot_key="sone", take_asset_id=synced, model_id="mirelo-sfx-2.1")
     await drain(in_memory_queue)
     doc["scenes"][0]["shots"][0]["take_asset_id"] = (await get(client, run["id"]))["output"]["asset_id"]
     version = (await client.get(f"/projects/{pid}")).json()["version"]
     assert (await client.put(f"/projects/{pid}", json={"version": version, "document": doc})).status_code == 200
-    assert (await client.get(f"/projects/{pid}/dialogue")).json() == []
+    (dialogue,) = (await client.get(f"/projects/{pid}/dialogue")).json()
+    assert dialogue["asset"]["id"] == track and dialogue["mixed"] is True and dialogue["lip_synced"] is False
     assert set(await made_by(client, pid, "sone")) >= {"sound", "edit", "lipsync"}
 
     # a part joined before it moves the speech later: the shot keeps it in its own sound and offers no track

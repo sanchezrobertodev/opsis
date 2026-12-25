@@ -2,13 +2,16 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Asset } from "./api.ts";
 import type { CinemaDoc, Shot, Take } from "./cinema.ts";
-import { fitLength, lengthsOf, libraryPicks, restoreScene, restoreShot, trimsFor, withDeleted, withPicks } from "./cut.ts";
+import { cutOf, exportInput, fitLength, lengthsOf, libraryPicks, placeTexts, restoreScene, restoreShot, sequence, speechOf,
+         textAt, trimsFor, withDeleted, withPicks } from "./cut.ts";
 
 const shot = (id: string, action = id) => ({ id, action }) as Shot;
-const film = (scenes: [string, ...string[]][], items: string[] = [], audio: string[] = []) => ({
+/** `tied`: the shots with a sound and words of their own in the cut. */
+const film = (scenes: [string, ...string[]][], items: string[] = [], tied: string[] = []) => ({
   scenes: scenes.map(([id, ...shots]) => ({ id, heading: id, summary: "", shots: shots.map((s) => shot(s)) })),
   cut: { items: items.map((s) => ({ id: `i-${s}`, shot_id: s, volume: 1 })), duck_music: true, fade_seconds: 0.5,
-         audio: audio.map((s) => ({ id: `a-${s}`, shot_id: s, track: "dialogue" })) },
+         audio: tied.map((s) => ({ id: `a-${s}`, shot_id: s, track: "dialogue" })),
+         texts: tied.map((s) => ({ id: `t-${s}`, shot_id: s, text: s })) },
 }) as unknown as CinemaDoc;
 const shots = (d: CinemaDoc) => d.scenes.map((sc) => [sc.id, ...sc.shots.map((s) => s.id)]);
 const items = (d: CinemaDoc) => d.cut!.items.map((i) => i.shot_id);
@@ -32,13 +35,14 @@ test("a deleted scene goes back to its place with the shots it had, not ones del
   assert.deepEqual(out.cut!.audio.map((a) => a.shot_id), ["s2", "s5"]);
 });
 
-test("a deleted shot goes back to its place, with its item and sound in the cut", () => {
+test("a deleted shot goes back to its place, with its item, sound and words in the cut", () => {
   const before = film([["a", "s1", "s2"], ["b", "s3"]], ["s3", "s2", "s1"], ["s2", "s3"]);
   const saved = film([["a", "s1"], ["b", "s3"]], ["s3", "s1"], ["s3"]); // a save drops them with the shot
   const out = restoreShot(saved, before, "s2");
   assert.deepEqual(shots(out), [["a", "s1", "s2"], ["b", "s3"]]);
   assert.deepEqual(items(out), ["s3", "s2", "s1"]);
   assert.deepEqual(out.cut!.audio.map((a) => a.id), ["a-s2", "a-s3"]);
+  assert.deepEqual(out.cut!.texts.map((t) => t.id), ["t-s2", "t-s3"]);
   // before the save, the cut still lists them: nothing doubles
   assert.deepEqual(items(restoreShot({ ...before, scenes: saved.scenes }, before, "s2")), ["s3", "s2", "s1"]);
 });
@@ -95,4 +99,52 @@ test("a shot's trims stay for another take only where they fit it", () => {
   assert.deepEqual(trimsFor(trimmed, clip(3)), { trim_in: 0, trim_out: null });
   assert.deepEqual(trimsFor({ ...trimmed, trim_out: null }, clip(1)), { trim_in: 0, trim_out: null });
   assert.deepEqual(trimsFor(trimmed, undefined), { trim_in: 1, trim_out: 4 });
+});
+
+/** Three takes of 4 s, the second coming in through black over half a second, with a card before the third. */
+function cutFilm(cut: object = {}, own: Record<string, object> = {}) {
+  const doc = film([["a", "s1", "s2", "s3"]]);
+  doc.scenes[0].shots.forEach((s) => Object.assign(s, { take_asset_id: `v-${s.id}`, trim_in: 0, trim_out: null, transition: "cut",
+                                                        lines: [], ...own[s.id] }));
+  Object.assign(doc.scenes[0].shots[1], { transition: "black" });
+  const items = [["s1"], ["s2"], [null, 1], ["s3"]].map(([shot_id, card]) => ({
+    id: `i-${shot_id ?? "card"}`, shot_id, volume: 1, ...(card && { card: { text: "Later", duration: 1, transition: "cut" } }) }));
+  Object.assign(doc, { settings: { aspect_ratio: "16:9" }, cut: { items, audio: [], duck_music: true, fade_seconds: 0.5, ...cut } });
+  const clips = new Map(["s1", "s2", "s3"].map((s) => [`v-${s}`, { id: `v-${s}`, duration_ms: 4000, has_audio: true } as Asset]));
+  return { doc, cut: cutOf(doc), ...sequence(doc, clips) };
+}
+
+test("words over the picture show for as long as their shot does, and move with it", () => {
+  const text = { text: "Harbour", length: 3, place: "bottom-left", size: "medium", color: "#ffffff" };
+  const texts = [{ ...text, id: "tied", start: 2.5, shot_id: "s2" }, { ...text, id: "loose", start: 11 },
+                 { ...text, id: "gone", start: 0, shot_id: "s9" }, { ...text, id: "past", start: 13, shot_id: null }];
+  const { cut, entries, frames, doc } = cutFilm({ texts });
+  assert.deepEqual([entries.map((e) => e.start), frames], [[0, 84, 180, 204], 300]); // 12 frames shared by the first two
+  assert.deepEqual(placeTexts(cut, entries).map((t) => [t.text.id, t.from, t.frames]),
+                   [["tied", 144, 36], ["loose", 264, 36]]); // to the end of its shot, and of the film
+  assert.deepEqual((exportInput("p", "Film", doc, entries).texts ?? []).map((t) => [t.start, t.length]), [[6, 1.5], [11, 1.5]]);
+  assert.equal("texts" in exportInput("p", "Film", cutFilm().doc, entries), false); // an export without any is as it was
+
+  assert.deepEqual(textAt(entries, 3.5, true), { start: 0, shot_id: "s2" }); // where two overlap, the one coming in
+  assert.deepEqual(textAt(entries, 4.2, true).shot_id, "s2");
+  assert.ok(Math.abs(textAt(entries, 4.2, true).start - 0.7) < 1e-9);
+  assert.deepEqual(textAt(entries, 8, true), { start: 8, shot_id: null }); // nothing to move with over a card
+  assert.deepEqual(textAt(entries, 4.2, false), { start: 4.2, shot_id: null });
+});
+
+test("subtitles say what's heard: the dialogue track, else a take's own speech or its shot's lines", () => {
+  const track = { id: "a1", track: "dialogue", asset_id: "voice", shot_id: "s1", start: 0, trim_in: 0, length: null, volume: 1 };
+  const lines = { lines: [{ who: "nova", text: " Who goes there? " }, { who: "", text: " " }] };
+  const { cut, entries } = cutFilm({ audio: [track, { ...track, id: "a2", track: "music", shot_id: null }] },
+                                   { s1: lines, s2: { ...lines, trim_in: 1 }, s3: lines });
+  const said = (heard: object[]) => speechOf(cut, entries, heard as never).map((s) =>
+    [s.asset_id ?? s.lines, s.start, s.trim_in, s.length, ...(s.take_length ? [s.take_length] : [])]);
+  const heard = (shot_key: string, how: object) => ({ shot_key, asset: { id: `speech-${shot_key}` }, lip_synced: false, mixed: false, ...how });
+  // a trimmed take leaves out what's said in the part that's gone, so its length in full goes along
+  assert.deepEqual(said([]), [["voice", 0, 0, 4], [["Who goes there?"], 3.5, 1, 3, 4], [["Who goes there?"], 7.5, 0, 4, 4]]);
+  assert.deepEqual(said([heard("s1", { lip_synced: true }), heard("s2", { lip_synced: true }), heard("s3", { mixed: true })]),
+                   [["voice", 0, 0, 4], ["speech-s2", 3.5, 1, 3], ["speech-s3", 7.5, 0, 4]]);
+  assert.deepEqual(said([heard("s2", {}), heard("s3", {})]), [["voice", 0, 0, 4]]); // speech the takes don't carry
+  entries[1].item.volume = 0; // a muted take says nothing
+  assert.deepEqual(said([]).length, 2);
 });
