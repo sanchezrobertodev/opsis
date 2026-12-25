@@ -10,7 +10,7 @@ from decimal import Decimal
 from typing import Any
 
 from pydantic import ValidationError
-from sqlalchemy import and_, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from studio.budget import guard, modes
@@ -358,6 +358,11 @@ async def create_generation(session: AsyncSession, user_id: uuid.UUID, body: Cre
         project = await session.get(Project, body.project_id)
         if project is None or project.user_id != user_id or project.deleted_at is not None:
             raise GenerationRequestError([f"project {body.project_id} not found"])
+    for m in body.media:
+        # two asked for at once would each find it unfinished; the lock goes when this take is committed
+        if m.get("role") == "draft" and not await session.scalar(
+                select(func.pg_try_advisory_xact_lock(func.hashtext(f"finish:{m['asset_id']}")))):
+            raise GenerationRequestError(["that draft is being finished already"])
     reg = get_registry()
     p = await plan(session, user_id, body, reg)
     if p.chosen is None:

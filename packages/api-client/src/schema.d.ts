@@ -5353,6 +5353,11 @@ export interface components {
              * @description The take this one was made from
              */
             parent_asset_id?: string | null;
+            /**
+             * Lip Sync
+             * @description What was said over a lip-synced take, and how: another take with the same one says the same
+             */
+            lip_sync?: string | null;
             /** Output Type */
             output_type: string;
             /** Status */

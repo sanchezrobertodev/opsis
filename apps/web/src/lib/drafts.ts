@@ -22,7 +22,8 @@ export function inFull(picked: string | null, takes: Take[]): { until: string; w
   if (!draft) return null;
   const from = (parent: string | undefined, by: string) => takes.filter((t) => parent && t.made_by === by && t.parent_asset_id === parent);
   const full = from(under!.asset!.id, "finish");
-  const last = under === take ? full : full.flatMap((t) => from(t.asset?.id, "lipsync"));
+  // the same lines, that is: others said over the same draft are another take's
+  const last = under === take ? full : full.flatMap((t) => from(t.asset?.id, "lipsync")).filter((t) => t.lip_sync === take!.lip_sync);
   return { until: draft.until, working: [...full, ...last].some((t) => !SETTLED.includes(t.status)),
            made: last.find((t) => t.asset)?.asset ?? undefined };
 }

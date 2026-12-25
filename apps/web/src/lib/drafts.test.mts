@@ -5,8 +5,9 @@ import type { Take } from "./cinema.ts";
 import { inFull } from "./drafts.ts";
 
 const UNTIL = "2027-01-07T12:00:00Z";
-const take = (id: string, made_by = "model", parent: string | null = null, draft = false, status = "succeeded") => ({
+const take = (id: string, made_by = "model", parent: string | null = null, draft = false, status = "succeeded", said = "hello") => ({
   generation_id: `g-${id}`, shot_key: "sone", made_by, parent_asset_id: parent, output_type: "video", status,
+  lip_sync: made_by === "lipsync" ? said : null,
   asset: status === "succeeded" ? { id, metadata: draft ? { draft: { id: "at-the-provider", until: UNTIL } } : {} } : null,
 }) as unknown as Take;
 
@@ -27,4 +28,8 @@ test("lines lip-synced onto a draft are said again over the finished clip", () =
   assert.deepEqual(inFull("said", full), { until: UNTIL, working: false, made: undefined }); // its lines are missing still
   assert.equal(inFull("said", [take("y", "lipsync", "full", false, "queued"), ...full])?.working, true);
   assert.equal(inFull("said", [take("whole", "lipsync", "full"), ...full])?.made?.id, "whole");
+  // other lines over the same draft: neither stands in for the other
+  const both = [take("whole", "lipsync", "full"), take("other", "lipsync", "draft", false, "succeeded", "goodbye"), ...full];
+  assert.deepEqual(inFull("other", both), { until: UNTIL, working: false, made: undefined });
+  assert.equal(inFull("said", both)?.made?.id, "whole");
 });
