@@ -423,8 +423,9 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
   its typical size (`llm/pricing.py:TYPICAL_CALLS`) on the model Settings picks. That's in `estimate_usd` only while
   Claude is live (its charges count against the run cap), always in `live_estimate_usd`, and shown as `claude_usd` /
   `claude_live_usd`. A new Claude step needs its purpose in `TYPICAL_CALLS` and in its recipe's `claude_calls`.
-- Revising a run while a checkpoint waits updates that checkpoint's question in place; it keeps waiting. A question about
-  something being made again stays on screen but can't be answered until the new one is in.
+- Revising a run while a checkpoint waits updates that checkpoint's question in place, before the next advance, so an
+  answer given right after an edit is about the edit; it keeps waiting. A question about something being made again stays
+  on screen but can't be answered until the new one is in.
 - One take (or the posting texts) again (`POST /pipelines/{id}/steps/{key}/redo`, `engine.redo_step`): with the same words, with others (`prompt`;
   `_edited` in the step's input records the plan's, and the edit holds while the plan's stay the same), or `earlier`, the
   take before it. What a new take replaces is set aside in the step's `_was` (one back): it comes back for free when

@@ -55,6 +55,11 @@ async def test_stills_episode_from_a_topic(client, in_memory_queue):
     assert steps["review"]["status"] == "waiting" and "plan" not in steps  # finished work is kept, nothing reruns
     assert "post" not in steps  # it's written from the script that's approved
 
+    # approved before the worker got to another edit: that's still the script it's about
+    edited = "The keeper climbed the stairs. She lit the lamp one last time. Then she went home."
+    r = await client.post(f"/pipelines/{run['id']}/revise", json={"input": {**waiting["input"], "script": edited,
+                                                                          "title": "The last lamp"}})
+    assert r.status_code == 200, r.text
     await answer(client, run["id"], "review", "approve")
     await drain(in_memory_queue)
     waiting = await get(client, run["id"])
