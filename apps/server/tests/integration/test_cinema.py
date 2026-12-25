@@ -442,6 +442,9 @@ async def test_one_moment_of_a_take_changes_and_the_rest_stays(client, in_memory
     assert moment["live_estimate_usd"] == pytest.approx(whole["live_estimate_usd"] * 3 / 5, rel=0.05)
     assert (await priced(start_s=1, end_s=3))["errors"] == [
         "Kling 4.0: Clip to edit must be at least 3 s; this one is 2.0 s"]
+    # words the video model won't take are turned away before the frame they'd change is paid for
+    assert (await priced(model_id="runway-aleph-2", frame_at=2, prompt="Rain. " * 200))["errors"] == [
+        "Runway Aleph 2: prompt exceeds 1000 characters"]
 
     run = await start(client, "cinema_edit", **body, start_s=1, end_s=4)
     await drain(in_memory_queue)
@@ -455,6 +458,11 @@ async def test_one_moment_of_a_take_changes_and_the_rest_stays(client, in_memory
     new = takes["moment_edit"]
     assert new["asset"]["id"] == done["output"]["asset_id"] and new["parent_asset_id"] == take
     assert abs(new["asset"]["duration_ms"] - 5000) < 60
+    # what changing it cost still counts as the shot's
+    async with session_scope() as s:
+        await bill(s, next(x["generation_id"] for x in done["steps"] if x["key"] == "edit"), "0.94")
+        await s.commit()
+    assert (await client.get(f"/projects/{pid}/spend")).json() == {"total_usd": 0.94, "shots": {"sone": 0.94}}
 
     late = await start(client, "cinema_edit", **body, start_s=20, end_s=24)
     await drain(in_memory_queue)
@@ -500,6 +508,18 @@ async def test_a_take_follows_a_changed_frame_once_its_seen(client, in_memory_qu
     clip, frame = [(await client.get(f"/assets/{steps[k]['output']['asset_id']}")).json() for k in ("part", "fitted")]
     assert (clip["width"], clip["height"]) == (frame["width"], frame["height"])
     assert (await made_by(client, pid, "sone"))["moment_edit"]["parent_asset_id"] == take
+
+
+async def bill(session, generation_id: str, usd: str, attempt_no: int = 100) -> dict:
+    """A charge in the ledger for one more attempt at a take; returns whose it is, for other entries."""
+    g = await session.get(Generation, uuid.UUID(generation_id))
+    attempt = GenerationAttempt(generation_id=g.id, attempt_no=attempt_no, route_id="test-route", provider="test",
+                                status=AttemptStatus.failed)
+    session.add(attempt)
+    await session.flush()
+    whose = {"user_id": g.user_id, "generation_attempt_id": attempt.id}
+    session.add(SpendLedger(**whose, entry_type=LedgerEntry.charge, amount_usd=Decimal(usd)))
+    return whose
 
 
 async def film_two_takes(client, queue, pid: str) -> tuple[str, str]:
@@ -832,12 +852,16 @@ async def test_dialogue_is_voiced_and_lip_synced_on_models_that_dont(client, in_
     assert (await client.put(f"/projects/{pid}", json={"version": 3, "document": doc})).status_code == 200
     (dialogue,) = (await client.get(f"/projects/{pid}/dialogue")).json()
     assert dialogue["asset"]["id"] == track and dialogue["lip_synced"] is True
-    # so does an edit of it, and a new soundtrack in place of its own leaves the track to play over it
-    for model, lip_synced in (("kling-4.0", True), ("kling-video-to-audio", False)):
-        run = await start(client, "cinema_edit", project_id=pid, shot_key="sone", take_asset_id=synced, model_id=model,
-                          prompt="Rain on the glass")
+    # so does an edit of it, and a new soundtrack in place of its own leaves the track to play over it, even once
+    # sounds are added to that one
+    made = {}
+    for model, of, lip_synced in (("kling-4.0", None, True), ("kling-video-to-audio", None, False),
+                                  ("mirelo-sfx-2.1", "kling-video-to-audio", False)):
+        run = await start(client, "cinema_edit", project_id=pid, shot_key="sone", take_asset_id=made.get(of, synced),
+                          model_id=model, prompt="Rain on the glass")
         await drain(in_memory_queue)
-        doc["scenes"][0]["shots"][0]["take_asset_id"] = (await get(client, run["id"]))["output"]["asset_id"]
+        made[model] = (await get(client, run["id"]))["output"]["asset_id"]
+        doc["scenes"][0]["shots"][0]["take_asset_id"] = made[model]
         version = (await client.get(f"/projects/{pid}")).json()["version"]
         assert (await client.put(f"/projects/{pid}", json={"version": version, "document": doc})).status_code == 200
         (dialogue,) = (await client.get(f"/projects/{pid}/dialogue")).json()
@@ -890,18 +914,10 @@ async def test_the_estimate_and_the_spend_split_by_shot(client, in_memory_queue)
     async with session_scope() as s:
         for n, (key, usd) in enumerate((("take[sone:1]", "0.50"), ("lip[sone:1]", "0.25"), ("take[stwo:1]", "0.40"),
                                         ("take[stwo:1]", "0.60"))):
-            g = await s.get(Generation, uuid.UUID(steps[key]["generation_id"]))
-            attempt = GenerationAttempt(generation_id=g.id, attempt_no=100 + n, route_id="test-route",
-                                        provider="test", status=AttemptStatus.failed)
-            s.add(attempt)
-            await s.flush()
-            s.add(SpendLedger(user_id=g.user_id, entry_type=LedgerEntry.charge, amount_usd=Decimal(usd),
-                              generation_attempt_id=attempt.id))
+            whose = await bill(s, steps[key]["generation_id"], usd, 100 + n)
             # a settled reservation isn't spend (and an open one would hold the test user's daily cap)
-            s.add(SpendLedger(user_id=g.user_id, entry_type=LedgerEntry.reservation, amount_usd=Decimal("9"),
-                              generation_attempt_id=attempt.id))
-            s.add(SpendLedger(user_id=g.user_id, entry_type=LedgerEntry.release, amount_usd=Decimal("-9"),
-                              generation_attempt_id=attempt.id))
+            s.add(SpendLedger(**whose, entry_type=LedgerEntry.reservation, amount_usd=Decimal("9")))
+            s.add(SpendLedger(**whose, entry_type=LedgerEntry.release, amount_usd=Decimal("-9")))
         await s.commit()
     spend = (await client.get(f"/projects/{pid}/spend")).json()
     assert spend["shots"]["sone"] == pytest.approx(0.75) and spend["shots"]["stwo"] == pytest.approx(1.0)

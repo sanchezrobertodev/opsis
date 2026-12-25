@@ -78,7 +78,8 @@ async def cut_moment(src: Path, dest: Path, start: float, end: float) -> float:
     fps, (width, height) = info.fps or 24, _size(info)
     first, last, _ = moment(info, start, end)
     vf = f"fps={fps:.3f},trim=start_frame={first}:end_frame={last},setpts=PTS-STARTPTS,scale={width}:{height},setsar=1"
-    await ffmpeg("-i", str(src), "-vf", vf, "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "14",
+    # -r: without it ffmpeg 7 drops the last frame's length, so the part measures a frame short
+    await ffmpeg("-i", str(src), "-vf", vf, "-r", f"{fps:.3f}", "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "14",
                  "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(dest))
     return first / fps
 

@@ -1055,11 +1055,11 @@ class CinemaExtendRecipe(Recipe):
         spec = reg.models[inp.model_id]
         mode, params = self._video(inp, spec)
         if inp.side == "after":
-            return [PlannedJob(spec.id, mode.id, params, ("start_image",))]
+            return [PlannedJob(spec.id, mode.id, params, ("start_image",), prompt_chars=len(inp.prompt))]
         image = reg.models[inp.image_model_id]
         img_mode, role = ref_image(image)
-        return [PlannedJob(image.id, img_mode.id, {}, (role,)),
-                PlannedJob(spec.id, mode.id, params, ("start_image", "end_image"))]
+        return [PlannedJob(image.id, img_mode.id, {}, (role,), prompt_chars=len(lead_frame_prompt(inp.prompt))),
+                PlannedJob(spec.id, mode.id, params, ("start_image", "end_image"), prompt_chars=len(inp.prompt))]
 
     def plan(self, inp: CinemaExtendInput, settled: Settled, reg: Registry) -> list[StepSpec]:
         spec = reg.models[inp.model_id]
@@ -1193,10 +1193,10 @@ class CinemaEditRecipe(Recipe):
         if inp.frame_at is not None:
             image = reg.models[inp.image_model_id]
             img_mode, role = ref_image(image)
-            jobs.append(PlannedJob(image.id, img_mode.id, {}, (role,)))
+            jobs.append(PlannedJob(image.id, img_mode.id, {}, (role,), prompt_chars=len(changed_frame_prompt(inp.prompt))))
             roles.append("edit_frame")
         part = (("input_video", inp.end_s - inp.start_s),) if inp.moment else ()  # type: ignore[operator]
-        return [*jobs, PlannedJob(spec.id, mode.id, dict(inp.params), tuple(roles),
+        return [*jobs, PlannedJob(spec.id, mode.id, dict(inp.params), tuple(roles), prompt_chars=len(inp.prompt),
                                   media=(("input_video", str(inp.take_asset_id)),), planned_seconds=part)]
 
     def plan(self, inp: CinemaEditInput, settled: Settled, reg: Registry) -> list[StepSpec]:

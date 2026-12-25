@@ -599,7 +599,7 @@ async def _speech_in(session: AsyncSession, user: User,
             break
         meta = current.metadata_ or {}
         parent = meta.get("parent_asset_id")
-        if meta.get("made_by") == "extend_before":
+        if meta.get("made_by") == "extend_before" and sound == "same":
             sound = "inside"
         if current.generation_id is not None:
             g = await session.get(Generation, current.generation_id)
@@ -608,8 +608,11 @@ async def _speech_in(session: AsyncSession, user: User,
                 return (uuid.UUID(audio) if _is_uuid(audio) else None), sound
             parent = given.get("input_video")
             spec = get_registry().model(g.model_id) if g is not None else None
-            if sound == "same" and spec and (mode := spec.mode(g.mode)) and "add_sound" in mode.ops:
-                sound = "inside" if "keeps-speech" in spec.tags else "replaced"
+            if spec and (mode := spec.mode(g.mode)) and "add_sound" in mode.ops:
+                if "keeps-speech" not in spec.tags:
+                    sound = "replaced"  # gone, whatever was made from this take since
+                elif sound == "same":
+                    sound = "inside"
         if not parent or not _is_uuid(parent):
             break
         current = await session.get(Asset, uuid.UUID(parent))
@@ -662,7 +665,7 @@ async def list_dialogue(project_id: uuid.UUID, session: AsyncSession = Depends(g
 class SpendOut(BaseModel):
     total_usd: float = Field(description="Every generation made for the film, including whole-scene takes")
     shots: dict[str, float] = Field(description="Spent per shot id, for generations made for one shot (frames, takes, "
-                                                "voiced lines, lip syncs, extends and edits)")
+                                                "voiced lines, lip syncs, extends and edits, their in-between steps too)")
 
 
 @router.get("/{project_id}/spend", response_model=SpendOut)
@@ -670,15 +673,18 @@ async def project_spend(project_id: uuid.UUID, session: AsyncSession = Depends(g
                         user: User = Depends(current_user)) -> SpendOut:
     """What the film's generations have cost so far: every charge in the spend ledger for their attempts, so
     attempts a provider billed and then failed (or that failed over to another route) count too. Jobs still
-    running count once they settle."""
+    running count once they settle. What a run makes on the way to a shot's take (a changed moment, a redrawn frame)
+    isn't a take, so it names no shot itself: its run does."""
     p = await _project(session, user, project_id)
+    shot = func.coalesce(Generation.shot_key, PipelineRun.input["shot_key"].astext).label("shot")
     rows = (await session.execute(
-        select(Generation.shot_key, func.sum(SpendLedger.amount_usd))
+        select(shot, func.sum(SpendLedger.amount_usd))
         .join(GenerationAttempt, GenerationAttempt.generation_id == Generation.id)
         .join(SpendLedger, SpendLedger.generation_attempt_id == GenerationAttempt.id)
+        .outerjoin(PipelineRun, PipelineRun.id == Generation.group_id)
         .where(Generation.project_id == p.id, Generation.user_id == user.id, SpendLedger.user_id == user.id,
                SpendLedger.entry_type.in_(SPENT))
-        .group_by(Generation.shot_key))).all()
+        .group_by("shot"))).all()
     shots = {key: float(usd) for key, usd in rows if key and usd}
     return SpendOut(total_usd=float(sum((usd for _, usd in rows if usd), start=0)), shots=shots)
 

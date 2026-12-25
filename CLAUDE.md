@@ -769,7 +769,7 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
 - Storyboard: cards drag with dnd-kit (pointer on the card, keyboard on its handle; `lib/cinema.ts:moveShot`), and
   shots duplicate and split there too (a filmed shot's take is shared: the parts' trims meet at the split). Cost
   badges come from one `cinema_takes` estimate split by shot (`PlannedJob.key` -> `RunEstimateOut.by_key`) and from
-  `GET /projects/{id}/spend` (charged costs per `shot_key`).
+  `GET /projects/{id}/spend` (charged costs per `shot_key`; a step on the way to a take counts for its run's shot).
 - `POST /projects/{id}/plan` asks Claude (Opus) for scenes and shots in the director's vocabulary; unknown ids are
   dropped and nothing is saved until the editor applies the proposal.
 - Keeping faces the same: the plan also proposes people who recur but aren't in the cast (`characters`: handle, name,
