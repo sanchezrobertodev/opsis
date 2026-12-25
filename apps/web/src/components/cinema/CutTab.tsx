@@ -1,32 +1,20 @@
 "use client";
 
-import type { PlayerRef } from "@remotion/player";
 import { Clapperboard } from "lucide-react";
-import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { type Asset, mediaUrl } from "@/lib/api";
+import { useCallback, useMemo, useState } from "react";
+import type { Asset } from "@/lib/api";
 import { addOwn, type CinemaDoc, type Shot, type Take, useDialogue, useSubtitles } from "@/lib/cinema";
 import { type AudioClip, type Cut, cutOf, type CutText, DEFAULT_CARD, exportInput, FPS, itemsOf, newCutId, newSound,
-         placeSounds, placeTexts, sequence, shotName, soundFrames, speechOf, textAt, timecode, toFrames, type Track } from "@/lib/cut";
-import { gradeMatrix } from "@/lib/grade";
-import { useAssetsById } from "@/lib/queries";
+         sequence, shotName, speechOf, textAt, timecode, type Track } from "@/lib/cut";
 import { useProjectRuns } from "@/lib/runs";
 import { Button, Field, LoadFailed, Segmented, Slider, Toggle } from "@/components/ui/controls";
 import { GradeEditor } from "./CutColour";
 import { AddButtons, AddClip, AddSound, ItemEditor, SoundEditor, TextEditor } from "./CutInspector";
-import type { PreviewCue, PreviewItem, PreviewSound } from "./CutPreview";
 import { CutTimeline, type Selection } from "./CutTimeline";
 import type { Launch } from "./Editor";
+import { FilmPlayer, filmSize, useFilm, usePlayhead } from "./FilmPlayer";
 import { FinishDrafts } from "./FinishDrafts";
-
-// the player draws with the browser's media elements only
-const CutPlayer = dynamic(() => import("./CutPreview").then((m) => m.CutPlayer), {
-  ssr: false, loading: () => <div className="aspect-video w-full rounded-[var(--radius-frame)] bg-black" />,
-});
-
-const SIZE: Record<string, [number, number]> = { "16:9": [1280, 720], "9:16": [720, 1280], "1:1": [1024, 1024],
-                                                 "21:9": [1344, 576], "4:3": [1024, 768] };
 
 const SUBTITLES = {
   off: { label: "None", hint: undefined },
@@ -46,34 +34,16 @@ export function CutTab({ projectId, title, doc, update, takes, launch }: {
                              [takes]);
   const { entries, frames } = useMemo(() => sequence(doc, takeAssets), [doc, takeAssets]);
   const cut = useMemo(() => cutOf(doc), [doc]);
-  const sounds = useMemo(() => placeSounds(cut, entries), [cut, entries]);
-  const texts = useMemo(() => placeTexts(cut, entries), [cut, entries]);
-  const soundAssets = useAssetsById([...new Set(cut.audio.map((a) => a.asset_id))]);
   const dialogue = useDialogue(projectId);
-  const player = useRef<PlayerRef>(null);
-  const [playhead, setPlayhead] = useState(0);
+  const { ref: player, playhead, seek } = usePlayhead();
   const [selected, setSelected] = useState<Selection>(null);
   const [adding, setAdding] = useState<Track | null>(null);
   const latest = useProjectRuns(projectId, "cinema_export").data?.[0]; // the film's last export, from any visit
-  const [w, h] = SIZE[doc.settings.aspect_ratio] ?? SIZE["16:9"];
+  const [w, h] = filmSize(doc);
   const said = useMemo(() => (cut.subtitles !== "off" && dialogue.data ? speechOf(cut, entries, dialogue.data) : null),
                        [cut, entries, dialogue.data]);
   const subtitles = useSubtitles(projectId, said, h > w);
-
-  // the player tells the timeline where it is
-  const [ready, setReady] = useState(false);
-  useEffect(() => {
-    const p = player.current;
-    if (!p) return;
-    const on = (e: { detail: { frame: number } }) => setPlayhead(e.detail.frame);
-    p.addEventListener("frameupdate", on);
-    return () => p.removeEventListener("frameupdate", on);
-  }, [ready]);
-  useEffect(() => {
-    const t = setInterval(() => { if (player.current) { setReady(true); clearInterval(t); } }, 200);
-    return () => clearInterval(t);
-  }, []);
-  const seek = useCallback((f: number) => { player.current?.seekTo(f); setPlayhead(f); }, []);
+  const { film, sounds, texts, soundAssets } = useFilm(cut, entries, frames, cut.subtitles === "burn" ? subtitles.data?.cues : null);
 
   const setCut = (fn: (c: Cut) => Cut) => update((d) => ({ ...d, cut: fn({ ...cutOf(d), items: itemsOf(sequence(d, takeAssets).entries) }) }));
   const patchShot = (id: string, p: Partial<Shot>) => update((d) => ({
@@ -102,31 +72,13 @@ export function CutTab({ projectId, title, doc, update, takes, launch }: {
     };
   });
 
-  const preview = useMemo(() => ({
-    items: entries.map((e, i): PreviewItem => ({
-      key: e.item.id, frames: e.frames, overlapIn: e.overlap, overlapOut: entries[i + 1]?.overlap ?? 0,
-      // the proxy where a take's codec won't play in a browser (HEVC, ProRes)
-      card: e.card, transition: e.transition,
-      take: e.asset ? { src: mediaUrl(e.asset.proxy_url ?? e.asset.url) ?? e.asset.url, trimBefore: toFrames(e.trimFrom),
-                        volume: e.item.volume, grade: gradeMatrix(e.shot?.grade, cut.grade) } : undefined,
-    })),
-    sounds: sounds.flatMap((s): PreviewSound[] => {
-      const asset = soundAssets.get(s.asset_id);
-      const at = soundFrames(s, asset, frames);
-      return asset && at.frames > 0 ? [{ key: s.id, track: s.track, src: mediaUrl(asset.url) ?? asset.url, volume: s.volume,
-                                         ...at }] : [];
-    }),
-    texts: texts.map(({ text, from, frames }) => ({ ...text, key: text.id, from, frames })),
-    cues: cut.subtitles !== "burn" ? null : (subtitles.data?.cues ?? []).map((c): PreviewCue => {
-      const from = toFrames(c.start);
-      return { text: c.text, from, frames: Math.max(1, toFrames(c.end) - from) };
-    }),
-  }), [entries, sounds, soundAssets, frames, texts, cut.grade, cut.subtitles, subtitles.data]);
-
   if (!entries.length) {
     return (
       <div className="flex flex-col items-start gap-4 p-6 text-sm text-muted">
-        Pick a take for at least one shot in the storyboard; picked takes line up here in story order.
+        <p>
+          Pick a take for at least one shot in the storyboard; picked takes line up here in story order. To watch the film
+          before it&rsquo;s filmed, play the storyboard there.
+        </p>
         <AddClip onAdd={(a) => update((d) => addOwn(d, a))} />
       </div>
     );
@@ -157,10 +109,7 @@ export function CutTab({ projectId, title, doc, update, takes, launch }: {
   return (
     <div className="grid h-full grid-cols-1 lg:grid-cols-[minmax(0,1fr)_380px]">
       <div className="flex min-h-0 flex-col gap-4 overflow-y-auto p-6 scrollbar-quiet">
-        {/* an upright film is as tall as it can be with the timeline still in view */}
-        <div className="mx-auto w-full" style={{ maxWidth: `min(56rem, ${Math.round((60 * w) / h)}vh)` }}>
-          <CutPlayer ref={player} frames={frames} width={w} height={h} duck={cut.duck_music} {...preview} />
-        </div>
+        <FilmPlayer ref={player} doc={doc} film={film} />
         <div className="flex flex-wrap items-center gap-3 text-2xs text-faint">
           <span className="tabular text-xs text-chalk" aria-label="Film length">{timecode(frames / FPS)}</span>
           <span>{entries.length} item{entries.length === 1 ? "" : "s"}{missing ? `; ${missing} shot${missing === 1 ? "" : "s"} without a picked take left out` : ""}</span>

@@ -6,8 +6,8 @@ import { linearTiming, TransitionSeries, type TransitionPresentation,
 import { fade } from "@remotion/transitions/fade";
 import { slide } from "@remotion/transitions/slide";
 import { wipe } from "@remotion/transitions/wipe";
-import { type CSSProperties, forwardRef, type ReactNode, useId } from "react";
-import { AbsoluteFill, Audio, Html5Video, Sequence, useCurrentFrame, useVideoConfig } from "remotion";
+import { type CSSProperties, forwardRef, type ReactNode, useId, useState } from "react";
+import { AbsoluteFill, Audio, Html5Video, Img, Sequence, useCurrentFrame, useVideoConfig } from "remotion";
 import { type CutText, FPS, type Place, type TitleCard, type Track, type Transition } from "@/lib/cut";
 
 /** One item on the picture track, in frames (see lib/cut.ts:sequence). */
@@ -16,6 +16,8 @@ export type PreviewItem = {
   /** `grade`: its colours (lib/grade.ts), when they aren't as filmed. */
   take?: { src: string; trimBefore: number; volume: number; grade?: number[] };
   card?: TitleCard;
+  /** The picture that stands in for a shot that isn't filmed. */
+  still?: string;
 };
 /** One clip on an audio track, in frames. */
 export type PreviewSound = {
@@ -140,6 +142,18 @@ function TakeView({ take, frames, fadeIn, fadeOut }: {
   );
 }
 
+/** A picture for as long as its shot will be, pushed in slowly so it doesn't look like a film that stopped. */
+function StillView({ src, frames }: { src: string; frames: number }) {
+  const f = useCurrentFrame();
+  const [lost, setLost] = useState(false); // the film plays on without a picture that won't load
+  return (
+    <AbsoluteFill style={{ background: "black", overflow: "hidden" }}>
+      {!lost && <Img src={src} pauseWhenLoading onError={() => setLost(true)} style={{
+        width: "100%", height: "100%", objectFit: "contain", transform: `scale(${1 + (0.06 * f) / frames})` }} />}
+    </AbsoluteFill>
+  );
+}
+
 /** The film as the export makes it: items with cuts or transitions, words over them, and the tracks under them. */
 export function Film({ items, sounds, duck, texts, cues }: FilmProps) {
   const tall = useTall();
@@ -154,9 +168,8 @@ export function Film({ items, sounds, duck, texts, cues }: FilmProps) {
     }
     series.push(
       <TransitionSeries.Sequence key={item.key} durationInFrames={item.frames}>
-        {item.card ? <CardView card={item.card} /> : item.take && (
-          <TakeView take={item.take} frames={item.frames} fadeIn={item.overlapIn} fadeOut={item.overlapOut} />
-        )}
+        {item.card ? <CardView card={item.card} /> : item.still ? <StillView src={item.still} frames={item.frames} />
+          : item.take && <TakeView take={item.take} frames={item.frames} fadeIn={item.overlapIn} fadeOut={item.overlapOut} />}
       </TransitionSeries.Sequence>,
     );
   });
@@ -186,12 +199,12 @@ export function Film({ items, sounds, duck, texts, cues }: FilmProps) {
 }
 
 /** The preview player: the same frames, order, transitions and words the export renders. */
-export const CutPlayer = forwardRef<PlayerRef, FilmProps & { frames: number; width: number; height: number }>(
-  function CutPlayer({ frames, width, height, ...film }, ref) {
+export const CutPlayer = forwardRef<PlayerRef, FilmProps & { frames: number; width: number; height: number; autoPlay?: boolean }>(
+  function CutPlayer({ frames, width, height, autoPlay, ...film }, ref) {
     return (
       <Player ref={ref} component={Film} inputProps={film} durationInFrames={Math.max(1, frames)} fps={FPS}
               compositionWidth={width} compositionHeight={height} controls acknowledgeRemotionLicense
-              numberOfSharedAudioTags={8}
+              numberOfSharedAudioTags={8} autoPlay={autoPlay}
               style={{ width: "100%", aspectRatio: `${width} / ${height}`, background: "black" }} />
     );
   },

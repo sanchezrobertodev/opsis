@@ -8,7 +8,7 @@ import { rectSortingStrategy, SortableContext, sortableKeyboardCoordinates, useS
 import { CSS } from "@dnd-kit/utilities";
 import {
   AlertTriangle, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, Clapperboard, Copy, Film, GripVertical, ImageIcon, Link2, LoaderCircle,
-  Plus, Scissors, Trash2,
+  Play, Plus, Scissors, Trash2,
 } from "lucide-react";
 import { type PointerEvent as ReactPointerEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -33,6 +33,7 @@ import { AspectPicker, Button, Field, Segmented, Select, Slider } from "@/compon
 import { ConfirmDelete, reportRemoval, SelectButton, SelectionBar, SelectMark, useSelection } from "@/components/ui/Selection";
 import type { Launch } from "./Editor";
 import { FinishDrafts } from "./FinishDrafts";
+import { StoryboardPlayer } from "./StoryboardPlayer";
 import { TakeActions } from "./TakeActions";
 import { quotePrice, quoteText, sameRequest, useRunQuote } from "@/components/runs/RunQuote";
 import { ZoomButton } from "@/components/ui/PictureViewer";
@@ -175,6 +176,9 @@ export function Storyboard({ projectId, doc, update, takes, launch, busy }: {
   const endCost = useByShot(current && endFrames && current.shot.action.trim() ? framesRun([current.shot.id], "end") : null);
   const problems = [...new Set([frameCost.problem, filmCost.problem])].filter((p) => p !== null);
   const lengths = lengthsOf(filmModel);
+  const usual = Number(filmModel?.parameters.find((p) => p.name === "duration")?.default) || 5;
+  const lengthOf = (shot: Shot) => fitLength(lengths, shot.duration ?? usual); // it will be filmed at
+  const [playing, setPlaying] = useState(false);
   const [dragging, setDragging] = useState<string | null>(null);
   const [overScene, setOverScene] = useState<string | null>(null);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -298,6 +302,10 @@ export function Storyboard({ projectId, doc, update, takes, launch, busy }: {
             <ImageIcon className="size-4" aria-hidden />
             Hero frames for {noFrames.length} shot{noFrames.length === 1 ? "" : "s"}{priced(noFramesCost)}
           </Button>
+          <Button size="sm" disabled={!shots.length} onClick={() => setPlaying(true)}>
+            <Play className="size-4" aria-hidden />
+            Play the storyboard
+          </Button>
           <Button size="sm" tone="primary" disabled={!unfilmed.length || starting}
                   onClick={() => { const ids = unfilmed.map((x) => x.shot.id); void send("video", ids, () => filmFor(ids)); }}>
             <Film className="size-4" aria-hidden />
@@ -386,6 +394,11 @@ export function Storyboard({ projectId, doc, update, takes, launch, busy }: {
           <FilmSettings doc={doc} update={update} />
         )}
       </aside>
+      {playing && shots.length > 0 && (
+        <StoryboardPlayer projectId={projectId} doc={doc} assets={assets} lengths={lengths} lengthOf={lengthOf}
+                          onLength={(id, duration) => patchShot(id, { duration })}
+                          onEdit={(id) => { setPlaying(false); setSelected(id); }} onClose={() => setPlaying(false)} />
+      )}
     </div>
   );
 }

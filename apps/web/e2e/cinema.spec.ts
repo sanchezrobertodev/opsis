@@ -199,6 +199,37 @@ test("Cinema storyboard: duplicate, drag to reorder, split, and what each shot c
   await expect(cards.nth(3)).toContainText("It climbs into the storm.");
 });
 
+test("Cinema: the storyboard plays as a film before it's filmed, and lengths change while watching", async ({ page, request }) => {
+  const headers = { origin: "http://localhost:3000" };
+  const upload = async (name: string, mimeType: string) => (await (await request.post(`${API}/uploads`, { headers, multipart: { file: {
+    name, mimeType, buffer: readFileSync(path.resolve(__dirname, "../../../fixtures", mimeType.split("/")[0] + "s", name)) } } })).json()).id;
+  const shots = [{ id: "sone", action: "A figure on the pier", take_asset_id: await upload("clip_3s.mp4", "video/mp4") },
+                 { id: "stwo", action: "They turn around", hero_asset_id: await upload("person.jpg", "image/jpeg"), duration: 5,
+                   lines: [{ who: "Narrator", text: "Who goes there?" }] },
+                 { id: "sthree", action: "The lamp comes on", duration: 5 }];
+  const film = await (await request.post(`${API}/projects`, { headers, data: { kind: "cinema", title: `e2e play ${Date.now()}`,
+    document: { scenes: [{ id: "cone", heading: "EXT. HARBOUR", shots }] } } })).json();
+  await page.goto(`/cinema/${film.id}`);
+  await page.getByRole("button", { name: "Play the storyboard" }).click();
+  const player = page.getByRole("dialog", { name: "Storyboard" });
+  const canvas = player.locator(".__remotion-player");
+  await expect(player.getByText(/^0:13\.0 in 3 shots\. 2 aren’t filmed yet/)).toBeVisible();
+  const shot = (n: number) => player.getByRole("button", { name: `Shot 0${n},` });
+  await expect(shot(2)).toHaveAttribute("aria-current", "true", { timeout: 15_000 }); // it plays on its own
+  await player.getByLabel("Length").focus();
+  await expect(player.getByRole("button", { name: "Play video" })).toBeAttached(); // and stops while a shot is changed
+  await shot(2).click();
+  await expect(canvas.getByText("Who goes there?")).toBeVisible(); // what will be said, over the picked frame
+  await shot(3).click();
+  await expect(canvas.getByText("The lamp comes on")).toBeVisible(); // no frame: its description
+  await player.getByLabel("Length").selectOption("10");
+  await expect(player.getByText(/^0:18\.0 in 3 shots/)).toBeVisible();
+  await player.getByRole("button", { name: "Edit the shot" }).click();
+  await expect(player).toBeHidden();
+  await expect(page.getByRole("heading", { name: "Shot 03" })).toBeVisible();
+  await expect(page.getByLabel("Length", { exact: true })).toHaveValue("10");
+});
+
 test("Cinema: pick an opening and a closing frame, then film from one to the other", async ({ page }) => {
   test.setTimeout(150_000);
   await page.goto("/cinema");
