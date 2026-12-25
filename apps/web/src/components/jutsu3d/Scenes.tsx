@@ -8,7 +8,7 @@ import { toast } from "sonner";
 import { mediaUrl } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { useCreateScene, useScenes } from "@/lib/jutsu3d";
-import { Button, Dialog } from "@/components/ui/controls";
+import { Button, Dialog, LoadFailed } from "@/components/ui/controls";
 import { ConfirmDelete, PickableLink, reportRemoval, SelectButton, SelectionBar, useSelection } from "@/components/ui/Selection";
 import { useDeleteProjects } from "@/lib/queries";
 import { WHEN } from "@/components/runs/Runs";
@@ -22,7 +22,7 @@ export const SceneEditorPage = dynamic(() => import("./SceneEditor").then((m) =>
 /** Your 3D blocking scenes: open one, or start a new one. */
 export function Scenes() {
   const router = useRouter();
-  const { data: scenes, isLoading } = useScenes();
+  const { data: scenes, isLoading, error, refetch } = useScenes();
   const create = useCreateScene();
   const [naming, setNaming] = useState(false);
   const [title, setTitle] = useState("");
@@ -71,7 +71,8 @@ export function Scenes() {
                         onNone={() => selection.set([])} onDelete={() => setConfirming(true)} onDone={selection.stop} />
         </div>
       )}
-      {!isLoading && !scenes?.length && (
+      {error && !scenes && <LoadFailed what="your scenes" error={error} retry={refetch} />}
+      {!isLoading && scenes?.length === 0 && (
         <div className="flex max-w-5xl flex-col items-start gap-3 rounded-[var(--radius-panel)] bg-panel p-8">
           <Box className="size-6 text-tungsten" aria-hidden />
           <p className="text-sm text-chalk">No scenes yet.</p>

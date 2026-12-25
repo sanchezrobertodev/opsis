@@ -68,7 +68,9 @@ POLL_TIMEOUT_S = 60
 WATCH_PAST_LIMIT = 2
 PAST_LIMIT = "past its time limit"  # starts the attempt's message once it has been asked to stop
 EXT = {"video/mp4": ".mp4", "video/webm": ".webm", "video/quicktime": ".mov", "image/png": ".png",
-       "image/jpeg": ".jpg", "image/webp": ".webp", "audio/mpeg": ".mp3", "audio/wav": ".wav", "audio/flac": ".flac",
+       "image/jpeg": ".jpg", "image/webp": ".webp", "audio/mpeg": ".mp3", "audio/mp3": ".mp3", "audio/wav": ".wav",
+       "audio/x-wav": ".wav", "audio/flac": ".flac", "audio/x-flac": ".flac", "audio/ogg": ".ogg", "audio/mp4": ".m4a",
+       "audio/x-m4a": ".m4a", "audio/aac": ".aac",
        "model/gltf-binary": ".glb", "application/x-ply": ".ply", "application/json": ".json"}
 # outputs ffmpeg can't read: kept as files, with the extension their kind implies when the mime type is vague
 NOT_MEDIA = {"model3d": ".glb", "splat": ".spz", "lora": ".safetensors", "archive": ".zip", "subtitle": ".json"}
@@ -124,8 +126,12 @@ def request_from(gen: Generation) -> NormalizedRequest:
     )
 
 
-def _route_for(spec: ModelSpec | None, route_id: str) -> Route | None:
-    return spec.route(route_id) if spec else None
+def _route_for(spec: ModelSpec | None, attempt: GenerationAttempt) -> Route | None:
+    """The attempt's route, or the copy kept with it once an update took that route away: a take already sent is still
+    followed, canceled and downloaded."""
+    route = spec.route(attempt.route_id) if spec else None
+    kept = (attempt.payload or {}).get("route")
+    return route or (Route.model_validate(kept) if kept else None)
 
 
 def _scrub(value: Any) -> Any:
@@ -402,7 +408,8 @@ async def run_submit(gen_id: uuid.UUID) -> None:
         gen = await s.get(Generation, gen_id, with_for_update=True)
         attempt = await s.get(GenerationAttempt, attempt_id, with_for_update=True)
         assert gen is not None and attempt is not None
-        attempt.payload = _scrub({"endpoint": endpoint, "body": payload})
+        attempt.payload = {**_scrub({"endpoint": endpoint, "body": payload}),
+                           "route": route.model_dump(mode="json", exclude_defaults=True)}
         if gen.status in (GenStatus.canceled, GenStatus.failed):  # canceled, or marked failed while it was sending
             if ambiguous is not None:
                 # it may have gone through and be billed: its money stays held and the take says to check
@@ -472,7 +479,7 @@ async def run_poll(attempt_id: uuid.UUID) -> None:
         gen = await s.get(Generation, attempt.generation_id)
         if gen is None or gen.status != GenStatus.in_progress:
             return
-        route = _route_for(reg.model(gen.model_id), attempt.route_id)
+        route = _route_for(reg.model(gen.model_id), attempt)
         provider = reg.providers.get(attempt.provider)
         job_id = attempt.provider_job_id
     if route is None or provider is None or job_id is None:
@@ -663,7 +670,7 @@ async def run_ingest(attempt_id: uuid.UUID) -> None:
         gen = await s.get(Generation, attempt.generation_id)
         if gen is None or gen.status != GenStatus.ingesting:
             return
-        route = _route_for(reg.model(gen.model_id), attempt.route_id)
+        route = _route_for(reg.model(gen.model_id), attempt)
         provider = reg.providers.get(attempt.provider)
         outputs = [ProviderOutput(**o) for o in (attempt.last_response or {}).get("outputs", [])]
         req = request_from(gen)
@@ -772,7 +779,7 @@ async def gen_cancel_remote(attempt_id: str) -> None:
         if attempt is None or not attempt.provider_job_id:
             return
         gen = await s.get(Generation, attempt.generation_id)
-        route = _route_for(reg.model(gen.model_id) if gen else None, attempt.route_id)
+        route = _route_for(reg.model(gen.model_id) if gen else None, attempt)
         provider = reg.providers.get(attempt.provider)
         gen_id = attempt.generation_id
     if route is None or provider is None:

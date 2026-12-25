@@ -7,7 +7,7 @@ import { type Removal, useDeleteGenerations, useGenerations, useRegistry } from 
 import { KINDS, modelFor, modelName, modelsFor, type StudioKind } from "@/lib/studioKinds";
 import { AssetViewer } from "@/components/library/AssetViewer";
 import { TakeCard } from "@/components/takes/TakeCard";
-import { Button, Dialog, LoadMore } from "@/components/ui/controls";
+import { Button, Dialog, LoadFailed, LoadMore } from "@/components/ui/controls";
 import { SelectButton, SelectionBar, useSelection } from "@/components/ui/Selection";
 import { CreatePanel } from "./CreatePanel";
 
@@ -32,7 +32,7 @@ export function CreateStudio({
   header?: React.ReactNode;
 }) {
   const kind = KINDS[studio];
-  const { data: registry, error } = useRegistry();
+  const { data: registry, error, refetch } = useRegistry();
   // Create video/image list every take of their type; Edit and Motion only takes from their own ops.
   const takes = useGenerations(kind.output, studio === "video" || studio === "image" ? undefined : kind.ops);
   const { data: gens, isLoading } = takes;
@@ -67,10 +67,8 @@ export function CreateStudio({
       <aside className="m-3 flex shrink-0 flex-col overflow-hidden glass rounded-2xl border border-line-soft md:mr-0 md:w-[min(400px,calc(100%-1.5rem))]">
         {header}
         <div className="min-h-0 flex-1">
-          {error ? (
-            <div className="p-5 text-sm text-muted">
-              The API isn&apos;t reachable at the configured address. Start everything with <code>pnpm dev</code>.
-            </div>
+          {error && !registry ? (
+            <div className="p-5"><LoadFailed what="the models" error={error} retry={refetch} className="mt-0" /></div>
           ) : models.length === 0 && registry ? (
             <div className="p-5 text-sm text-muted">No model in the registry does this yet.</div>
           ) : (
@@ -80,7 +78,9 @@ export function CreateStudio({
       </aside>
 
       <section aria-label="Takes" className="min-w-0 flex-1 p-6 scrollbar-quiet md:overflow-y-auto">
-        {isLoading ? null : items.length === 0 ? (
+        {isLoading ? null : takes.error && !gens ? (
+          <LoadFailed what="your takes" error={takes.error} retry={takes.refetch} className="mx-auto mt-24" />
+        ) : items.length === 0 ? (
           <div className="mx-auto mt-24 max-w-sm text-center">
             <p className="type-title text-xl">No takes yet</p>
             <p className="mt-2 text-sm leading-relaxed text-muted">{EMPTY[studio]}</p>

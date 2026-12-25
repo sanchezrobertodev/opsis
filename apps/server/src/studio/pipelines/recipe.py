@@ -58,6 +58,7 @@ class PlannedJob:
     # (role, seconds) for inputs a run makes before this job, priced at that guess (lipsync on speech from a script)
     planned_seconds: tuple[tuple[str, float], ...] = ()
     key: str | None = None  # what the job is for (a Cinema shot's id), so an estimate can be split by it
+    label: str | None = None  # what to call the job when it can't be made ("Shot 2")
 
 
 Settled = dict[str, dict[str, Any]]  # step key -> output (succeeded, or optional-and-failed)

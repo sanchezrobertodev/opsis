@@ -13,7 +13,7 @@ import { useDebounced } from "@/lib/hooks";
 import { mentionsIn, picturedMentions } from "@/lib/mentions";
 import { type CreateBody, useBudget, useCreateGeneration, useGenerations, useModel } from "@/lib/queries";
 import { KINDS, modeMatches, modelFor, type StudioKind } from "@/lib/studioKinds";
-import { Button, Dialog, Field, Segmented, Select } from "@/components/ui/controls";
+import { Button, Dialog, Field, LoadFailed, Segmented, Select } from "@/components/ui/controls";
 import { CompareDialog, StylesDialog } from "./CompareDialog";
 import { CostPanel } from "./CostPanel";
 import { KeyframeHint } from "./KeyframeHint";
@@ -47,7 +47,7 @@ export function CreatePanel({ studio, models, ops = KINDS[studio].ops }: {
 
   const preferred = KINDS[studio].preferred;
   const modelId = (draft.modelId && modelFor(models, draft.modelId)?.id) || defaultModel(models, preferred);
-  const { data: model } = useModel(modelId);
+  const { data: model, error: modelError, refetch: reloadModel } = useModel(modelId);
   const { data: elements } = useElements();
   // the ring on Generate turns while anything renders (same query as the top bar's count)
   const { data: gens } = useGenerations();
@@ -123,7 +123,8 @@ export function CreatePanel({ studio, models, ops = KINDS[studio].ops }: {
   const [showCompiled, setShowCompiled] = useState(false);
   const compileBody = useDebounced(
     showCompiled && body
-      ? { model_id: body.model_id, mode: body.mode, media: body.media, prompt: body.prompt, direction: body.direction ?? null }
+      ? { model_id: body.model_id, mode: body.mode, media: body.media, prompt: body.prompt, params: body.params,
+          direction: body.direction ?? null }
       : null,
     400,
   );
@@ -194,6 +195,9 @@ export function CreatePanel({ studio, models, ops = KINDS[studio].ops }: {
     }
   }
 
+  if (!model && modelError) {
+    return <div className="p-5"><LoadFailed what="the model" error={modelError} retry={reloadModel} className="mt-0" /></div>;
+  }
   if (!model || !mode) {
     return <div className="p-5 text-sm text-muted">Loading models…</div>;
   }

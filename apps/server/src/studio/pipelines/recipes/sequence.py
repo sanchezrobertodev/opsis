@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 
 from studio.db.models import StepKind
 from studio.pipelines.recipe import PlannedJob, Recipe, Settled, StepSpec, ok
-from studio.pipelines.recipes.common import mode_for, start_frame_mode, text_mode, with_param
+from studio.pipelines.recipes.common import fit_duration, mode_for, start_frame_mode, text_mode, with_param
 from studio.registry.loader import Registry
 
 
@@ -60,7 +60,8 @@ class SequenceRecipe(Recipe):
 
     def _shot_params(self, inp: SequenceInput, reg: Registry, mode_id: str, shot: Shot) -> dict[str, Any]:
         spec = reg.models[inp.model_id]
-        return with_param(spec, mode_id, dict(inp.params), "duration", shot.duration)
+        length = fit_duration(spec, mode_id, shot.duration) if shot.duration else None  # as the model makes it
+        return with_param(spec, mode_id, dict(inp.params), "duration", length)
 
     def jobs(self, inp: SequenceInput, reg: Registry) -> list[PlannedJob]:
         spec = reg.models[inp.model_id]
@@ -70,7 +71,7 @@ class SequenceRecipe(Recipe):
             mode = mode_for(spec, roles)
             assert mode is not None
             out.append(PlannedJob(spec.id, mode.id, self._shot_params(inp, reg, mode.id, shot), tuple(roles),
-                                  prompt_chars=len(shot.prompt)))
+                                  prompt_chars=len(shot.prompt), label=f"Shot {i}"))
         return out
 
     def plan(self, inp: SequenceInput, settled: Settled, reg: Registry) -> list[StepSpec]:

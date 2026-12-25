@@ -1,5 +1,25 @@
 import { expect, type Page, test } from "@playwright/test";
 
+const API = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8400";
+
+test("a page whose list can't load says so instead of looking empty", async ({ context }) => {
+  test.setTimeout(60_000);
+  await Promise.all(([
+    ["/create/video", "generations?*", "your takes"], ["/templates", "templates", "the templates"],
+    ["/jutsu3d", "projects?*", "your scenes"], ["/settings", "budget", "the settings"],
+  ] as const).map(async ([path, call, what]) => {
+    const page = await context.newPage();
+    await page.route(`${API}/${call}`, (r) => r.abort());
+    await page.goto(path);
+    const failed = page.getByRole("alert").filter({ hasText: `Couldn’t load ${what}` });
+    await expect(failed).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(/^No (takes|scenes) yet/)).toHaveCount(0);
+    await page.unrouteAll();
+    await failed.getByRole("button", { name: "Try again" }).click();
+    await expect(failed).toHaveCount(0);
+  }));
+});
+
 async function generate(page: Page, prompt: string, options: { duration?: string } = {}) {
   await page.goto("/create/video");
   await page.getByRole("button", { name: /Choose a model|Veo|Kling|Seedance/ }).first().waitFor();

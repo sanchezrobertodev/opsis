@@ -10,7 +10,7 @@ import { addOwn, type CinemaDoc, type Shot, type Take, useDialogue } from "@/lib
 import { type AudioClip, type Cut, cutOf, DEFAULT_CARD, exportInput, FPS, itemsOf, newCutId, newSound,
          placeSounds, sequence, soundFrames, timecode, toFrames, type Track } from "@/lib/cut";
 import { useAssetsById } from "@/lib/queries";
-import type { Run } from "@/lib/runs";
+import { useProjectRuns } from "@/lib/runs";
 import { Button, Toggle } from "@/components/ui/controls";
 import { AddButtons, AddClip, AddSound, ItemEditor, SoundEditor } from "./CutInspector";
 import type { PreviewItem, PreviewSound } from "./CutPreview";
@@ -29,9 +29,9 @@ const SIZE: Record<string, [number, number]> = { "16:9": [1280, 720], "9:16": [7
  * The cut: picked takes and title cards in order with cuts or fades, and dialogue, music and SFX tracks under
  * them. The preview plays the same frames the export renders.
  */
-export function CutTab({ projectId, title, doc, update, takes, launch, runs }: {
+export function CutTab({ projectId, title, doc, update, takes, launch }: {
   projectId: string; title: string; doc: CinemaDoc; update: (fn: (d: CinemaDoc) => CinemaDoc) => void; takes: Take[];
-  launch: Launch; runs: Run[];
+  launch: Launch;
 }) {
   const takeAssets = useMemo(() => new Map<string, Asset>(takes.flatMap((t) => (t.asset ? [[t.asset.id, t.asset as Asset]] : []))),
                              [takes]);
@@ -44,8 +44,7 @@ export function CutTab({ projectId, title, doc, update, takes, launch, runs }: {
   const [playhead, setPlayhead] = useState(0);
   const [selected, setSelected] = useState<Selection>(null);
   const [adding, setAdding] = useState<Track | null>(null);
-  const exports = runs.filter((r) => r.recipe === "cinema_export");
-  const latest = exports[exports.length - 1];
+  const latest = useProjectRuns(projectId, "cinema_export").data?.[0]; // the film's last export, from any visit
   const [w, h] = SIZE[doc.settings.aspect_ratio] ?? SIZE["16:9"];
 
   // the player tells the timeline where it is
@@ -171,7 +170,7 @@ export function CutTab({ projectId, title, doc, update, takes, launch, runs }: {
           {latest && (
             <p className="text-xs text-muted">
               {latest.status === "succeeded"
-                ? `Exported, ${timecode(Number(latest.output?.duration_ms ?? 0) / 1000)}. `
+                ? `Exported, ${timecode((latest.output_asset?.duration_ms ?? 0) / 1000)}. `
                 : latest.status === "failed" ? <span className="text-fault">{latest.error} </span>
                 : latest.status === "canceled" ? "Export canceled. " : "Exporting… "}
               <Link href={`/runs/${latest.id}`} className="text-chalk underline">Open the export</Link>

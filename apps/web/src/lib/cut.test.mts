@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Asset } from "./api.ts";
 import type { CinemaDoc, Shot, Take } from "./cinema.ts";
-import { libraryPicks, restoreShot, trimsFor, withDeleted, withPicks } from "./cut.ts";
+import { fitLength, lengthsOf, libraryPicks, restoreScene, restoreShot, trimsFor, withDeleted, withPicks } from "./cut.ts";
 
 const shot = (id: string, action = id) => ({ id, action }) as Shot;
 const film = (scenes: [string, ...string[]][], items: string[] = [], audio: string[] = []) => ({
@@ -12,6 +12,25 @@ const film = (scenes: [string, ...string[]][], items: string[] = [], audio: stri
 }) as unknown as CinemaDoc;
 const shots = (d: CinemaDoc) => d.scenes.map((sc) => [sc.id, ...sc.shots.map((s) => s.id)]);
 const items = (d: CinemaDoc) => d.cut!.items.map((i) => i.shot_id);
+
+test("a length another model made is the nearest this one makes that covers it", () => {
+  const model = (duration: object) => ({ parameters: [{ name: "duration", ...duration }] }) as never;
+  const veo = lengthsOf(model({ type: "enum", options: ["8", "4", "6"] }));
+  assert.deepEqual(veo, [4, 6, 8]);
+  assert.deepEqual([3, 5, 6, 20].map((s) => fitLength(veo, s)), [4, 6, 6, 8]);
+  assert.deepEqual(lengthsOf(model({ type: "int", min: 5, max: 15, step: 5 })), [5, 10, 15]);
+  assert.equal(fitLength(lengthsOf({ parameters: [] }), 5), 5); // a model with no lengths to pick from
+});
+
+test("a deleted scene goes back to its place with the shots it had, not ones deleted before it", () => {
+  const start = film([["a", "s1"], ["b", "s2", "s3", "s4"], ["c", "s5"]], ["s4", "s1", "s2", "s5"], ["s2", "s5"]);
+  const without = film([["a", "s1"], ["b", "s2", "s4"], ["c", "s5"]], ["s4", "s1", "s2", "s5"], ["s2", "s5"]);
+  const saved = film([["c", "s5"], ["a", "s1"]], ["s1", "s5"], ["s5"]); // the others moved meanwhile
+  const out = restoreScene(saved, withDeleted(without, [{ id: "s3", before: start }]), without.scenes[1]);
+  assert.deepEqual(shots(out), [["c", "s5"], ["a", "s1"], ["b", "s2", "s4"]]);
+  assert.deepEqual(items(out), ["s4", "s1", "s2", "s5"]);
+  assert.deepEqual(out.cut!.audio.map((a) => a.shot_id), ["s2", "s5"]);
+});
 
 test("a deleted shot goes back to its place, with its item and sound in the cut", () => {
   const before = film([["a", "s1", "s2"], ["b", "s3"]], ["s3", "s2", "s1"], ["s2", "s3"]);

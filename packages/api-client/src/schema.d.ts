@@ -2431,6 +2431,14 @@ export interface components {
              * @default []
              */
             media: components["schemas"]["MediaInput"][];
+            /**
+             * Params
+             * @description A studio model's choices (Cinema Studio's engine, era, lens) that end up in the prompt
+             * @default {}
+             */
+            params: {
+                [key: string]: unknown;
+            };
         };
         /** CompileOut */
         CompileOut: {

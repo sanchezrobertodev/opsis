@@ -147,7 +147,7 @@ def _evaluate(expr: str, names: dict[str, Any]) -> float:
 
     try:
         return float(EvalWithCompoundTypes(names=lookup, functions=FUNCTIONS).eval(expr))
-    except (InvalidExpression, ArithmeticError, TypeError) as exc:  # one error type for every caller to catch
+    except (InvalidExpression, ArithmeticError, TypeError, LookupError) as exc:  # one error type for every caller
         raise ValueError(f"price expression {expr!r} failed: {exc}") from exc
 
 

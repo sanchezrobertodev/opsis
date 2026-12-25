@@ -1,6 +1,14 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8400";
+
+/** Claude's plan is on the storyboard and saved: the film's version then (a slow plan finds the script saved already). */
+async function planSaved(page: Page) {
+  await expect(page.getByRole("button", { name: /A kite lifts off the beach\./ })).toBeVisible();
+  const status = page.getByText(/^Saved, version/);
+  await expect(status).toBeVisible();
+  return Number((await status.textContent())!.replace(/\D/g, ""));
+}
 
 test("Cinema: script, Claude's shot plan, film every shot, pick takes, export the cut", async ({ page }) => {
   test.setTimeout(180_000);
@@ -15,7 +23,7 @@ test("Cinema: script, Claude's shot plan, film every shot, pick takes, export th
   await page.getByRole("button", { name: "Plan shots with Claude" }).click();
   await page.getByRole("button", { name: "Use this plan" }).click();
 
-  await expect(page.getByText("Saved, version 2")).toBeVisible();
+  await planSaved(page);
   await page.getByRole("button", { name: /^Film 2 unfilmed shots/ }).click();
 
   for (const action of ["A kite lifts off the beach.", "It climbs into the wind."]) {
@@ -35,6 +43,9 @@ test("Cinema: script, Claude's shot plan, film every shot, pick takes, export th
   const length = (await page.getByLabel("Film length").textContent())!;
   await page.getByRole("button", { name: "Export the film" }).click();
   await expect(page.getByText(`Exported, ${length}.`)).toBeVisible({ timeout: 60_000 });
+  await page.reload(); // still there on another visit
+  await page.getByRole("radio", { name: "Cut" }).first().click();
+  await expect(page.getByText(`Exported, ${length}.`)).toBeVisible();
 });
 
 test("Cinema: light and feeling on a shot, a scene in one take, then continue a take", async ({ page }) => {
@@ -49,7 +60,7 @@ test("Cinema: light and feeling on a shot, a scene in one take, then continue a 
   await page.getByLabel("Script").fill("A kite lifts off the beach. It climbs into the wind.");
   await page.getByRole("button", { name: "Plan shots with Claude" }).click();
   await page.getByRole("button", { name: "Use this plan" }).click();
-  await expect(page.getByText("Saved, version 2")).toBeVisible();
+  await planSaved(page);
 
   // the director's lighting console and emotion wheel on the first shot
   await page.getByRole("button", { name: /A kite lifts off the beach\./ }).click();
@@ -94,7 +105,7 @@ test("Cinema storyboard: duplicate, drag to reorder, split, and what each shot c
   await page.getByLabel("Script").fill("A kite lifts off the beach. It climbs into the wind.");
   await page.getByRole("button", { name: "Plan shots with Claude" }).click();
   await page.getByRole("button", { name: "Use this plan" }).click();
-  await expect(page.getByText("Saved, version 2")).toBeVisible();
+  await planSaved(page);
 
   // each card says how long the shot is and about what filming it costs on the paid routes
   const cards = page.locator("section ol > li");
@@ -150,19 +161,69 @@ test("Cinema: pick an opening and a closing frame, then film from one to the oth
   await page.getByLabel("Script").fill("A kite lifts off the beach.");
   await page.getByRole("button", { name: "Plan shots with Claude" }).click();
   await page.getByRole("button", { name: "Use this plan" }).click();
-  await expect(page.getByText("Saved, version 2")).toBeVisible();
+  await planSaved(page);
 
   await page.getByRole("button", { name: /A kite lifts off the beach\./ }).click();
   await page.getByRole("button", { name: /^Make 4( ·|$)/ }).first().click();
   await page.getByRole("button", { name: "Opening frame option", exact: true }).first().click({ timeout: 60_000 });
   const closing = page.getByRole("region", { name: "Closing frame" });
+  const asked = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/pipelines"));
   await closing.getByRole("button", { name: /^Make 4( ·|$)/ }).click();
+  expect((await asked).postDataJSON().input.shots[0].start_asset_id).toBeTruthy(); // drawn from the opening one
   await closing.getByRole("button", { name: "Closing frame option", exact: true }).first().click({ timeout: 60_000 });
   await expect(closing.getByRole("button", { name: "Closing frame option", exact: true })).toHaveCount(4);
   await expect(page.getByText("Ends on the picked closing frame.")).toBeVisible();
 
   await page.getByRole("button", { name: /^Film \d( ·|$)/ }).click();
   await expect(page.getByRole("button", { name: "Use this take" }).first()).toBeVisible({ timeout: 90_000 });
+});
+
+test("Cinema: lengths follow the film's model, scenes move and come back, and what renders can be stopped", async ({ page, request }) => {
+  const headers = { origin: "http://localhost:3000" };
+  const film = await (await request.post(`${API}/projects`, { headers, data: { kind: "cinema", title: `e2e lengths ${Date.now()}`,
+    document: { settings: { model_id: "veo-3.1", takes_per_shot: 1 }, scenes: [
+      { id: "cone", heading: "EXT. PIER", shots: [{ id: "sone", action: "A pier at dawn [[mock:slow]]", duration: 5 }] },
+      { id: "ctwo", heading: "INT. BOAT", shots: [{ id: "stwo", action: "Ropes on a deck [[mock:slow]]", duration: 30 }] }] } } })).json();
+  await page.goto(`/cinema/${film.id}`);
+
+  // Veo makes 4, 6 and 8 s: a 5 s shot is filmed at 6
+  const pier = page.getByRole("button", { name: /A pier at dawn/ });
+  await expect(pier).toContainText("6 s");
+  await pier.click();
+  await expect(page.getByLabel("Length")).toHaveValue("6");
+  await expect(page.getByText("Veo 3.1 doesn’t make 5 s")).toBeVisible();
+  // what that can't settle says which shot it is, where the shots are filmed from
+  await page.getByRole("button", { name: "Film settings", exact: true }).click();
+  await page.getByRole("radio", { name: "1080p" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "“Shot 1”: Veo 3.1 renders 1080p and 4K only at 8 seconds." })).toBeVisible();
+  await page.getByRole("radio", { name: "720p" }).click();
+  await expect(page.getByText(/“Shot 1”/)).toHaveCount(0);
+
+  const headings = page.getByLabel("Scene heading");
+  await page.getByRole("button", { name: "Move the scene later" }).first().click();
+  await expect(headings.first()).toHaveValue("INT. BOAT");
+  await page.getByRole("button", { name: "Delete the scene" }).first().click();
+  await expect(headings).toHaveCount(1);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(headings.first()).toHaveValue("INT. BOAT");
+  await expect(headings).toHaveCount(2);
+
+  // the 30 s of another model are 8 s here, and split as such
+  await page.getByRole("button", { name: /Ropes on a deck/ }).click();
+  await page.getByRole("button", { name: "Split shot" }).click();
+  const split = page.getByRole("region", { name: "Split the shot" });
+  await expect(split.getByLabel("Lengths")).toHaveValue("4");
+  await split.getByRole("button", { name: "Split" }).click();
+  await expect(page.getByLabel("Length")).toHaveValue("4"); // the second part's
+  await expect(page.getByText(/^Saved, version/)).toBeVisible();
+  const saved = await (await request.get(`${API}/projects/${film.id}`)).json();
+  expect(saved.document.scenes[0].shots.map((s: { duration: number }) => s.duration)).toEqual([4, 4]);
+
+  await page.getByRole("button", { name: /^Film 3 unfilmed shots/ }).click();
+  await page.getByRole("button", { name: /^Rendering 1$/ }).click();
+  const running = page.getByRole("dialog", { name: "Rendering now" });
+  await running.getByRole("button", { name: /^Cancel / }).click();
+  await expect(running.getByText("Nothing is rendering.")).toBeVisible();
 });
 
 test("Cinema: the AI Director proposes changes as a diff, applied only when asked", async ({ page }) => {
@@ -175,7 +236,7 @@ test("Cinema: the AI Director proposes changes as a diff, applied only when aske
   await page.getByLabel("Script").fill("A kite lifts off the beach. It climbs into the wind. The string snaps.");
   await page.getByRole("button", { name: "Plan shots with Claude" }).click();
   await page.getByRole("button", { name: "Use this plan" }).click();
-  await expect(page.getByText("Saved, version 2")).toBeVisible();
+  const planned = await planSaved(page);
 
   await page.getByRole("button", { name: "Director" }).click();
   const director = page.getByRole("complementary", { name: "AI Director" });
@@ -189,7 +250,7 @@ test("Cinema: the AI Director proposes changes as a diff, applied only when aske
 
   await director.getByRole("button", { name: "Apply changes" }).click();
   await expect(director.getByText("Applied")).toBeVisible();
-  await expect(page.getByText("Saved, version 3")).toBeVisible();
+  await expect(page.getByText(`Saved, version ${planned + 1}`)).toBeVisible();
   await expect(second).toHaveCount(0);
 
   // the conversation carries on, and a discarded answer changes nothing
@@ -198,7 +259,7 @@ test("Cinema: the AI Director proposes changes as a diff, applied only when aske
   await expect(director.getByText(/Shot 1 is now a close-up/)).toBeVisible();
   await director.getByRole("button", { name: "Discard" }).click();
   await expect(director.getByText("Discarded")).toBeVisible();
-  await expect(page.getByText("Saved, version 3")).toBeVisible();
+  await expect(page.getByText(`Saved, version ${planned + 1}`)).toBeVisible();
 });
 
 test("Cinema: a plan stays until the saved film holds it, and its characters are saved and drawn once", async ({ page, request }) => {

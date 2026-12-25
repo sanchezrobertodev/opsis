@@ -26,7 +26,7 @@ import { useEstimateRun, useStartRun } from "@/lib/runs";
 import { glyphClass } from "@/components/create/DirectorPanel";
 import { MediaSlotField } from "@/components/create/MediaSlots";
 import { quotePrice, quoteText, sameRequest, useRunQuote, useTakeQuote } from "@/components/runs/RunQuote";
-import { Button, Dialog, Segmented, Select } from "@/components/ui/controls";
+import { Button, Dialog, LoadFailed, Segmented, Select } from "@/components/ui/controls";
 import { GLASS_CARD, Lit } from "@/components/ui/Glass";
 
 const FILTERS = ["all", "guided", "camera", "effects", "look", "character", "product", "social", "edit"] as const;
@@ -68,8 +68,11 @@ export function Presets() {
   const [given, setGiven] = useTemplateStart(); // opened from a file, which goes into it
   const filledRef = useRef(false); // the open form has something filled in
   const keepOpen = () => filledRef.current && !window.confirm("Close and drop what you filled in?");
-  const { data, isLoading } = usePresets();
-  const { data: templates } = useTemplates();
+  const presets = usePresets();
+  const { data, isLoading } = presets;
+  const guides = useTemplates();
+  const { data: templates } = guides;
+  const failed = [presets, guides].filter((q) => q.error && !q.data);
   const template = chosenTemplate ?? templates?.find((t) => t.id === given?.id) ?? null;
   const closeTemplate = () => { setChosenTemplate(null); setGiven(undefined); };
   const onShelf = (data ?? []).filter((p) => shelf === "all" || (p.output_type === "image" ? "image" : "video") === shelf);
@@ -101,6 +104,9 @@ export function Presets() {
         />
       </div>
 
+      {failed.length > 0 && (
+        <LoadFailed what="the templates" error={failed[0].error} retry={() => failed.map((q) => q.refetch())} className="mb-8 mt-4" />
+      )}
       {isLoading ? null : (
         <ul className="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-x-5 gap-y-7">
           {guided.map((t) => (

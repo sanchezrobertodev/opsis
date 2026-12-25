@@ -60,9 +60,9 @@ export function TakeActions({ projectId, doc, shot, takeId, launch }: {
     const text = prompt.trim();
     if (what === "lines") return void await launch({ ...body(text), confirm_cost_usd: quote.charged }, "Saying the lines");
     if (!text) return;
-    await launch({ ...body(text), confirm_cost_usd: quote.charged },
-                 what === "edit" ? "Editing" : what === "after" ? "Continuing" : "Leading in");
-    setPrompt("");
+    const started = await launch({ ...body(text), confirm_cost_usd: quote.charged },
+                                 what === "edit" ? "Editing" : what === "after" ? "Continuing" : "Leading in");
+    if (started) setPrompt(""); // refused, or waiting for a yes to a new price: the words stay
   }
 
   return (

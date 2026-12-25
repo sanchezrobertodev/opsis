@@ -415,13 +415,13 @@ async def quick_estimate(
         raise GenerationRequestError([f"{spec.name} has no mode {mode!r}"])
     refs = list(known or [])  # inputs that exist already; stand-ins for the rest (a saved style's pictures by yours)
     rest = Counter(roles) - Counter(r.role for r in refs)
-    refs += [MediaRef(role=r, asset_id=f"planned-{i}", kind=slot.kinds[0],
+    refs += [MediaRef(role=r, asset_id=f"planned-{i}", kind=slot.kinds[0], width=1280, height=720,
                       duration_ms=round((seconds or {}).get(r, 0) * 1000) or None)
              for i, r in enumerate(rest.elements()) if (slot := m.slot(r))]
     try:
         req = normalize(spec, mode, prompt, params, refs)
     except RequestError as exc:
-        raise GenerationRequestError([f"{spec.name}: {e}" for e in exc.errors]) from None
+        raise GenerationRequestError([e if e.startswith(spec.name) else f"{spec.name}: {e}" for e in exc.errors]) from None
     cands = candidates(reg, spec, req, await routing_env(session, reg))
     chosen = next((c for c in cands if c.eligible), None)
     if chosen is None:

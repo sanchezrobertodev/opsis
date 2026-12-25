@@ -31,6 +31,10 @@ def test_plan_drops_unknown_ids_clamps_and_caps():
     assert [(c.who, c.emotion) for c in b.direction.cast_emotions] == [("@maya", "grief")]
     assert [s.action for s in scenes[1].shots] == ["C"]
     assert warnings == ["the plan had more than 3 shots; the rest were left out", "unknown camera moves dropped: warp_drive"]
+    # a limit reached exactly at the end of a scene leaves the next scenes out: said too
+    scenes, warnings = to_scenes(plan, get_library(), max_shots=2)
+    assert len(scenes) == 1 and "the plan had more than 2 shots; the rest were left out" in warnings
+    assert to_scenes(plan, get_library(), max_shots=4)[1] == ["unknown camera moves dropped: warp_drive"]
 
 
 def test_mock_plan_uses_the_cast():

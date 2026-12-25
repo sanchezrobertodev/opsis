@@ -641,12 +641,27 @@ async def test_a_take_whose_route_left_the_registry_keeps_its_money_held(client,
         attempt = (await s.execute(select(GenerationAttempt).where(
             GenerationAttempt.generation_id == uuid.UUID(gen["id"])))).scalar_one()
         attempt.route_id = "seedance-2.6-flash@gone"
+        attempt.payload = {k: v for k, v in attempt.payload.items() if k != "route"}  # sent before routes were kept
     await run_poll(attempt.id)
     done = (await client.get(f"/generations/{gen['id']}")).json()
     assert done["status"] == "unknown" and "no longer in the registry" in done["error_message"]
     held = (await client.get("/budget")).json()["reserved_usd"] - held_before
     assert held == pytest.approx(float(attempt.estimated_cost_usd)) and held > 0
     assert (await client.post(f"/generations/{gen['id']}/resolve-unknown")).status_code == 200  # checked: released
+
+
+async def test_a_take_sent_before_an_update_removed_its_route_is_still_finished(client, http, mp4_bytes):
+    mock_replicate(http, mp4_bytes)
+    gen = (await client.post("/generations", json=SEEDANCE)).json()
+    await run_submit(uuid.UUID(gen["id"]))
+    async with session_scope() as s:
+        attempt = (await s.execute(select(GenerationAttempt).where(
+            GenerationAttempt.generation_id == uuid.UUID(gen["id"])))).scalar_one()
+        attempt.route_id = "seedance-2.6-flash@gone"
+    await run_poll(attempt.id)
+    await run_ingest(attempt.id)
+    done = (await client.get(f"/generations/{gen['id']}")).json()
+    assert done["status"] == "succeeded" and done["assets"], done["error_message"]
 
 
 async def test_a_take_can_be_held_to_the_price_it_was_planned_at(client, http, mp4_bytes):

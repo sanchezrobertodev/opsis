@@ -33,6 +33,7 @@ from studio.pipelines.recipes.common import (
     bridge_mode,
     edit_mode,
     fit_duration,
+    mention_refs,
     mode_for,
     mode_with_op,
     multi_shot_mode,
@@ -80,6 +81,12 @@ def chain_key(shot: str) -> str:
     return f"chain[{shot}]"
 
 
+def called(prompt: str) -> str:
+    """A shot by its first words, for an estimate that can't price it."""
+    words = " ".join(prompt.split())
+    return f"“{words[:50].rstrip()}…”" if len(words) > 50 else f"“{words}”"
+
+
 def line_key(shot: str, k: int) -> str:
     return f"line[{shot}:{k}]"
 
@@ -107,6 +114,9 @@ class FrameShot(BaseModel):
     key: str = Field(pattern=KEY)
     prompt: str = Field(min_length=1, max_length=2000)
     direction: Direction = None
+    # what a closing frame is drawn from, on a model that takes reference pictures, so both show one place and people
+    start_asset_id: uuid.UUID | None = Field(None, description="The shot's picked opening frame")
+    continue_from_asset_id: uuid.UUID | None = Field(None, description="The picked take it continues from")
 
 
 class CinemaFramesInput(BaseModel):
@@ -119,11 +129,13 @@ class CinemaFramesInput(BaseModel):
 
 
 FRAME_WORDS = {"start": "opening", "end": "closing"}
+FROM_OPENING = (" The first picture is the shot's opening frame: keep its people, clothes, place, light and style, and "
+                "show the moment the shot ends on.")
 
 
-def frame_prompt(action: str, which: str = "start") -> str:
+def frame_prompt(action: str, which: str = "start", from_opening: bool = False) -> str:
     return (f"A film still, the {FRAME_WORDS[which]} frame of the shot: {action.strip().rstrip('.')}. "
-            "Cinematic composition.")
+            f"Cinematic composition.{FROM_OPENING if from_opening else ''}")
 
 
 def frame_kind(prompt: str) -> Literal["start", "end"] | None:
@@ -149,9 +161,16 @@ class CinemaFramesRecipe(Recipe):
             return [f"{inp.image_model_id!r} can't make images from text"]
         return []
 
-    def _mode(self, spec: ModelSpec, prompt: str) -> Mode:
-        """References for @mentioned characters when the model takes them; plain text to image otherwise."""
-        if mentions(prompt) and (spec.elements or {}).get("strategy") == "refs_native" and (m := ref_mode(spec)):
+    def _from_opening(self, inp: CinemaFramesInput, spec: ModelSpec, shot: FrameShot) -> bool:
+        """Whether a closing frame is drawn from the shot's opening one."""
+        return (inp.which == "end" and bool(shot.start_asset_id or shot.continue_from_asset_id)
+                and (spec.elements or {}).get("strategy") == "refs_native" and ref_mode(spec) is not None)
+
+    def _mode(self, inp: CinemaFramesInput, spec: ModelSpec, shot: FrameShot) -> Mode:
+        """References for @mentioned characters, or a closing frame's opening one, when the model takes them; plain
+        text to image otherwise."""
+        if ((mentions(shot.prompt) or self._from_opening(inp, spec, shot))
+                and (spec.elements or {}).get("strategy") == "refs_native" and (m := ref_mode(spec))):
             return m
         m = text_mode(spec)
         assert m is not None
@@ -176,14 +195,14 @@ class CinemaFramesRecipe(Recipe):
 
     def jobs(self, inp: CinemaFramesInput, reg: Registry) -> list[PlannedJob]:
         spec = reg.models[inp.image_model_id]
-        role = (spec.elements or {}).get("ref_role", "image_references")
         out = []
         for shot in inp.shots:
-            mode = self._mode(spec, shot.prompt)
+            mode = self._mode(inp, spec, shot)
+            roles = (ref_image(spec)[1],) if self._from_opening(inp, spec, shot) else ()
             # the @mentioned characters' pictures fill the reference slot when the frame is made
-            roles = (role,) if mode.slot(role) else ()
-            out += [PlannedJob(spec.id, mode.id, self._params(inp, spec, mode, n), roles, key=shot.key)
-                    for n in self._batches(inp, spec, mode)]
+            roles += mention_refs(spec, mode.id, characters=len(mentions(shot.prompt)), have=roles)
+            out += [PlannedJob(spec.id, mode.id, self._params(inp, spec, mode, n), roles, key=shot.key,
+                               label=called(shot.prompt)) for n in self._batches(inp, spec, mode)]
         return out
 
     def plan(self, inp: CinemaFramesInput, settled: Settled, reg: Registry) -> list[StepSpec]:
@@ -191,20 +210,32 @@ class CinemaFramesRecipe(Recipe):
         specs = []
         word = FRAME_WORDS[inp.which]
         for shot in inp.shots:
-            mode = self._mode(spec, shot.prompt)
+            mode = self._mode(inp, spec, shot)
+            media: list[dict[str, str]] = []
+            deps: tuple[str, ...] = ()
+            if self._from_opening(inp, spec, shot):
+                opening = str(shot.start_asset_id) if shot.start_asset_id else None
+                if opening is None:  # it continues a take: that take's last frame is where it opens
+                    specs.append(StepSpec(chain_key(shot.key), StepKind.local, f"Last frame before {shot.key}",
+                                          {"op": "last_frame", "asset_id": str(shot.continue_from_asset_id)}))
+                    frame = ok(settled, chain_key(shot.key))
+                    if frame is None:
+                        continue
+                    opening, deps = frame["asset_id"], (chain_key(shot.key),)
+                media = [{"role": ref_image(spec)[1], "asset_id": opening}]
             batches = self._batches(inp, spec, mode)
             for key, n in zip(self._keys(inp, shot, batches), batches, strict=True):
                 specs.append(StepSpec(key, StepKind.generate, f"{word.capitalize()} frames: {shot.prompt[:60]}", {
-                    "model_id": spec.id, "mode": mode.id, "prompt": frame_prompt(shot.prompt, inp.which),
-                    "media": [], "params": self._params(inp, spec, mode, n), "direction": shot.direction,
-                    "project_id": str(inp.project_id), "shot_key": shot.key}, optional=True))
+                    "model_id": spec.id, "mode": mode.id, "prompt": frame_prompt(shot.prompt, inp.which, bool(media)),
+                    "media": media, "params": self._params(inp, spec, mode, n), "direction": shot.direction,
+                    "project_id": str(inp.project_id), "shot_key": shot.key}, deps, optional=True))
         return specs
 
     def result(self, inp: CinemaFramesInput, settled: Settled) -> dict[str, Any] | None:
         spec = get_registry().models[inp.image_model_id]
         out: dict[str, list[str]] = {}
         for shot in inp.shots:
-            keys = self._keys(inp, shot, self._batches(inp, spec, self._mode(spec, shot.prompt)))
+            keys = self._keys(inp, shot, self._batches(inp, spec, self._mode(inp, spec, shot)))
             if not all(k in settled for k in keys):
                 return None
             out[shot.key] = [a for k in keys for a in (settled[k].get("asset_ids") or [])]
@@ -418,7 +449,9 @@ class CinemaTakesRecipe(Recipe):
 
     def _params(self, inp: CinemaTakesInput, spec: ModelSpec, mode: Mode, shot: TakeShot,
                 reg: Registry | None = None) -> dict[str, Any]:
-        params = with_param(spec, mode.id, dict(inp.params), "duration", shot.duration)
+        # a length picked for another model is filmed at the nearest this one makes that covers it
+        length = fit_duration(spec, mode.id, shot.duration) if shot.duration else None
+        params = with_param(spec, mode.id, dict(inp.params), "duration", length)
         if (reg is not None and _lines(shot) and self._speaks(spec, mode, params, reg)
                 and not self._voiced_after(inp, spec, shot, reg)):
             params = with_param(spec, mode.id, params, "generate_audio", True)  # dialogue needs the sound on
@@ -450,13 +483,15 @@ class CinemaTakesRecipe(Recipe):
         spec = reg.models[inp.model_id]
         out = []
         for shot in inp.shots:
+            seconds = shot.take_seconds or float(shot.duration or 5)
             if not shot.take_asset_id:
                 mode = self._mode(inp, spec, shot)
                 assert mode is not None
+                seconds = float(fit_duration(spec, mode.id, seconds) or seconds)
                 # a mode picked for the voices also needs what the mentions fill (H3 reference: their pictures)
                 roles = shot.roles() | {s.role for s in mode.medias if s.required or s.min}
                 out += [PlannedJob(spec.id, mode.id, self._params(inp, spec, mode, shot, reg), tuple(sorted(roles)),
-                                   key=shot.key)] * inp.takes
+                                   key=shot.key, label=called(shot.prompt))] * inp.takes
             if self._voiced_after(inp, spec, shot, reg):
                 lines = _lines(shot)
                 voice = reg.models[inp.voice_model]
@@ -470,7 +505,6 @@ class CinemaTakesRecipe(Recipe):
                                           prompt_chars=len(line.text), key=shot.key,
                                           media=tuple((m["role"], m["asset_id"]) for m in media)))
                 speech = sum(len(x.text) for x in lines) / CHARS_PER_SECOND + LINE_GAP_S * (len(lines) - 1)
-                seconds = shot.take_seconds or float(shot.duration or 5)
                 take = (("input_video", str(shot.take_asset_id)),) if shot.take_asset_id else ()
                 out += [PlannedJob(lip.id, lip_mode.id, {}, ("character_image", "input_audio"), planned_seconds=(
                     ("input_audio", max(seconds, speech)),), key=shot.key) if remake else

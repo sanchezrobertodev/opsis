@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import type { Direction } from "@/components/create/DirectorPanel";
 import { api, type Asset, isActive, unwrap } from "./api";
-import { allShots, type Cut, cutOf, newSound, trackOf } from "./cut";
+import { allShots, type Cut, cutOf, fitLength, newSound, trackOf } from "./cut";
 
 export type Take = Schemas["TakeOut"];
 
@@ -85,6 +85,16 @@ export function moveShot(doc: CinemaDoc, shotId: string, sceneId: string, index:
   }) });
 }
 
+/** Moves a scene one place earlier or later. */
+export function moveScene(doc: CinemaDoc, sceneId: string, delta: -1 | 1): CinemaDoc {
+  const from = doc.scenes.findIndex((sc) => sc.id === sceneId);
+  const to = from + delta;
+  if (from < 0 || to < 0 || to >= doc.scenes.length) return doc;
+  const scenes = [...doc.scenes];
+  scenes.splice(to, 0, ...scenes.splice(from, 1));
+  return openOnCut({ ...doc, scenes });
+}
+
 /** Puts `added` right after the shot `afterId`, in its scene and, if the cut lists that shot, in the cut too. */
 function insertAfter(doc: CinemaDoc, afterId: string, added: Shot, replaced?: Shot): CinemaDoc {
   const scenes = doc.scenes.map((sc) => {
@@ -121,11 +131,12 @@ export function duplicateShot(doc: CinemaDoc, shotId: string, id = newId("s")): 
  * Splits a shot in two at `at` seconds, the second part continuing the first.
  * A filmed shot keeps its take: the first part plays it up to the split, the second from there (seconds into the
  * take, so `take` is the take's [trimmed start, used length]), and dialogue in the cut tied to the shot is given to
- * both parts, each playing its own stretch. An unfilmed shot's length and lines are shared between the parts (`at`
- * equal to its length gives both parts that length). Either way a picked closing frame goes to the second part, which
+ * both parts, each playing its own stretch. An unfilmed shot's lines and its length, the one it would be filmed at
+ * (`offered`, the lengths the film's model makes), are shared between the parts (`at` equal to that length gives both
+ * parts it). Either way a picked closing frame goes to the second part, which
  * now ends the shot.
  */
-export function splitShot(doc: CinemaDoc, shotId: string, at: number, take?: [number, number],
+export function splitShot(doc: CinemaDoc, shotId: string, at: number, offered: number[], take?: [number, number],
                           id = newId("s")): { doc: CinemaDoc; id: string } {
   const shot = allShots(doc).find((x) => x.shot.id === shotId)?.shot;
   if (!shot) return { doc, id: shotId };
@@ -140,7 +151,7 @@ export function splitShot(doc: CinemaDoc, shotId: string, at: number, take?: [nu
   } else {
     const lines = shot.lines ?? [];
     const half = Math.ceil(lines.length / 2);
-    const length = shot.duration;
+    const length = shot.duration && fitLength(offered, shot.duration);
     // `at` as long as the shot keeps the length for both parts (the model makes nothing shorter)
     first = { ...shot, lines: lines.slice(0, half), duration: length ? at : null, end_asset_id: null };
     second = newShot({ ...base, lines: lines.slice(half), duration: length ? (at < length ? length - at : length) : null,
@@ -321,15 +332,15 @@ export function useRunsActive(ids: string[]) {
     enabled: ids.length > 0,
     refetchInterval: (q) => ((q.state.data ?? []).some((r) => r.status === "running") ? 2000 : false),
   });
-  return { active: ids.length > 0 && (!data || data.some((r) => r.status === "running")), runs: data ?? [] };
+  return ids.length > 0 && (!data || data.some((r) => r.status === "running"));
 }
 
-/** Whether any run for this film is still going, wherever it started (a region edit in Object swap, too). */
-export function useProjectRunsActive(id: string) {
+/** The film's runs that are still going, wherever they started (a region edit in Object swap, too). */
+export function useProjectRunning(id: string) {
   const { data } = useQuery({
-    queryKey: ["project-runs", id],
+    queryKey: ["runs", "running", id], // under "runs", so starting or canceling one asks again
     queryFn: () => unwrap(api.GET("/pipelines", { params: { query: { project_id: id, status: "running", limit: 20 } } })),
     refetchInterval: (q) => ((q.state.data ?? []).length ? 2000 : 8000),
   });
-  return (data ?? []).length > 0;
+  return data ?? [];
 }

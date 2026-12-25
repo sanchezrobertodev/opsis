@@ -118,10 +118,15 @@ async def _priced(session: AsyncSession, user: User, jobs: list[PlannedJob], sav
     live_by_key: dict[str, Decimal] = {}
     for job in jobs:
         known = await resolve_media_kinds(session, user.id, [{"role": r, "asset_id": a} for r, a in job.media])             if job.media else None
-        usd, live_usd = await quick_estimate(session, asked_model(reg, saved, job.model_id), job.mode, job.params,
-                                             list(job.roles), reg,
-                                             prompt="x" * job.prompt_chars if job.prompt_chars else "planned",
-                                             known=known, seconds=dict(job.planned_seconds))
+        try:
+            usd, live_usd = await quick_estimate(session, asked_model(reg, saved, job.model_id), job.mode, job.params,
+                                                 list(job.roles), reg,
+                                                 prompt="x" * job.prompt_chars if job.prompt_chars else "planned",
+                                                 known=known, seconds=dict(job.planned_seconds))
+        except GenerationRequestError as exc:
+            if job.label:  # one of many: say which
+                raise GenerationRequestError([f"{job.label}: {e}" for e in exc.errors]) from None
+            raise
         total += usd
         if job.key is not None:
             by_key[job.key] = by_key.get(job.key, Decimal("0")) + usd

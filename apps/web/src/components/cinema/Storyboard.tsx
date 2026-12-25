@@ -7,18 +7,18 @@ import {
 import { rectSortingStrategy, SortableContext, sortableKeyboardCoordinates, useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import {
-  AlertTriangle, ArrowLeft, ArrowRight, Check, Clapperboard, Copy, Film, GripVertical, ImageIcon, Link2, LoaderCircle,
+  AlertTriangle, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, Clapperboard, Copy, Film, GripVertical, ImageIcon, Link2, LoaderCircle,
   Plus, Scissors, Trash2,
 } from "lucide-react";
 import { type PointerEvent as ReactPointerEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { type Asset, isActive, mediaUrl } from "@/lib/api";
+import { ApiError, type Asset, isActive, mediaUrl } from "@/lib/api";
 import { cn, usd } from "@/lib/cn";
 import {
-  allShots, type CinemaDoc, type CinemaSettings, duplicateShot, type Line, moveShot, newId, newShot, type Scene,
+  allShots, type CinemaDoc, type CinemaSettings, duplicateShot, type Line, moveScene, moveShot, newId, newShot, type Scene,
   type Shot, splitShot, type Take, useProjectSpend,
 } from "@/lib/cinema";
-import { clipSeconds, restoreShot, trimsFor, withDeleted } from "@/lib/cut";
+import { clipSeconds, fitLength, lengthsOf, restoreScene, restoreShot, trimsFor, withDeleted } from "@/lib/cut";
 import { useDebounced } from "@/lib/hooks";
 import { useModel, useRegistry, useRemove } from "@/lib/queries";
 import { useEstimateRun } from "@/lib/runs";
@@ -114,6 +114,13 @@ export function linesRun(projectId: string, doc: CinemaDoc, shot: Shot, takeId: 
 
 type ShotEstimate = { usd: number; charged: number; live: boolean };
 
+/** Why a run can't start: the first reason, and how many shots have one. */
+function whyNot(error: unknown): string | null {
+  const all = error instanceof ApiError ? (error.body as { errors?: string[] } | null)?.errors ?? [] : [];
+  if (all.length > 1) return `${all[0]} ${all.length - 1} more like it.`;
+  return error instanceof Error ? error.message : null;
+}
+
 /**
  * One estimate of a run over every described shot (filming them, or drawing their frames), split by shot. With mock
  * providers on, `usd` is the price on the paid routes; `charged` is what starting it now charges, to confirm with.
@@ -122,7 +129,8 @@ function useByShot(body: RunCreate | null) {
   const asked = useDebounced(body, 600);
   const estimate = useEstimateRun(asked);
   // no price while a change waits to be asked or the previous answer stands in for it
-  const data = body && sameRequest(asked, body) && !estimate.isPlaceholderData ? estimate.data : undefined;
+  const current = body && sameRequest(asked, body) && !estimate.isPlaceholderData;
+  const data = current ? estimate.data : undefined;
   const one = (id: string): ShotEstimate | undefined => {
     const now = data?.by_key[id];
     if (now === undefined) return undefined;
@@ -135,7 +143,7 @@ function useByShot(body: RunCreate | null) {
     return { usd: each.reduce((t, e) => t + e.usd, 0), charged: each.reduce((t, e) => t + e.charged, 0),
              live: each.some((e) => e.live) };
   };
-  return { one, sum };
+  return { one, sum, problem: current ? whyNot(estimate.error) : null };
 }
 
 /** " · $1.20" for a button, once the price is known. */
@@ -158,9 +166,13 @@ export function Storyboard({ projectId, doc, update, takes, launch, busy }: {
   const endFrames = endsOnAFrame(filmModel);
   const described = shots.filter((x) => x.shot.action.trim()).map((x) => x.shot.id);
   // the wording doesn't change a take's price, so typing doesn't ask again (a frame's does: @mentions draw from refs)
-  const filmCost = useByShot(described.length ? takesRun(projectId, doc,
-    takeShots(doc, described, endFrames).map((s) => ({ ...s, prompt: "x" }))) : null);
+  const filmCost = useByShot(described.length ? takesRun(projectId, doc, takeShots(doc, described, endFrames)
+    .map((s) => ({ ...s, prompt: `Shot ${shots.find((x) => x.shot.id === s.key)?.index}` }))) : null);
   const frameCost = useByShot(described.length ? framesRun(described, "start") : null);
+  // drawn from the opening frame, which can cost: priced for the shot that's open
+  const endCost = useByShot(current && endFrames && current.shot.action.trim() ? framesRun([current.shot.id], "end") : null);
+  const problems = [...new Set([frameCost.problem, filmCost.problem])].filter((p) => p !== null);
+  const lengths = lengthsOf(filmModel);
   const [dragging, setDragging] = useState<string | null>(null);
   const [overScene, setOverScene] = useState<string | null>(null);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -184,7 +196,7 @@ export function Storyboard({ projectId, doc, update, takes, launch, busy }: {
   const dragged = dragging ? shots.find((x) => x.shot.id === dragging) : undefined;
   const face = (shot: Shot, n: number): FaceProps => ({
     shot, n, pic: assets.get(shot.take_asset_id ?? "") ?? assets.get(shot.hero_asset_id ?? ""),
-    takes: byShot(shot.id), spent: spend?.shots[shot.id], estimate: filmCost.one(shot.id),
+    takes: byShot(shot.id), spent: spend?.shots[shot.id], estimate: filmCost.one(shot.id), lengths,
   });
 
   const patchShot = (id: string, p: Partial<Shot>) => update((d) => ({
@@ -219,6 +231,15 @@ export function Storyboard({ projectId, doc, update, takes, launch, busy }: {
     } } }));
   };
 
+  const removeScene = (scene: Scene) => {
+    const before = withDeleted(doc, gone.current);
+    gone.current.push(...scene.shots.map((s) => ({ id: s.id, before })));
+    update((d) => ({ ...d, scenes: d.scenes.filter((sc) => sc.id !== scene.id) }));
+    if (scene.shots.some((s) => s.id === selected)) setSelected(null);
+    undos.current.push(toast(`${scene.heading || "The scene"} and its ${scene.shots.length} shot${scene.shots.length === 1 ? "" : "s"} deleted`, {
+      duration: 10_000, action: { label: "Undo", onClick: () => update((d) => restoreScene(d, before, scene)) } }));
+  };
+
   // shots sent to a run that's still going: until their takes show up they'd read as waiting, at the same price
   const [sent, setSent] = useState<Record<"image" | "video", string[]>>({ image: [], video: [] });
   const [starting, setStarting] = useState(false);
@@ -241,12 +262,16 @@ export function Storyboard({ projectId, doc, update, takes, launch, busy }: {
     return { recipe: "cinema_frames", input: {
       project_id: projectId, image_model_id: doc.settings.image_model_id, aspect_ratio: doc.settings.aspect_ratio,
       count: doc.settings.hero_frames, which,
-      shots: shots.filter((x) => ids.includes(x.shot.id)).map((x) => ({
-        key: x.shot.id, prompt: x.shot.action.trim(), direction: mergedDirection(doc.settings, x.shot) })) } };
+      shots: shots.filter((x) => ids.includes(x.shot.id)).map((x) => {
+        // a closing frame is drawn from the frame its take opens on, so both show the same people and place
+        const opens = which === "end" ? takeShots(doc, [x.shot.id])[0] : undefined;
+        return { key: x.shot.id, prompt: x.shot.action.trim(), direction: mergedDirection(doc.settings, x.shot),
+                 start_asset_id: opens?.start_asset_id, continue_from_asset_id: opens?.continue_from_asset_id };
+      }) } };
   }
-  // start and end frames are drawn alike, so one estimate prices both
-  const framesFor = (ids: string[], which: "start" | "end" = "start") =>
-    launch(confirmed(framesRun(ids, which), frameCost.sum(ids)), which === "end" ? "Closing frames" : "Hero frames");
+  const framesFor = (ids: string[], which: "start" | "end" = "start") => (which === "end"
+    ? launch(confirmed(framesRun(ids, which), endCost.sum(ids)), "Closing frames")
+    : launch(confirmed(framesRun(ids, which), frameCost.sum(ids)), "Hero frames"));
   // a whole scene in one multi-shot call; each shot then gets its piece as a take
   const sceneShots = (scene: Scene) => scene.shots.filter((s) => s.action.trim());
   const sceneRun = (scene: Scene): RunCreate => ({ recipe: "cinema_scene", input: {
@@ -281,6 +306,7 @@ export function Storyboard({ projectId, doc, update, takes, launch, busy }: {
             Film settings
           </Button>
           <div className="basis-full">{models}</div>
+          {problems.map((p) => <p key={p} role="status" className="basis-full text-xs text-fault">{p}</p>)}
         </div>
         {doc.scenes.length === 0 && (
           <p className="mb-4 max-w-xl text-sm text-muted">
@@ -290,7 +316,7 @@ export function Storyboard({ projectId, doc, update, takes, launch, busy }: {
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragStart={onDragStart} onDragOver={onDragOver}
                     onDragEnd={onDragEnd} onDragCancel={endDrag} accessibility={{ announcements: announcements(doc) }}>
         <div className="flex flex-col gap-8">
-          {doc.scenes.map((scene) => (
+          {doc.scenes.map((scene, i) => (
             <section key={scene.id} aria-label={scene.heading || "Untitled scene"} className="flex flex-col gap-3">
               <div className="flex flex-wrap items-baseline gap-3">
                 <input value={scene.heading} onChange={(e) => patchScene(scene.id, { heading: e.target.value })}
@@ -306,6 +332,15 @@ export function Storyboard({ projectId, doc, update, takes, launch, busy }: {
                              onFilm={(body) => void send("video", sceneShots(scene).map((s) => s.id),
                                                          () => launch(body, "Filming the scene"))} />
                 )}
+                <span className="flex self-center">
+                  <Button size="sm" tone="ghost" aria-label="Move the scene earlier" disabled={i === 0}
+                          onClick={() => update((d) => moveScene(d, scene.id, -1))}><ArrowUp className="size-4" aria-hidden /></Button>
+                  <Button size="sm" tone="ghost" aria-label="Move the scene later" disabled={i === doc.scenes.length - 1}
+                          onClick={() => update((d) => moveScene(d, scene.id, 1))}><ArrowDown className="size-4" aria-hidden /></Button>
+                  <Button size="sm" tone="ghost" aria-label="Delete the scene" onClick={() => removeScene(scene)}>
+                    <Trash2 className="size-4" aria-hidden />
+                  </Button>
+                </span>
               </div>
               <SceneShots sceneId={scene.id} ids={scene.shots.map((s) => s.id)} highlight={Boolean(dragging) && overScene === scene.id}>
                 {scene.shots.map((shot) => (
@@ -339,8 +374,9 @@ export function Storyboard({ projectId, doc, update, takes, launch, busy }: {
                          takes={byShot(current.shot.id)} patch={(p) => patchShot(current.shot.id, p)} update={update}
                          onFrames={(which) => void send("image", [current.shot.id], () => framesFor([current.shot.id], which))}
                          onFilm={() => void send("video", [current.shot.id], () => filmFor([current.shot.id]))}
-                         sending={starting} endFrames={endFrames}
-                         frameCost={frameCost.one(current.shot.id)} filmCost={filmCost.one(current.shot.id)} models={models}
+                         sending={starting} endFrames={endFrames} problem={filmCost.problem}
+                         frameCost={frameCost.one(current.shot.id)} endCost={endCost.one(current.shot.id)}
+                         filmCost={filmCost.one(current.shot.id)} models={models}
                          onRemove={() => removeShot(current.shot.id, current.index)} onAdded={setSelected}
                          take={current.shot.take_asset_id ? assets.get(current.shot.take_asset_id) : undefined} />
         ) : (
@@ -351,7 +387,7 @@ export function Storyboard({ projectId, doc, update, takes, launch, busy }: {
   );
 }
 
-type FaceProps = { shot: Shot; n: number; pic?: Asset; takes: Take[]; spent?: number; estimate?: ShotEstimate };
+type FaceProps = { shot: Shot; n: number; pic?: Asset; takes: Take[]; spent?: number; estimate?: ShotEstimate; lengths: number[] };
 
 /** Where the shot stands, newest news first. */
 function shotStatus(shot: Shot, takes: Take[]): { label: string; tone: string; icon?: ReactNode } {
@@ -371,14 +407,14 @@ function shotStatus(shot: Shot, takes: Take[]): { label: string; tone: string; i
 }
 
 /** How long the shot plays: the used part of its take, else the length it will be filmed at. */
-function shotLength(shot: Shot, pic: Asset | undefined): string {
+function shotLength(shot: Shot, pic: Asset | undefined, lengths: number[]): string {
   if (shot.take_asset_id && pic?.id === shot.take_asset_id && pic.duration_ms) {
     return `${clipSeconds(pic.duration_ms / 1000, shot.trim_in, shot.trim_out)[1].toFixed(1)} s`;
   }
-  return shot.duration ? `${shot.duration} s` : "Default length";
+  return shot.duration ? `${fitLength(lengths, shot.duration)} s` : "Default length";
 }
 
-function ShotFace({ shot, n, pic, takes, spent, estimate, selected }: FaceProps & { selected?: boolean }) {
+function ShotFace({ shot, n, pic, takes, spent, estimate, lengths, selected }: FaceProps & { selected?: boolean }) {
   const status = shotStatus(shot, takes);
   const filmed = Boolean(shot.take_asset_id);
   const cost = spent || filmed
@@ -407,7 +443,7 @@ function ShotFace({ shot, n, pic, takes, spent, estimate, selected }: FaceProps 
         {shot.action || "Describe this shot"}
       </span>
       <span className="tabular flex items-center justify-between gap-2 px-2.5 pb-2 pt-1 text-2xs text-faint">
-        <span>{shotLength(shot, pic)}</span>
+        <span>{shotLength(shot, pic, lengths)}</span>
         {cost && <span title={cost.title}>{cost.text}</span>}
       </span>
     </span>
@@ -476,7 +512,7 @@ function SplitPanel({ shot, take, durations, onSplit, onCancel }: {
 }) {
   const filmed = Boolean(shot.take_asset_id);
   const used = filmed && take?.duration_ms ? clipSeconds(take.duration_ms / 1000, shot.trim_in, shot.trim_out) : undefined;
-  const length = shot.duration ?? 0;
+  const length = shot.duration ? fitLength(durations, shot.duration) : 0;
   const offered = (d: number) => !durations.length || durations.includes(d);
   const choices = length ? Array.from({ length: length - 1 }, (_, i) => i + 1).filter((d) => offered(d) && offered(length - d)) : [];
   const middle = choices.reduce((best, d) => (Math.abs(d - length / 2) < Math.abs(best - length / 2) ? d : best), choices[0] ?? length);
@@ -561,11 +597,12 @@ function FilmScene({ body, model, seconds, sending, onFilm }: {
 }
 
 function ShotInspector({ projectId, launch, doc, number, scene, shot, takes, patch, update, onFrames, onFilm, onRemove,
-                        onAdded, take, endFrames, frameCost, filmCost, models, sending }: {
+                        onAdded, take, endFrames, frameCost, endCost, filmCost, problem, models, sending }: {
   projectId: string; launch: Launch; doc: CinemaDoc; number: number; scene: Scene; shot: Shot; takes: Take[];
   patch: (p: Partial<Shot>) => void; update: Update; onFrames: (which: "start" | "end") => void; onFilm: () => void;
   onRemove: () => void; onAdded: (id: string) => void; take?: Asset; endFrames: boolean;
-  frameCost?: ShotEstimate; filmCost?: ShotEstimate; models: ReactNode; sending: boolean;
+  frameCost?: ShotEstimate; endCost?: ShotEstimate; filmCost?: ShotEstimate; problem: string | null; models: ReactNode;
+  sending: boolean;
 }) {
   const [splitting, setSplitting] = useState(false);
   const [choosing, setChoosing] = useState<"hero_asset_id" | "end_asset_id" | "take_asset_id" | null>(null);
@@ -578,9 +615,8 @@ function ShotInspector({ projectId, launch, doc, number, scene, shot, takes, pat
   const startsOnAFrame = shot.continuity === "continue" ? Boolean(prev) : Boolean(shot.hero_asset_id);
   const columns = doc.settings.hero_frames > 4 ? 3 : 2;  // a 3 x 3 grid or a 2 x 2 one
   const videos = takes.filter((t) => t.output_type === "video");
-  const durationParam = model?.parameters.find((p) => p.name === "duration");
-  const durations: number[] = durationParam?.type === "enum" ? durationParam.options.map(Number)
-    : durationParam?.type === "int" ? Array.from({ length: durationParam.max - durationParam.min + 1 }, (_, i) => durationParam.min + i) : [];
+  const durations = lengthsOf(model);
+  const filmedAt = shot.duration ? fitLength(durations, shot.duration) : null; // a length another model made still counts
   const canFilm = Boolean(shot.action.trim()) && (shot.continuity === "cut" || Boolean(prev?.take_asset_id));
 
   function move(delta: -1 | 1) {
@@ -613,7 +649,7 @@ function ShotInspector({ projectId, launch, doc, number, scene, shot, takes, pat
         <SplitPanel shot={shot} take={take} durations={durations} onCancel={() => setSplitting(false)}
                     onSplit={(at, used) => {
                       const id = newId("s");
-                      update((d) => splitShot(d, shot.id, at, used, id).doc);
+                      update((d) => splitShot(d, shot.id, at, durations, used, id).doc);
                       setSplitting(false);
                       onAdded(id);
                     }} />
@@ -623,8 +659,9 @@ function ShotInspector({ projectId, launch, doc, number, scene, shot, takes, pat
                   className="resize-y rounded-[var(--radius-control)] border border-line-soft bg-bay px-3 py-2 text-sm leading-relaxed outline-none focus:border-tungsten/60" />
       </Field>
       <div className="grid grid-cols-2 gap-3">
-        <Field label="Length" htmlFor="shot-length">
-          <Select id="shot-length" value={String(shot.duration ?? "")} onChange={(v) => patch({ duration: v ? Number(v) : null })}
+        <Field label="Length" htmlFor="shot-length"
+               hint={filmedAt !== shot.duration ? `${model?.name} doesn’t make ${shot.duration} s` : undefined}>
+          <Select id="shot-length" value={String(filmedAt ?? "")} onChange={(v) => patch({ duration: v ? Number(v) : null })}
                   options={[{ value: "", label: "Model default" }, ...durations.map((d) => ({ value: String(d), label: `${d} s` }))]} />
         </Field>
         <Field label="Starts">
@@ -662,7 +699,7 @@ function ShotInspector({ projectId, launch, doc, number, scene, shot, takes, pat
           {endFrames && <FromLibrary onClick={() => setChoosing("end_asset_id")} />}
           <Button size="sm" onClick={() => onFrames("end")} disabled={!shot.action.trim() || !endFrames || sending}>
             <ImageIcon className="size-4" aria-hidden />
-            Make {doc.settings.hero_frames}{priced(frameCost)}
+            Make {doc.settings.hero_frames}{priced(endCost)}
           </Button>
         </div>
         {!endFrames ? (
@@ -693,6 +730,7 @@ function ShotInspector({ projectId, launch, doc, number, scene, shot, takes, pat
             : shot.hero_asset_id ? "Starts from the picked opening frame." : "Starts from the description alone."}
           {endFrames && shot.end_asset_id && startsOnAFrame && " Ends on the picked closing frame."}
         </p>
+        {problem && <p className="text-2xs text-fault">{problem}</p>}
         <TakeGrid takes={videos} picked={shot.take_asset_id} empty="No takes yet. Film one, or use a clip of your own." video
                   onPick={(id) => patch(id === shot.take_asset_id ? { take_asset_id: null }
                     : { take_asset_id: id, ...trimsFor(shot, videos.find((t) => t.asset?.id === id)?.asset ?? undefined) })} />

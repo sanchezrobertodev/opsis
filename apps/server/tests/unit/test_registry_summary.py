@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
+from studio.api.routers.presets import _live_price
 from studio.api.routers.registry import _from_price, _gone, _not_held
 from studio.config import get_settings
 from studio.pipelines.recipes.common import start_frame_mode
@@ -54,6 +55,18 @@ def test_a_model_whose_routes_were_all_retired_is_no_longer_offered():
     assert not _gone(spec)  # its day hasn't come
     codex.sunset = date(2026, 1, 1)
     assert _gone(spec) and _from_price(REG, spec) is None
+
+
+def test_the_price_beside_a_mock_take_skips_retired_routes():
+    spec = REG.models["veo-3.1"].model_copy(deep=True)
+    env = RoutingEnv(provider_mode="mock", live_allowlist=set(), has_key=lambda _p: True, has_adapter=lambda _a: True)
+    req = NormalizedRequest("veo-3.1", "t2v", "a boat", None, {"resolution": "720p", "duration": 8}, [])
+    preset = next(p for p in REG.presets.values() if p.model_id in REG.models).model_copy(update={
+        "model_id": "veo-3.1", "mode": "t2v", "params": {}})
+    assert cheapest_live_estimate(candidates(REG, spec, req, env)) is not None and _live_price(REG, spec, preset)
+    for r in spec.routes:
+        r.sunset = None if r.provider == "mock" else date(2026, 1, 1)
+    assert cheapest_live_estimate(candidates(REG, spec, req, env)) is None and _live_price(REG, spec, preset) is None
 
 
 async def test_models_your_endpoints_volume_doesnt_hold_are_hidden(monkeypatch):

@@ -9,7 +9,7 @@ import type { SlotAsset } from "@/lib/draft";
 import { useDebounced } from "@/lib/hooks";
 import { type CreateBody, useCreateGeneration, useModel, useRegistry } from "@/lib/queries";
 import { modeMatches } from "@/lib/studioKinds";
-import { Button, Field, Segmented, Select } from "@/components/ui/controls";
+import { Button, Field, LoadFailed, Segmented, Select } from "@/components/ui/controls";
 import { MediaSlotField } from "./MediaSlots";
 import { defaultModel } from "./ModelPicker";
 import { defaultsFor, isVisible, ParamField } from "./ParamField";
@@ -39,7 +39,9 @@ export function QuickGenerate({ op, startOn, media: initialMedia = {}, promptPla
   const ids = { model: useId(), prompt: useId() };
   const [modelId, setModelId] = useState(startOn);
   const current = models.find((m) => m.id === modelId) ?? models.find((m) => m.id === defaultModel(models));
-  const { data: model } = useModel(current?.id);
+  const registry = useRegistry();
+  const detail = useModel(current?.id);
+  const model = detail.data;
   const modes = model?.modes.filter((m) => modeMatches(m, [op])) ?? [];
   const [modeId, setModeId] = useState<string>();
   const mode = modes.find((m) => m.id === modeId) ?? modes.find((m) => m.medias.every((s) => !s.required
@@ -89,7 +91,9 @@ export function QuickGenerate({ op, startOn, media: initialMedia = {}, promptPla
     }
   }
 
-  if (!models.length) return <p className="text-sm text-muted">No model can do this yet.</p>;
+  const failed = [registry, detail].find((q) => q.error && !q.data);
+  if (failed) return <LoadFailed what="the models" error={failed.error} retry={failed.refetch} className="mt-0" />;
+  if (registry.data && !models.length) return <p className="text-sm text-muted">No model can do this yet.</p>;
   if (!model || !mode) return <p className="text-sm text-muted">Loading models…</p>;
   const live = estimate.data?.live_reference?.estimate_usd;
 

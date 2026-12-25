@@ -52,6 +52,11 @@ def test_other_engines_fit_what_they_can_and_say_what_they_dropped():
     assert (edit.spec.id, edit.mode, edit.params, edit.warnings) == ("kling-4.0", "edit", {"resolution": "720p"}, [])
 
 
+def test_a_length_that_isnt_a_number_is_left_for_the_model_to_refuse():
+    assert resolve(REG, CINEMA, "t2v", {"duration": "auto"}, None).params["duration"] == "auto"
+    assert resolve(REG, CINEMA, "t2v", {"duration": "7"}, None).params["duration"] == 7
+
+
 def test_an_engine_without_the_mode_points_at_one_that_has_it():
     with pytest.raises(RequestError, match=re.escape("Kling 4.0 can't do extend in Cinema Studio; "
                                                      "Seedance 2.6 or Seedance 2.6 Flash can")):

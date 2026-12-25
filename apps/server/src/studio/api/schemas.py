@@ -182,6 +182,8 @@ class CompileIn(ApiModel):
     direction: ShotDirection | None = None
     mode: str | None = Field(None, description="Resolve @mentions as this mode would (reference slots, tokens)")
     media: list[MediaInput] = []
+    params: dict[str, Any] = Field({}, description="A studio model's choices (Cinema Studio's engine, era, lens) that "
+                                                   "end up in the prompt")
 
 
 class CompileOut(ApiModel):

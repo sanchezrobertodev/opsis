@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import UTC, datetime
+
 from fastapi import APIRouter, HTTPException
 
 from studio.api.schemas import PresetInputOut, PresetMoveOut, PresetOut, PresetRenderIn, PresetRenderOut
@@ -20,7 +22,8 @@ def _live_price(reg: Registry, spec: ModelSpec, preset: PresetSpec) -> float | N
     prices = []
     for route in spec.routes:
         provider = reg.providers.get(route.provider)
-        if provider is None or provider.kind in ("mock", "local") or not route.enabled or preset.mode not in route.modes:
+        if (provider is None or provider.kind in ("mock", "local") or not route.enabled
+                or route.retired(datetime.now(UTC).date()) or preset.mode not in route.modes):
             continue
         try:
             prices.append(float(estimate(route.pricing, params, mode=preset.mode).usd))

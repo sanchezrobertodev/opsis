@@ -199,7 +199,8 @@ async def test_a_prompt_may_be_as_long_as_the_models_take(client, recipe, inp, s
     r = await client.post("/pipelines/estimate", json={"recipe": recipe, "input": {**inp, **text}})
     assert r.status_code == 200, r.text
     r = await client.post("/pipelines/estimate", json={"recipe": recipe, "input": {**short, **text}})
-    assert r.status_code == 422 and r.json()["errors"] == ["Veo 3.1: prompt exceeds 4000 characters"]
+    says, = r.json()["errors"]  # a sequence names the shot too
+    assert r.status_code == 422 and says.removeprefix("Shot 1: ") == "Veo 3.1: prompt exceeds 4000 characters"
 
 
 async def test_a_run_nothing_can_make_says_why(client, monkeypatch):
@@ -657,3 +658,46 @@ async def test_compare_is_priced_on_the_clip_it_edits(client):
         "prompt": "make it snow", "media": media, "entries": entries}})
     assert both.status_code == 200, both.text
     assert alone > 0 and both.json()["live_estimate_usd"] == pytest.approx(alone)
+
+
+async def test_picture_models_are_compared_on_a_mention_alone(client):
+    """A saved character's pictures come with its @mention, so an edit mode that needs pictures has them."""
+    body = {"recipe": "compare", "input": {"prompt": "@mara reads by the window", "ops": ["i2i", "multi_ref"],
+                                           "entries": [{"model_id": "flux-3.1"}, {"model_id": "seedream-5.5"}]}}
+    r = await client.post("/pipelines/estimate", json=body)
+    assert r.status_code == 200, r.text
+    body["input"]["prompt"] = "a woman reads by the window"  # nothing to draw from
+    r = await client.post("/pipelines/estimate", json=body)
+    assert r.status_code == 422 and "has no mode for this prompt and media" in r.text
+
+
+async def test_every_mode_is_priced_before_its_inputs_exist(client):
+    """A run's later steps are priced on stand-ins: slots with size limits (Kling 4, H3 Max) refused them."""
+    from studio.domain.generations import GenerationRequestError, quick_estimate
+    from studio.registry.loader import get_registry
+
+    async with session_scope() as s:
+        for spec in get_registry().models.values():
+            for mode in spec.modes:
+                roles = [m.role for m in mode.medias if m.required for _ in range(max(1, m.min))]
+                try:
+                    await quick_estimate(s, spec.id, mode.id, {}, roles)
+                except GenerationRequestError as exc:  # a param it needs, or an engine that's off
+                    assert not any(w in str(exc) for w in ("dimensions", "px on each side", "aspect ratio must be")), exc
+
+
+async def test_a_sequence_shot_too_long_for_the_model_gets_its_longest(client):
+    """Lengths picked for one model stay in the form when another is chosen."""
+    from studio.pipelines.recipes import get_recipe
+    from studio.registry.loader import get_registry
+
+    recipe = get_recipe("sequence")
+    inp = recipe.Input(model_id="veo-3.1", params={"aspect_ratio": "9:16"}, shots=[
+        {"prompt": "A boat leaves", "duration": 5}, {"prompt": "It reaches the sea", "duration": 20}])
+    assert [j.params for j in recipe.jobs(inp, get_registry())] == [
+        {"aspect_ratio": "9:16", "duration": 6}, {"aspect_ratio": "9:16", "duration": 8}]
+    # what fitting can't settle says which shot it is
+    r = await client.post("/pipelines/estimate", json={"recipe": "sequence", "input": {
+        "model_id": "veo-3.1", "params": {"resolution": "1080p"},
+        "shots": [{"prompt": "A boat leaves", "duration": 8}, {"prompt": "It reaches the sea", "duration": 4}]}})
+    assert r.status_code == 422 and r.json()["errors"][0].startswith("Shot 2: "), r.text
