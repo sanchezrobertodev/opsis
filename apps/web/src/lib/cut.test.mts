@@ -137,9 +137,11 @@ test("subtitles say what's heard: the dialogue track, else a take's own speech o
   const lines = { lines: [{ who: "nova", text: " Who goes there? " }, { who: "", text: " " }] };
   const { cut, entries } = cutFilm({ audio: [track, { ...track, id: "a2", track: "music", shot_id: null }] },
                                    { s1: lines, s2: { ...lines, trim_in: 1 }, s3: lines });
-  const said = (heard: object[]) => speechOf(cut, entries, heard as never).map((s) => [s.asset_id ?? s.lines, s.start, s.trim_in, s.length]);
+  const said = (heard: object[]) => speechOf(cut, entries, heard as never).map((s) =>
+    [s.asset_id ?? s.lines, s.start, s.trim_in, s.length, ...(s.take_length ? [s.take_length] : [])]);
   const heard = (shot_key: string, how: object) => ({ shot_key, asset: { id: `speech-${shot_key}` }, lip_synced: false, mixed: false, ...how });
-  assert.deepEqual(said([]), [["voice", 0, 0, 4], [["Who goes there?"], 3.5, 0, 3], [["Who goes there?"], 7.5, 0, 4]]);
+  // a trimmed take leaves out what's said in the part that's gone, so its length in full goes along
+  assert.deepEqual(said([]), [["voice", 0, 0, 4], [["Who goes there?"], 3.5, 1, 3, 4], [["Who goes there?"], 7.5, 0, 4, 4]]);
   assert.deepEqual(said([heard("s1", { lip_synced: true }), heard("s2", { lip_synced: true }), heard("s3", { mixed: true })]),
                    [["voice", 0, 0, 4], ["speech-s2", 3.5, 1, 3], ["speech-s3", 7.5, 0, 4]]);
   assert.deepEqual(said([heard("s2", {}), heard("s3", {})]), [["voice", 0, 0, 4]]); // speech the takes don't carry
@@ -163,6 +165,6 @@ test("the storyboard plays every shot in story order, with something in place of
                    [[1, "open", 4, 1], [2, "close", 5, 1], [3, "close", 5, 1], [4, "take", 2, 0], [5, "Shot 05", 5, 1]]);
   assert.equal(entries[4].card!.subtext.length, 241); // cut to fit on the card
   assert.equal(frames, 21 * 24 - 12); // the fade into the second overlaps the first
-  assert.deepEqual(linesOf(entries[0]), [{ start: 0, length: 4, lines: ["Hello?"], trim_in: 0 }]);
+  assert.deepEqual(linesOf(entries[0]), [{ start: 0, length: 4, trim_in: 0, lines: ["Hello?"], take_length: null }]); // as long as the shot
   assert.deepEqual(sequence(doc, assets).entries.map((e) => e.n), [4]); // the cut still has filmed shots only
 });

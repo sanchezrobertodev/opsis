@@ -126,6 +126,12 @@ async def test_a_film_with_subtitles_comes_clean_too_and_with_a_captions_file(cl
     assert said.endswith("Is anyone up there?")
     assert told["cues"][0]["start"] == 1.0 and told["cues"][-1]["start"] == 6.0 and told["cues"][-2]["end"] <= 5.5
     assert all(len(row) <= 42 for c in told["cues"] for row in c["text"].split("\n"))
+    # a take cut in two says half of its line in each part
+    line = "One two three four, five six seven eight."
+    halves = [{"lines": [line], "take_length": 8, "trim_in": at, "length": 4, "start": at} for at in (0, 4)]
+    cut_up = (await client.post(f"/projects/{p['id']}/subtitles", json={"speech": halves})).json()["cues"]
+    first, second = (" ".join(c["text"].replace("\n", " ") for c in cut_up if (c["start"] < 4) == early) for early in (True, False))
+    assert f"{first} {second}" == line and len(first.split()) in (3, 4, 5), (first, second)
     phone = (await client.post(f"/projects/{p['id']}/subtitles", json={"speech": speech, "tall": True})).json()
     assert all(len(row) <= 30 for c in phone["cues"] for row in c["text"].split("\n"))
 

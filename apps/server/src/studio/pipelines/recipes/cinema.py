@@ -794,7 +794,8 @@ class CutClip(BaseModel):
     trim_out: float | None = Field(None, gt=0)
     transition: Transition = "cut"
     volume: float = Field(1.0, ge=0, le=2, description="The take's own sound; 0 when its dialogue is on a track")
-    grade: list[Annotated[float, Field(ge=-20, le=20)]] | None = Field(
+    # with every slider at its end on the shot and on the film, a share comes to 87
+    grade: list[Annotated[float, Field(ge=-100, le=100)]] | None = Field(
         None, min_length=12, max_length=12, description="Its colours: a row each for red, green and blue, of its share of "
                                                         "the three and an offset")
 

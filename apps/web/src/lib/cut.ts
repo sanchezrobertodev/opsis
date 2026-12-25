@@ -321,10 +321,11 @@ export function speechOf(cut: Cut, entries: Entry[], dialogue: Schemas["Dialogue
   ];
 }
 
-/** A shot's lines, said while it plays. */
+/** A shot's lines, said while it plays: over its take in full, so what's trimmed off isn't heard. */
 export function linesOf(e: Entry): Spoken[] {
   const lines = (e.shot?.lines ?? []).map((l) => l.text.trim()).filter(Boolean);
-  return lines.length ? [{ start: e.start / FPS, length: e.frames / FPS, lines, trim_in: 0 }] : [];
+  return lines.length ? [{ start: e.start / FPS, length: e.frames / FPS, trim_in: e.trimFrom, lines,
+                           take_length: (e.asset?.duration_ms ?? 0) / 1000 || null }] : [];
 }
 
 /** What the export recipe takes; `speech` is what its subtitles say. */
