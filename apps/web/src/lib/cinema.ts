@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import type { Direction } from "@/components/create/DirectorPanel";
 import { api, type Asset, isActive, unwrap } from "./api";
-import { allShots, type Cut, cutOf, newSound, trackOf } from "./cut";
+import { allShots, type Cut, cutOf, fitLength, newSound, trackOf } from "./cut";
 
 export type Take = Schemas["TakeOut"];
 
@@ -131,11 +131,12 @@ export function duplicateShot(doc: CinemaDoc, shotId: string, id = newId("s")): 
  * Splits a shot in two at `at` seconds, the second part continuing the first.
  * A filmed shot keeps its take: the first part plays it up to the split, the second from there (seconds into the
  * take, so `take` is the take's [trimmed start, used length]), and dialogue in the cut tied to the shot is given to
- * both parts, each playing its own stretch. An unfilmed shot's length and lines are shared between the parts (`at`
- * equal to its length gives both parts that length). Either way a picked closing frame goes to the second part, which
+ * both parts, each playing its own stretch. An unfilmed shot's lines and its length, the one it would be filmed at
+ * (`offered`, the lengths the film's model makes), are shared between the parts (`at` equal to that length gives both
+ * parts it). Either way a picked closing frame goes to the second part, which
  * now ends the shot.
  */
-export function splitShot(doc: CinemaDoc, shotId: string, at: number, take?: [number, number],
+export function splitShot(doc: CinemaDoc, shotId: string, at: number, offered: number[], take?: [number, number],
                           id = newId("s")): { doc: CinemaDoc; id: string } {
   const shot = allShots(doc).find((x) => x.shot.id === shotId)?.shot;
   if (!shot) return { doc, id: shotId };
@@ -150,7 +151,7 @@ export function splitShot(doc: CinemaDoc, shotId: string, at: number, take?: [nu
   } else {
     const lines = shot.lines ?? [];
     const half = Math.ceil(lines.length / 2);
-    const length = shot.duration;
+    const length = shot.duration && fitLength(offered, shot.duration);
     // `at` as long as the shot keeps the length for both parts (the model makes nothing shorter)
     first = { ...shot, lines: lines.slice(0, half), duration: length ? at : null, end_asset_id: null };
     second = newShot({ ...base, lines: lines.slice(half), duration: length ? (at < length ? length - at : length) : null,
