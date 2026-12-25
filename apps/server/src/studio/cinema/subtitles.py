@@ -22,6 +22,8 @@ class Spoken(BaseModel):
 
     asset_id: uuid.UUID | None = None
     lines: list[str] = Field(default_factory=list, max_length=MAX_LINES)
+    take_length: float | None = Field(None, gt=0, description="Seconds the take that speaks `lines` lasts in full; "
+                                                              "`length` when empty")
     start: float = Field(0.0, ge=0, le=3600, description="Seconds into the film")
     trim_in: float = Field(0.0, ge=0)
     length: float | None = Field(None, gt=0, description="Seconds heard from trim_in; to its end when empty")
@@ -34,7 +36,7 @@ async def film_cues(session: AsyncSession, user_id: uuid.UUID, speech: list[Spok
     untimed = 0
     for s in speech:
         if s.asset_id is None:
-            words = fit_words(" ".join(s.lines), s.length or 0)
+            words = fit_words(" ".join(s.lines), s.take_length or s.length or 0)
         else:
             words = await _words(session, user_id, s.asset_id)
             untimed += not words

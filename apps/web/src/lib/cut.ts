@@ -289,11 +289,11 @@ export function speechOf(cut: Cut, entries: Entry[], dialogue: Schemas["Dialogue
     ...tracks.filter((s) => s.volume > 0).map(({ asset_id, start, trim_in, length }) => ({ asset_id, lines: [], start, trim_in, length })),
     ...entries.flatMap((e): Spoken[] => {
       if (!e.shot || !e.item.volume || onTrack.has(e.shot.id) || e.asset?.has_audio === false) return [];
-      const at = { start: e.start / FPS, length: e.frames / FPS };
+      const at = { start: e.start / FPS, length: e.frames / FPS, trim_in: e.trimFrom };
       const own = dialogue.find((d) => d.shot_key === e.shot!.id);
-      if (own) return own.lip_synced || own.mixed ? [{ ...at, asset_id: own.asset.id, lines: [], trim_in: e.trimFrom }] : [];
+      if (own) return own.lip_synced || own.mixed ? [{ ...at, asset_id: own.asset.id, lines: [] }] : [];
       const lines = (e.shot.lines ?? []).map((l) => l.text.trim()).filter(Boolean);
-      return lines.length ? [{ ...at, lines, trim_in: 0 }] : [];
+      return lines.length ? [{ ...at, lines, take_length: (e.asset?.duration_ms ?? 0) / 1000 || null }] : [];
     }),
   ];
 }

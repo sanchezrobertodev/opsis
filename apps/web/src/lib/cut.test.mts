@@ -137,9 +137,11 @@ test("subtitles say what's heard: the dialogue track, else a take's own speech o
   const lines = { lines: [{ who: "nova", text: " Who goes there? " }, { who: "", text: " " }] };
   const { cut, entries } = cutFilm({ audio: [track, { ...track, id: "a2", track: "music", shot_id: null }] },
                                    { s1: lines, s2: { ...lines, trim_in: 1 }, s3: lines });
-  const said = (heard: object[]) => speechOf(cut, entries, heard as never).map((s) => [s.asset_id ?? s.lines, s.start, s.trim_in, s.length]);
+  const said = (heard: object[]) => speechOf(cut, entries, heard as never).map((s) =>
+    [s.asset_id ?? s.lines, s.start, s.trim_in, s.length, ...(s.take_length ? [s.take_length] : [])]);
   const heard = (shot_key: string, how: object) => ({ shot_key, asset: { id: `speech-${shot_key}` }, lip_synced: false, mixed: false, ...how });
-  assert.deepEqual(said([]), [["voice", 0, 0, 4], [["Who goes there?"], 3.5, 0, 3], [["Who goes there?"], 7.5, 0, 4]]);
+  // a trimmed take leaves out what's said in the part that's gone, so its length in full goes along
+  assert.deepEqual(said([]), [["voice", 0, 0, 4], [["Who goes there?"], 3.5, 1, 3, 4], [["Who goes there?"], 7.5, 0, 4, 4]]);
   assert.deepEqual(said([heard("s1", { lip_synced: true }), heard("s2", { lip_synced: true }), heard("s3", { mixed: true })]),
                    [["voice", 0, 0, 4], ["speech-s2", 3.5, 1, 3], ["speech-s3", 7.5, 0, 4]]);
   assert.deepEqual(said([heard("s2", {}), heard("s3", {})]), [["voice", 0, 0, 4]]); // speech the takes don't carry

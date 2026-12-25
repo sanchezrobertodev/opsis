@@ -5100,6 +5100,11 @@ export interface components {
             /** Lines */
             lines?: string[];
             /**
+             * Take Length
+             * @description Seconds the take that speaks `lines` lasts in full; `length` when empty
+             */
+            take_length?: number | null;
+            /**
              * Start
              * @description Seconds into the film
              * @default 0
