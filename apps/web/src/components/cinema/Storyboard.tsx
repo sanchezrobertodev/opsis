@@ -649,7 +649,7 @@ function ShotInspector({ projectId, launch, doc, number, scene, shot, takes, pat
         <SplitPanel shot={shot} take={take} durations={durations} onCancel={() => setSplitting(false)}
                     onSplit={(at, used) => {
                       const id = newId("s");
-                      update((d) => splitShot(d, shot.id, at, used, id).doc);
+                      update((d) => splitShot(d, shot.id, at, durations, used, id).doc);
                       setSplitting(false);
                       onAdded(id);
                     }} />

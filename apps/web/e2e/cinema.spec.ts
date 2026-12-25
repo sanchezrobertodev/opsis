@@ -175,7 +175,7 @@ test("Cinema: lengths follow the film's model, scenes move and come back, and wh
   const film = await (await request.post(`${API}/projects`, { headers, data: { kind: "cinema", title: `e2e lengths ${Date.now()}`,
     document: { settings: { model_id: "veo-3.1", takes_per_shot: 1 }, scenes: [
       { id: "cone", heading: "EXT. PIER", shots: [{ id: "sone", action: "A pier at dawn [[mock:slow]]", duration: 5 }] },
-      { id: "ctwo", heading: "INT. BOAT", shots: [{ id: "stwo", action: "Ropes on a deck [[mock:slow]]", duration: 8 }] }] } } })).json();
+      { id: "ctwo", heading: "INT. BOAT", shots: [{ id: "stwo", action: "Ropes on a deck [[mock:slow]]", duration: 30 }] }] } } })).json();
   await page.goto(`/cinema/${film.id}`);
 
   // Veo makes 4, 6 and 8 s: a 5 s shot is filmed at 6
@@ -200,7 +200,18 @@ test("Cinema: lengths follow the film's model, scenes move and come back, and wh
   await expect(headings.first()).toHaveValue("INT. BOAT");
   await expect(headings).toHaveCount(2);
 
-  await page.getByRole("button", { name: /^Film 2 unfilmed shots/ }).click();
+  // the 30 s of another model are 8 s here, and split as such
+  await page.getByRole("button", { name: /Ropes on a deck/ }).click();
+  await page.getByRole("button", { name: "Split shot" }).click();
+  const split = page.getByRole("region", { name: "Split the shot" });
+  await expect(split.getByLabel("Lengths")).toHaveValue("4");
+  await split.getByRole("button", { name: "Split" }).click();
+  await expect(page.getByLabel("Length")).toHaveValue("4"); // the second part's
+  await expect(page.getByText(/^Saved/)).toBeVisible();
+  const saved = await (await request.get(`${API}/projects/${film.id}`)).json();
+  expect(saved.document.scenes[0].shots.map((s: { duration: number }) => s.duration)).toEqual([4, 4]);
+
+  await page.getByRole("button", { name: /^Film 3 unfilmed shots/ }).click();
   await page.getByRole("button", { name: /^Rendering 1$/ }).click();
   const running = page.getByRole("dialog", { name: "Rendering now" });
   await running.getByRole("button", { name: /^Cancel / }).click();
