@@ -103,6 +103,34 @@ async def test_text_to_video_end_to_end(client, in_memory_queue):
     assert "generation.ingesting" in types
 
 
+async def test_a_draft_is_finished_as_the_same_clip_in_full(client):
+    out = await create(client, model_id="kling-4.5", mode="t2v", prompt="an otter juggles pebbles",
+                       params={"duration": 4, "resolution": "480p", "aspect_ratio": "9:16"})
+    assert (await drive(uuid.UUID(out["id"]))).status == GenStatus.succeeded
+    (clip,) = (await client.get(f"/generations/{out['id']}")).json()["assets"]
+    draft = clip["metadata"]["draft"]
+    days = datetime.fromisoformat(draft["until"]) - datetime.now(UTC)
+    assert draft["id"].startswith("mock-") and timedelta(days=13) < days <= timedelta(days=14)
+
+    ask = {"model_id": "kling-4.5", "mode": "finish", "media": [{"role": "draft", "asset_id": clip["id"]}]}
+    out = await create(client, **ask)
+    assert out["routing"]["live_reference"]["estimate_usd"] == pytest.approx(0.984, abs=0.01)  # its 4 s at 1080p
+    gen = await drive(uuid.UUID(out["id"]))
+    assert gen.status == GenStatus.succeeded, gen.error_message
+    (full,) = (await client.get(f"/generations/{out['id']}")).json()["assets"]
+    assert full["duration_ms"] == clip["duration_ms"] == 4000
+    assert full["width"] / full["height"] == pytest.approx(9 / 16, abs=0.01) and full["height"] > clip["height"]
+    # it's found by the draft's words, and it isn't a draft itself
+    assert full["title"] == clip["title"] and full["metadata"]["prompt"] == "an otter juggles pebbles"
+    assert "draft" not in full["metadata"]
+    r = await client.post("/generations", json={**ask, "media": [{"role": "draft", "asset_id": full["id"]}]})
+    assert r.status_code == 422 and "only a draft made by Kling 4.5 Preview can be finished" in r.text
+    # an ordinary clip to anything else
+    tool = await create(client, model_id="video-tools", mode="reverse", media=[{"role": "input_video", "asset_id": clip["id"]}])
+    async with session_scope() as s:
+        assert "draft" not in (await s.get(Generation, uuid.UUID(tool["id"]))).request["media"][0]
+
+
 async def test_idempotency_key_returns_same_generation(client, in_memory_queue):
     body = {"model_id": "nano-banana-3", "mode": "t2i", "prompt": "idem"}
     a = await client.post("/generations", json=body, headers={"Idempotency-Key": "k-1"})

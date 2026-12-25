@@ -20,6 +20,7 @@ import {
 import { Button } from "@/components/ui/controls";
 import { LikenessChecks } from "@/components/characters/Likeness";
 import { SaveAsElement } from "@/components/characters/SaveAsElement";
+import { FinishDraft } from "@/components/takes/FinishDraft";
 import { usable, UseIn } from "./UseIn";
 
 const RELATION_LABEL: Record<string, string> = {
@@ -31,6 +32,7 @@ const RELATION_LABEL: Record<string, string> = {
   video_references: "Video reference",
   audio_references: "Audio reference",
   input_video: "Source video",
+  draft: "Draft",
   input_image: "Source picture",
   input_audio: "Sound",
   input_model: "3D model",
@@ -190,6 +192,8 @@ export function AssetViewer({ asset: initial, onClose, onOpen }: {
               </section>
 
               <Tags key={asset.id} asset={asset} />
+
+              <FinishDraft asset={asset} />
 
               <LikenessChecks asset={asset} mentions={made?.request.mentions} title="Likeness" />
 

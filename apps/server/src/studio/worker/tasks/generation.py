@@ -12,7 +12,7 @@ import logging
 import mimetypes
 import shutil
 import uuid
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -47,8 +47,8 @@ from studio.registry.loader import get_registry
 from studio.registry.mapping import build_payload, load_hook
 from studio.registry.pricing import eta_seconds
 from studio.registry.routing import BREAKER_OPEN, candidates
-from studio.registry.schema import ModelSpec, Route
-from studio.registry.validate import MediaRef, NormalizedRequest
+from studio.registry.schema import DraftSpec, ModelSpec, Route
+from studio.registry.validate import MediaRef, NormalizedRequest, applies
 from studio.storage.base import asset_key
 from studio.storage.local import get_storage
 from studio.worker.app import Q_INGEST, Q_POLL, Q_SUBMIT, app
@@ -121,7 +121,8 @@ def request_from(gen: Generation) -> NormalizedRequest:
         model_id=r["model_id"], mode=r["mode"], prompt=r.get("compiled_prompt") or r.get("prompt", ""),
         negative_prompt=r.get("negative_prompt"), params=dict(r.get("params", {})),
         media=[MediaRef(role=m["role"], asset_id=m["asset_id"], kind=m.get("kind"), duration_ms=m.get("duration_ms"),
-                        fps=m.get("fps"), width=m.get("width"), height=m.get("height")) for m in r.get("media", [])],
+                        fps=m.get("fps"), width=m.get("width"), height=m.get("height"), draft=m.get("draft"))
+               for m in r.get("media", [])],
         warnings=list(r.get("warnings", [])),
     )
 
@@ -132,6 +133,18 @@ def _route_for(spec: ModelSpec | None, attempt: GenerationAttempt) -> Route | No
     route = spec.route(attempt.route_id) if spec else None
     kept = (attempt.payload or {}).get("route")
     return route or (Route.model_validate(kept) if kept else None)
+
+
+def _draft(spec: DraftSpec | None, found: dict[str, Any] | None, req: NormalizedRequest,
+           sent: datetime | None) -> dict[str, str] | None:
+    """What finishes this take later, when it's a draft: its id at the provider, and until when it's kept there."""
+    if spec is None or not found or not applies(spec, {**req.params, "mode": req.mode}):
+        return None
+    try:
+        until = datetime.fromtimestamp(float(found["until"]) / 1000, UTC)
+    except (TypeError, ValueError, OverflowError, OSError):  # none given, or not a time: the paid take is still kept
+        until = (sent or datetime.now(UTC)) + timedelta(days=spec.days)
+    return {"id": found["id"], "until": until.isoformat()}
 
 
 def _scrub(value: Any) -> Any:
@@ -376,7 +389,9 @@ async def run_submit(gen_id: uuid.UUID) -> None:
     ambiguous: str | None = None
     try:
         async def prepare() -> tuple[str, dict[str, Any], list[str]]:
-            staged = await adapter.stage_inputs(route, await _resolve_media(req, owner))
+            files = replace(req, media=[m for m in req.media if not m.draft])
+            staged = await adapter.stage_inputs(route, await _resolve_media(files, owner))
+            staged.update({m.role: m.draft["id"] for m in req.media if m.draft})
             return build_payload(spec, route, req, staged)
 
         endpoint, payload, warnings = await asyncio.wait_for(prepare(), PREPARE_TIMEOUT_S)
@@ -676,7 +691,7 @@ async def run_ingest(attempt_id: uuid.UUID) -> None:
         req = request_from(gen)
         user_prompt = gen.request.get("prompt", "")
         direction = gen.request.get("direction")
-        user_id, gen_id = gen.user_id, gen.id
+        user_id, gen_id, sent = gen.user_id, gen.id, attempt.submitted_at
     if route is None or provider is None:
         raise RuntimeError(f"route {attempt.route_id} is no longer in the registry")
     if not outputs:
@@ -715,6 +730,7 @@ async def run_ingest(attempt_id: uuid.UUID) -> None:
             shutil.rmtree(workdir, ignore_errors=True)
 
         kind = AssetKind(out.kind) if out.kind in AssetKind.__members__ else AssetKind.video
+        draft = _draft(route.output.draft, out.meta.pop("draft", None), req, sent)
         try:
             async with session_scope() as s:
                 s.add(Asset(
@@ -726,7 +742,8 @@ async def run_ingest(attempt_id: uuid.UUID) -> None:
                     # out.meta carries what the provider says about the file itself (TTS word timings)
                     metadata_={**out.meta, "model_id": req.model_id, "mode": req.mode, "prompt": user_prompt,
                                "compiled_prompt": req.prompt, "direction": direction,
-                               "params": req.params, "route_id": attempt.route_id},
+                               "params": req.params, "route_id": attempt.route_id,
+                               **({"draft": draft} if draft else {})},
                 ))
                 await s.flush()
                 # a picture given twice in one role (the same frame at two points of a clip) is one parent

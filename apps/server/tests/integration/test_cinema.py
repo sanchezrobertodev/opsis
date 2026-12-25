@@ -12,13 +12,16 @@ import pytest
 from test_pipelines import drain, get, start
 
 from studio.api.main import app as api
+from studio.config import get_settings
 from studio.db.models import Generation, GenerationAttempt, SpendLedger
 from studio.db.session import session_scope
 from studio.domain.enums import AttemptStatus, LedgerEntry
+from studio.domain.generations import CreateRequest, create_generation
 from studio.media.ffmpeg import ffmpeg, probe
 from studio.pipelines.recipes.cinema import CinemaFramesRecipe, CinemaTakesRecipe
 from studio.registry.loader import get_registry
 from studio.storage.local import get_storage
+from studio.worker.tasks.generation import defer_submit
 
 
 @pytest.fixture
@@ -352,6 +355,86 @@ async def test_extend_a_take_forward_and_backward_and_edit_it(client, in_memory_
         "project_id": pid, "shot_key": "sone", "take_asset_id": take, "side": "before", "prompt": "x",
         "model_id": "wan-2.2-5b"}})
     assert veo.status_code == 422 and "can't end on a chosen frame" in veo.text
+
+
+async def test_a_films_drafts_are_finished_as_new_takes(client, in_memory_queue):
+    p = await new_project(client)
+    pid = p["id"]
+    film = {"project_id": pid, "model_id": "kling-4.5", "takes": 1}
+    run = await start(client, "cinema_takes", **film, params={"resolution": "480p"}, shots=[
+        {"key": "sone", "prompt": "The keeper climbs the stairs", "duration": 40},
+        {"key": "stwo", "prompt": "The lamp turns", "duration": 4}])
+    full = await start(client, "cinema_takes", **film, params={"resolution": "720p"},  # not a size it makes
+                       shots=[{"key": "sthree", "prompt": "Waves hit the rocks", "duration": 3}])
+    await drain(in_memory_queue)
+    drafts = (await get(client, run["id"]))["output"]["takes"]
+    done = (await get(client, full["id"]))["output"]["takes"]["sthree"][0]
+
+    body = {"project_id": pid, "takes": [{"shot_key": k, "take_asset_id": v[0]} for k, v in drafts.items()]}
+    est = (await client.post("/pipelines/estimate", json={"recipe": "cinema_finish", "input": body})).json()
+    assert est["live_estimate_usd"] == pytest.approx(0.246 * 44, abs=0.05) and set(est["by_key"]) == {"sone", "stwo"}
+    run = await start(client, "cinema_finish", **body)
+    await drain(in_memory_queue)
+    run = await get(client, run["id"])
+    assert run["status"] == "succeeded" and run["title"] == "Finish 2 drafts", run["error"]
+    for shot, (draft,) in drafts.items():
+        takes = await made_by(client, pid, shot)
+        assert takes["finish"]["parent_asset_id"] == draft and takes["finish"]["asset"]["id"] == run["output"]["takes"][shot][0]
+        assert takes["finish"]["prompt"] == takes["model"]["prompt"]  # the shot's words, for its label
+        assert takes["finish"]["asset"]["height"] > takes["model"]["asset"]["height"]
+
+    # lines lip-synced onto a draft go over the finished clip again
+    run = await start(client, "cinema_takes", **film, params={"resolution": "480p"}, shots=[
+        {"key": "sfour", "prompt": "Nova looks up", "duration": 4, "direction": {"dialogue": DIALOGUE[:1]}}])
+    await drain(in_memory_queue)
+    (spoken,) = (await get(client, run["id"]))["output"]["lip_synced"]["sfour"]
+    one = {"project_id": pid, "takes": [{"shot_key": "sfour", "take_asset_id": spoken}]}
+    est = (await client.post("/pipelines/estimate", json={"recipe": "cinema_finish", "input": one})).json()
+    assert est["generations"] == 2 and est["live_estimate_usd"] > 0.246 * 4 + 0.1, est
+    run = await start(client, "cinema_finish", **one)
+    await drain(in_memory_queue)
+    run = await get(client, run["id"])
+    assert run["status"] == "succeeded" and run["title"] == "Finish a draft", run["error"]
+    takes = await made_by(client, pid, "sfour")
+    assert takes["finish"]["parent_asset_id"] == takes["model"]["asset"]["id"]
+    assert takes["lipsync"]["parent_asset_id"] == takes["finish"]["asset"]["id"]
+    assert run["output"]["takes"]["sfour"] == [takes["lipsync"]["asset"]["id"]] != [spoken]
+    listed = (await client.get(f"/projects/{pid}/takes", params={"shot_key": "sfour"})).json()
+    said = {t["asset"]["id"]: t["lip_sync"] for t in listed}  # which finished take says what the draft's said
+    assert said[takes["lipsync"]["asset"]["id"]] == said[spoken] and said[takes["finish"]["asset"]["id"]] is None
+
+    # a finished one isn't paid for again: its lines go over the clip there is, and one without lines is turned away
+    run = await start(client, "cinema_finish", **one)
+    await drain(in_memory_queue)
+    assert [s["key"] for s in (await get(client, run["id"]))["steps"]] == ["lip[sfour:1]"]
+    paid = await client.post("/registry/estimate", json={
+        "model_id": "kling-4.5", "mode": "finish", "media": [{"role": "draft", "asset_id": drafts["stwo"][0]}]})
+    assert paid.status_code == 422 and "finished already" in paid.text
+
+    # neither a take in full nor two of one shot at once
+    async def refused(*takes: dict) -> str:
+        r = await client.post("/pipelines", json={"recipe": "cinema_finish", "input": {"project_id": pid, "takes": takes}})
+        assert r.status_code == 422
+        return r.text
+
+    assert "isn't a draft, so there's nothing to finish" in await refused({"shot_key": "sthree", "take_asset_id": done})
+    assert "is finished already" in await refused(body["takes"][1])
+
+    # finished from the library, a film's draft is still a take of its shot
+    run = await start(client, "cinema_takes", **film, params={"resolution": "480p"},
+                      shots=[{"key": "sfive", "prompt": "Gulls over the bay", "duration": 3}])
+    await drain(in_memory_queue)
+    (draft,) = (await get(client, run["id"]))["output"]["takes"]["sfive"]
+    asked = {"model_id": "kling-4.5", "mode": "finish", "media": [{"role": "draft", "asset_id": draft}]}
+    async with session_scope() as s:
+        gen, _ = await create_generation(s, get_settings().owner_user_id, CreateRequest(prompt="", **asked))
+        # asked for somewhere else in the meantime: it would be paid for twice
+        again = await client.post("/generations", json=asked)
+        assert again.status_code == 422 and "being finished already" in again.text
+    await defer_submit(gen.id)
+    await drain(in_memory_queue)
+    assert (await made_by(client, pid, "sfive"))["finish"]["parent_asset_id"] == draft
+    assert "one take of a shot at a time" in await refused(body["takes"][0], body["takes"][0])
 
 
 async def test_one_moment_of_a_take_changes_and_the_rest_stays(client, in_memory_queue):

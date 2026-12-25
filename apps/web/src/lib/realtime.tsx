@@ -94,6 +94,8 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
           : undefined));
         if (!known || msg.type === "generation.succeeded") invalidate("generations");
         if (msg.type === "generation.succeeded" || msg.type === "generation.failed") invalidate("budget");
+        // what a take may do can turn on one that just ended: a draft is finished once
+        if (/\.(succeeded|failed|canceled)$/.test(msg.type)) invalidate("estimate");
         if (msg.type !== "generation.progress") invalidate("run", "to-check");
       } else if (msg.topic === "pipeline") {
         // runs can give a character its picture (portraits, reference sheets)

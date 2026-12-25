@@ -898,6 +898,34 @@ def test_route_outputs_need_the_main_file():
                                                         (1, "model3d", {})]
 
 
+def test_a_drafts_id_and_date_come_with_its_clip():
+    from datetime import UTC, datetime
+
+    from studio.providers.common import route_outputs
+    from studio.registry.loader import get_registry
+    from studio.registry.validate import NormalizedRequest
+    from studio.worker.tasks.generation import _draft
+
+    spec = get_registry().models["kling-4.5"]
+    fal, runway = spec.route("kling-4.5@fal").output, spec.route("kling-4.5@runway").output
+    sent, clip = datetime(2026, 12, 24, 12, tzinfo=UTC), {"url": "https://x/a.mp4"}
+
+    def kept(output, answer: dict, resolution: str = "480p") -> dict | None:
+        (out,) = route_outputs(answer, output)
+        req = NormalizedRequest("kling-4.5", "t2v", "x", None, {"resolution": resolution}, [])
+        return _draft(output.draft, out.meta.get("draft"), req, sent)
+
+    answer = {"video": clip, "draft_id": "d-1", "draft_expires_at": 1799366400000}
+    assert kept(fal, answer) == {"id": "d-1", "until": "2027-01-08T00:00:00+00:00"}
+    # Runway names no date: two weeks from when it was asked for. Nor does an odd one lose the paid clip
+    fortnight = "2027-01-07T12:00:00+00:00"
+    assert kept(runway, {"id": "t-1", "output": ["https://x/a.mp4"]}) == {"id": "t-1", "until": fortnight}
+    assert kept(fal, {**answer, "draft_expires_at": "soon"}) == {"id": "d-1", "until": fortnight}
+    # a take in full isn't one, whatever the answer holds
+    assert kept(runway, {"id": "t-1", "output": ["https://x/a.mp4"]}, "1080p") is None
+    assert kept(fal, {"video": clip, "draft_id": None}, "1080p") is None
+
+
 def test_a_decoded_empty_answer_is_still_an_output():
     from studio.providers.common import route_outputs
 

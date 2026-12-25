@@ -81,6 +81,9 @@ class Candidate:
 
 
 def _constraint_violation(route: Route, req: NormalizedRequest) -> str | None:
+    made_on = next((m.draft["route_id"] for m in req.media if m.draft), route.id)
+    if made_on != route.id and route.provider != MOCK_PROVIDER:
+        return f"the draft was made on {made_on}, which alone can finish it"
     for name, rule in route.constraints.items():
         if name == "prompt":  # counted in UTF-16 units, as Runway counts them
             chars = len((req.prompt or "").encode("utf-16-le")) // 2

@@ -1,0 +1,49 @@
+{
+ "endpoint": "kling/v4.5-preview/text-to-video",
+ "variant": null,
+ "input": {
+  "aspect_ratio": {
+   "type": "string",
+   "enum": [
+    "auto",
+    "16:9",
+    "9:16",
+    "1:1",
+    "4:3",
+    "3:4",
+    "21:9"
+   ],
+   "default": "16:9"
+  },
+  "duration": {
+   "type": "integer|null",
+   "default": 10,
+   "minimum": 3,
+   "maximum": 45
+  },
+  "enable_safety_checker": {
+   "type": "boolean",
+   "default": true
+  },
+  "prompt": {
+   "type": "string"
+  },
+  "resolution": {
+   "type": "string",
+   "enum": [
+    "480p",
+    "1080p"
+   ],
+   "default": "1080p"
+  }
+ },
+ "required": [
+  "prompt"
+ ],
+ "output": [
+  "draft_expires_at",
+  "draft_id",
+  "video"
+ ],
+ "deprecated": false
+}

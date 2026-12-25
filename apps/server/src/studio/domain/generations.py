@@ -10,7 +10,7 @@ from decimal import Decimal
 from typing import Any
 
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from studio.budget import guard, modes
@@ -123,6 +123,24 @@ async def routing_env(session: AsyncSession, reg: Registry, user_id: uuid.UUID |
     )
 
 
+def _draft_of(asset: Asset) -> dict[str, str]:
+    """What finishes a draft, with the model and route that made it; empty for any other file."""
+    meta = asset.metadata_ or {}
+    return {**meta["draft"], "model_id": meta["model_id"], "route_id": meta["route_id"]} if meta.get("draft") else {}
+
+
+async def finish_of(session: AsyncSession, user_id: uuid.UUID, draft_id: str) -> tuple[Generation, Asset | None] | None:
+    """The take that finishes a draft, with its clip once it's made. It's the same clip again, so a second is never
+    worth paying for; one that failed, or whose clip was deleted, doesn't count."""
+    rows = (await session.execute(
+        select(Generation, Asset)
+        .outerjoin(Asset, and_(Asset.generation_id == Generation.id, Asset.deleted_at.is_(None)))
+        .where(Generation.user_id == user_id, Generation.status.not_in([GenStatus.failed, GenStatus.canceled]),
+               Generation.request.contains({"media": [{"role": "draft", "asset_id": draft_id}]}))
+        .order_by(Generation.created_at.desc()))).all()
+    return next(((g, a) for g, a in rows if a is not None or g.status is not GenStatus.succeeded), None)
+
+
 async def resolve_media_kinds(session: AsyncSession, user_id: uuid.UUID, media: list[dict[str, str]]) -> list[MediaRef]:
     refs: list[MediaRef] = []
     ids = []
@@ -154,7 +172,7 @@ async def resolve_media_kinds(session: AsyncSession, user_id: uuid.UUID, media: 
             continue
         refs.append(MediaRef(role=m.get("role", ""), asset_id=str(asset_id), kind=asset.kind.value,
                              duration_ms=asset.duration_ms, fps=asset.fps, width=asset.width, height=asset.height,
-                             size_bytes=asset.size_bytes))
+                             size_bytes=asset.size_bytes, draft=_draft_of(asset)))
     if errors:
         raise GenerationRequestError(errors)
     return refs
@@ -263,6 +281,10 @@ async def plan(session: AsyncSession, user_id: uuid.UUID, body: CreateRequest, r
         raise GenerationRequestError(exc.errors) from None
     spec = virtual.spec
     body = replace(body, model_id=spec.id, mode=virtual.mode, params=virtual.params, direction=virtual.direction)
+    mode = spec.mode(body.mode)
+    finishing = mode is not None and mode.slot("draft") is not None
+    if finishing:  # the draft's own words and direction are used again, whatever comes with the request
+        body = replace(body, prompt="", direction=None)
     # Multi-shot: the shots carry the prompts (the mode itself takes none).
     shots_param = next((p for p in spec.params_for(body.mode) if isinstance(p, ShotsParam)), None)
     shots = body.params.get(shots_param.name) if shots_param else None
@@ -297,6 +319,12 @@ async def plan(session: AsyncSession, user_id: uuid.UUID, body: CreateRequest, r
         # A camera move with a native control on this model (Wan Fun Camera) sets that param.
         params, native_warnings = merge_native(spec, params, compiled.native_params)
         req = normalize(spec, body.mode, body.prompt, params, refs, body.negative_prompt)
+        if finishing:
+            if made := await finish_of(session, user_id, refs[0].asset_id):
+                raise RequestError(["that draft is finished already: the clip is in your library" if made[1]
+                                    else "that draft is being finished already"])
+            drafted = await session.get(Asset, uuid.UUID(refs[0].asset_id))
+            req.prompt = ((drafted.metadata_ if drafted else None) or {}).get("prompt") or ""  # it's found by the draft's
     except RequestError as exc:
         raise GenerationRequestError(exc.errors) from None
     except ValidationError as exc:
@@ -330,6 +358,11 @@ async def create_generation(session: AsyncSession, user_id: uuid.UUID, body: Cre
         project = await session.get(Project, body.project_id)
         if project is None or project.user_id != user_id or project.deleted_at is not None:
             raise GenerationRequestError([f"project {body.project_id} not found"])
+    for m in body.media:
+        # two asked for at once would each find it unfinished; the lock goes when this take is committed
+        if m.get("role") == "draft" and not await session.scalar(
+                select(func.pg_try_advisory_xact_lock(func.hashtext(f"finish:{m['asset_id']}")))):
+            raise GenerationRequestError(["that draft is being finished already"])
     reg = get_registry()
     p = await plan(session, user_id, body, reg)
     if p.chosen is None:
@@ -343,6 +376,12 @@ async def create_generation(session: AsyncSession, user_id: uuid.UUID, body: Cre
         raise ConfirmationRequired(estimate, p.chosen.route.id, policy.confirm_over_usd)
     if body.max_cost_usd is not None and estimate > Decimal(str(body.max_cost_usd)):
         raise ConfirmationRequired(estimate, p.chosen.route.id, Decimal(str(body.max_cost_usd)))
+
+    if body.project_id is None and (drafted := next((m for m in p.request.media if m.draft), None)):
+        # a film's draft is finished as a take of its shot, wherever that's asked
+        clip = await session.get(Asset, uuid.UUID(drafted.asset_id))
+        if clip and clip.generation_id and (made := await session.get(Generation, clip.generation_id)):
+            body = replace(body, project_id=made.project_id, shot_key=made.shot_key)
 
     spec = p.spec
     assert spec is not None

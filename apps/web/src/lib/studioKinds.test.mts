@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ModelDetail, ModelSummary } from "./api.ts";
-import { footageSizes, modelForPicture, modelName } from "./studioKinds.ts";
+import { fitSize, footageSizes, modelForPicture, modelName } from "./studioKinds.ts";
 
 const models = [
   { id: "kling-4.0", name: "Kling 4.0", replaces: ["kling-3.0", "kling-o3-edit"] },
@@ -31,4 +31,10 @@ test("an episode's clips can be filmed at the sizes that suit it, and the model'
   assert.deepEqual(footageSizes(model(["480p", "768p", "2k", "4k"], "480p")), { own: "480p", sizes: ["480p", "768p", "2k"] });
   assert.deepEqual(footageSizes(model(["360p", "480p", "720p"], "720p")), { own: "720p", sizes: ["720p"] });
   assert.deepEqual(footageSizes({ parameters: [] } as unknown as ModelDetail), { own: null, sizes: [] });
+});
+
+test("a film's size is the nearest one its model makes that's as big, else its biggest", () => {
+  assert.equal(fitSize(["480p", "1080p"], "720p"), "1080p");
+  assert.equal(fitSize(["1080p", "480p", "auto"], "4k"), "1080p");
+  assert.equal(fitSize(["480p", "720p"], "480p"), "480p");
 });

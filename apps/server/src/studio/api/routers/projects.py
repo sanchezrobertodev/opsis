@@ -8,6 +8,7 @@ picks them into the document.
 
 from __future__ import annotations
 
+import json
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
@@ -159,6 +160,8 @@ class TakeOut(BaseModel):
     made_by: str = Field("model", description="model; multi_shot (cut from a scene take); extend_after or "
                                               "extend_before (joined with a new part); edit; lipsync; region_edit")
     parent_asset_id: uuid.UUID | None = Field(None, description="The take this one was made from")
+    lip_sync: str | None = Field(None, description="What was said over a lip-synced take, and how: another take with the "
+                                                   "same one says the same")
     output_type: str
     status: str
     progress: float | None
@@ -541,16 +544,20 @@ TAKES_PAGE = 400  # newest generations and derived clips listed per kind; picked
 
 
 def _generation_take(g: Generation, a: Asset | None) -> TakeOut:
-    parent = next((m["asset_id"] for m in g.request.get("media", []) if m.get("role") == "input_video"), None)
+    parent = next((m["asset_id"] for m in g.request.get("media", []) if m.get("role") in ("input_video", "draft")), None)
     spec = get_registry().model(g.model_id)
     mode = spec.mode(g.mode) if spec else None
     ops = mode.ops if mode else []
-    made_by = ("lipsync" if "lipsync" in ops else "sound" if "add_sound" in ops else "edit") if parent else "model"
+    made_by = ("lipsync" if "lipsync" in ops else "sound" if "add_sound" in ops else "finish" if "finish" in ops
+               else "edit") if parent else "model"
+    lip_sync = json.dumps([g.model_id, g.mode, g.request.get("params"), next(
+        (m["asset_id"] for m in g.request.get("media", []) if m.get("role") == "input_audio"), None)],
+        sort_keys=True) if made_by == "lipsync" else None
     prompt = g.request.get("prompt", "")
     frame = frame_kind(prompt) if g.output_type == "image" else None
     return TakeOut(generation_id=g.id, shot_key=g.shot_key or "", output_type=g.output_type, status=g.status.value,
                    progress=g.progress, preview_url=preview_url(g), error=g.error_message, prompt=prompt, frame=frame,
-                   created_at=g.created_at, made_by=made_by, parent_asset_id=parent,
+                   created_at=g.created_at, made_by=made_by, parent_asset_id=parent, lip_sync=lip_sync,
                    asset=asset_out(a) if a else None)
 
 

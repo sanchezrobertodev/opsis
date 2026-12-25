@@ -16,6 +16,7 @@ from studio.media.ffmpeg import FFMPEG, ffmpeg, probe
 from studio.media.swap import cut_moment, put_back
 from studio.media.timeline import join_graph
 from studio.pipelines.recipes.cinema import CinemaEditInput, CinemaEditRecipe
+from studio.pipelines.recipes.common import fit_size
 from studio.registry.loader import get_registry
 
 
@@ -153,3 +154,19 @@ def test_what_an_edit_of_a_take_may_ask_for():
     assert refused(model_id="runway-aleph-2", frame_at=4, start_s=1, end_s=3) == ["the frame has to be in the moment that changes"]
     assert refused(model_id="runway-aleph-2", frame_at=1, image_model_id="kling-4.0") == [
         "'kling-4.0' can't draw a frame from a reference picture"]
+
+
+def test_a_films_size_fits_the_model_its_filmed_on():
+    reg = get_registry()
+
+    def filmed(model: str, mode: str, **params) -> dict:
+        return fit_size(reg.models[model], mode, params)
+
+    # one it makes, or none asked for, stays as it is
+    assert filmed("kling-4.5", "t2v", resolution="480p", duration=5) == {"resolution": "480p", "duration": 5}
+    assert filmed("kling-4.5", "t2v", duration=5) == {"duration": 5}
+    # else the smallest that's as big: 1080p for 720p (its own size anyway, so nothing's sent), or its biggest
+    assert filmed("kling-4.5", "t2v", resolution="720p", duration=5) == {"duration": 5}
+    assert filmed("kling-4-flash", "t2v", resolution="4k") == {}
+    assert filmed("kling-4.0", "t2v", resolution="480p") == {}
+    assert filmed("minimax-h3", "t2v", resolution="1080p") != {}
