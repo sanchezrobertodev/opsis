@@ -64,13 +64,19 @@ export function lengthsOf(model: { parameters: Param[] } | undefined): number[] 
   return Array.from({ length: Math.floor((p.max - p.min) / (p.step ?? 1)) + 1 }, (_, i) => p.min + i * (p.step ?? 1));
 }
 
+/** The engine that films for a studio model (Cinema Studio): the one its params pick, else its first. */
+export function engineOf(virtual: Schemas["VirtualSpec"] | null | undefined, params: Record<string, unknown> | undefined) {
+  return virtual?.engines.find((e) => e.id === params?.[virtual.engine_param]) ?? virtual?.engines[0];
+}
+
 /** The length filmed for `seconds`: the shortest offered that covers them, else the longest (the server's
  * `fit_duration`). A length picked for one model stays with the shot when the film moves to another. */
 export function fitLength(offered: number[], seconds: number): number {
   return offered.find((d) => d >= seconds) ?? offered.at(-1) ?? seconds;
 }
 
-/** One place on the picture track, resolved: a picked take or a title card, with its frames on the film. */
+/** One place on the picture track, resolved: a picked take or a title card, with its frames on the film. On the
+ * storyboard also a shot that isn't filmed, with the picture or the card that stands in for it. */
 export type Entry = {
   item: CutItem;
   shot?: Shot; n?: number; asset?: Asset; card?: TitleCard;
@@ -161,17 +167,36 @@ export function trimsFor(shot: Shot, asset: Asset | undefined): { trim_in: numbe
     : { trim_in: shot.trim_in, trim_out: shot.trim_out };
 }
 
+/** What plays for a shot that isn't filmed: its picked opening frame; where it goes on from the shot before, the picture
+ * that one ends on; else its description on a card. */
+function standIn(shot: Shot, n: number, seconds: number, before: Entry | undefined, assets: Map<string, Asset>): Partial<Entry> {
+  const held = shot.continuity === "continue" && before
+    ? assets.get(before.shot?.end_asset_id ?? "") ?? (isFilmed(before) ? undefined : before.asset) : undefined;
+  const asset = assets.get(shot.hero_asset_id ?? "") ?? held;
+  if (asset) return { asset };
+  const action = shot.action.trim() || "No description yet";
+  return { card: { ...DEFAULT_CARD, text: shotName({ n }), duration: seconds,
+                   subtext: action.length > 240 ? `${action.slice(0, 240).trimEnd()}…` : action } };
+}
+
+/** Whether a shot plays as its take, not as what stands in for one. */
+export const isFilmed = (e: Entry) => e.asset?.kind === "video";
+
 /**
  * The picture track: the cut's items whose shots have a picked take (cards always), then picked shots the cut
  * doesn't list yet, in story order. Timed in frames exactly as the export times them.
+ *
+ * With `unfilmed`, which says how long a shot will be filmed, the storyboard instead: every shot in story order, with
+ * something standing in for those that have no take.
  */
-export function sequence(doc: CinemaDoc, assets: Map<string, Asset>): { entries: Entry[]; frames: number } {
+export function sequence(doc: CinemaDoc, assets: Map<string, Asset>,
+                         unfilmed?: (shot: Shot) => number): { entries: Entry[]; frames: number } {
   const cut = cutOf(doc);
   const shots = allShots(doc);
   const byId = new Map(shots.map((s) => [s.shot.id, s]));
-  const listed = new Set(cut.items.map((i) => i.shot_id).filter(Boolean));
-  const items = [...cut.items, ...shots.filter((s) => !listed.has(s.shot.id))
-    .map((s): CutItem => ({ id: autoId(s.shot.id), shot_id: s.shot.id, volume: 1 }))];
+  const own = new Map(cut.items.map((i) => [i.shot_id, i]));
+  const items = [...(unfilmed ? [] : cut.items), ...shots.filter((s) => unfilmed || !own.has(s.shot.id))
+    .map((s): CutItem => own.get(s.shot.id) ?? { id: autoId(s.shot.id), shot_id: s.shot.id, volume: 1 })];
   const entries: Entry[] = [];
   let total = 0;
   for (const item of items) {
@@ -183,12 +208,16 @@ export function sequence(doc: CinemaDoc, assets: Map<string, Asset>): { entries:
     } else {
       const s = item.shot_id ? byId.get(item.shot_id) : undefined;
       const asset = s?.shot.take_asset_id ? assets.get(s.shot.take_asset_id) : undefined;
-      if (!s || !asset) continue;
-      const [from, length] = clipSeconds((asset.duration_ms ?? 0) / 1000, s.shot.trim_in, s.shot.trim_out);
-      seconds = length;
-      trimFrom = from;
+      if (!s) continue;
+      if (asset) {
+        [trimFrom, seconds] = clipSeconds((asset.duration_ms ?? 0) / 1000, s.shot.trim_in, s.shot.trim_out);
+        rest = { asset };
+      } else if (unfilmed) {
+        seconds = unfilmed(s.shot);
+        rest = standIn(s.shot, s.index, seconds, entries.at(-1), assets);
+      } else continue;
       transition = s.shot.transition;
-      rest = { shot: s.shot, n: s.index, asset };
+      rest = { ...rest, shot: s.shot, n: s.index };
     }
     const frames = Math.max(MIN_FRAMES, toFrames(seconds));
     const prev = entries[entries.length - 1];
@@ -254,7 +283,7 @@ export function placeSounds(cut: Cut, entries: Entry[]): AudioClip[] {
 }
 
 /** What a shot in the cut is called. */
-export const shotName = (e: Entry) => `Shot ${String(e.n).padStart(2, "0")}`;
+export const shotName = (e: { n?: number }) => `Shot ${String(e.n).padStart(2, "0")}`;
 
 /** Words over the picture, as they show: in frames of the film, ending by the end of their shot, or of the film. Words of
  * shots that aren't in the cut drop out. */
@@ -289,13 +318,19 @@ export function speechOf(cut: Cut, entries: Entry[], dialogue: Schemas["Dialogue
     ...tracks.filter((s) => s.volume > 0).map(({ asset_id, start, trim_in, length }) => ({ asset_id, lines: [], start, trim_in, length })),
     ...entries.flatMap((e): Spoken[] => {
       if (!e.shot || !e.item.volume || onTrack.has(e.shot.id) || e.asset?.has_audio === false) return [];
-      const at = { start: e.start / FPS, length: e.frames / FPS, trim_in: e.trimFrom };
       const own = dialogue.find((d) => d.shot_key === e.shot!.id);
-      if (own) return own.lip_synced || own.mixed ? [{ ...at, asset_id: own.asset.id, lines: [] }] : [];
-      const lines = (e.shot.lines ?? []).map((l) => l.text.trim()).filter(Boolean);
-      return lines.length ? [{ ...at, lines, take_length: (e.asset?.duration_ms ?? 0) / 1000 || null }] : [];
+      if (!own) return linesOf(e);
+      return own.lip_synced || own.mixed
+        ? [{ start: e.start / FPS, length: e.frames / FPS, asset_id: own.asset.id, lines: [], trim_in: e.trimFrom }] : [];
     }),
   ];
+}
+
+/** A shot's lines, said while it plays: over its take in full, so what's trimmed off isn't heard. */
+export function linesOf(e: Entry): Spoken[] {
+  const lines = (e.shot?.lines ?? []).map((l) => l.text.trim()).filter(Boolean);
+  return lines.length ? [{ start: e.start / FPS, length: e.frames / FPS, trim_in: e.trimFrom, lines,
+                           take_length: (e.asset?.duration_ms ?? 0) / 1000 || null }] : [];
 }
 
 /** What the export recipe takes; `speech` is what its subtitles say. */

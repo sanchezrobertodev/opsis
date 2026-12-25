@@ -6,10 +6,10 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { ApiError, api, type MediaSlot, unwrap } from "@/lib/api";
 import { cn, usd } from "@/lib/cn";
-import { fitLength, lengthsOf } from "@/lib/cut";
+import { fitLength } from "@/lib/cut";
 import type { SlotAsset } from "@/lib/draft";
 import { useDebounced } from "@/lib/hooks";
-import { useModel, useRegistry } from "@/lib/queries";
+import { useLengths, useModel, useRegistry } from "@/lib/queries";
 import { type RunCreate, useEstimateRun, useStartRun } from "@/lib/runs";
 import { type Direction, DirectorPanel, mentionSlugs } from "@/components/create/DirectorPanel";
 import { MediaSlotField } from "@/components/create/MediaSlots";
@@ -82,17 +82,17 @@ export function Sequence() {
   const [confirm, setConfirm] = useState<number | null>(null);
   const startRun = useStartRun();
 
+  // the model's shape, size and sound, for every shot; kept per model, so each starts at its own defaults
+  const [chosen, setChosen] = useState<Record<string, Record<string, unknown>>>({});
   const durationParam = detail?.parameters.find((p) => p.name === "duration");
-  const durations = lengthsOf(detail);
+  const durations = useLengths(model, chosen[detail?.id ?? ""]);
   const durationLabels = (durationParam?.type === "enum" ? durationParam.labels ?? {} : {}) as Record<string, string>;
   // an unset length is the model's own default; show it as real seconds
-  const fallback = Number(durationParam?.default ?? durations[0] ?? 5);
+  const fallback = fitLength(durations, Number(durationParam?.default ?? durations[0] ?? 5));
   const secondsOf = (s: Shot) => (s.duration === null ? fallback : fitLength(durations, s.duration));
   const total = shots.reduce((sum, s) => sum + secondsOf(s), 0);
   const enhanceMode = detail?.modes.find((m) => m.ops.includes("i2v"))?.id;
   const [enhancing, setEnhancing] = useState<number | null>(null);
-  // the model's shape, size and sound, for every shot; kept per model, so each starts at its own defaults
-  const [chosen, setChosen] = useState<Record<string, Record<string, unknown>>>({});
   const filming = detail?.modes.filter((m) => m.ops.includes("t2v") || m.ops.includes("i2v")).map((m) => m.id) ?? [];
   const settings = (detail?.parameters ?? []).filter((p) => p.name !== "duration" && p.group !== "advanced" && !PER_SHOT.has(p.type)
     && (!p.modes || p.modes.some((id) => filming.includes(id))));

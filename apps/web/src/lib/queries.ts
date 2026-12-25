@@ -3,6 +3,7 @@
 import { type InfiniteData, keepPreviousData, type QueryClient, useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
+import { engineOf, lengthsOf } from "./cut";
 import { slotOf, useDraft } from "./draft";
 import { api, API_URL, ApiError, isActive, unwrap, type Asset, type Generation } from "./api";
 import { modelFor, modelForPicture } from "./studioKinds";
@@ -57,6 +58,15 @@ export function useModel(id: string | undefined) {
     enabled: Boolean(id),
     staleTime: 60_000,
   });
+}
+
+/** The lengths a model films. A studio model (Cinema Studio) takes any length and its engine rounds that to one of its
+ * own, so there they're the engine's. */
+export function useLengths(modelId: string | undefined, params: Record<string, unknown> | undefined): number[] {
+  const { data: model } = useModel(modelId);
+  const engine = engineOf(model?.virtual, params);
+  const { data: base } = useModel(engine && Object.values(engine.modes)[0]?.split("/")[0]);
+  return lengthsOf(engine ? base : model);
 }
 
 // Lists load a page at a time (`fetchNextPage` for older ones); `data` is every page loaded so far, as one page.

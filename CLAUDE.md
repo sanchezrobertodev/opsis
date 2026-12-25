@@ -773,6 +773,11 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
   in the cut, which adds a shot for it (`lib/cinema.ts:addOwn`). The takes list knows only what the film made, so the
   editor lists the rest itself: `lib/cut.ts:withPicks` puts a stand-in take ahead of the shot's own. The export has the
   film's shape (`aspect_ratio`, as in the preview), not the first clip's: other shapes get bars (`timeline.film_size`).
+- The storyboard plays as a film before it's filmed (`StoryboardPlayer.tsx`, in the browser only): `cut.ts:sequence` with
+  `unfilmed` gives every shot in story order, a shot without a take as its picked opening frame, the picture it goes on
+  from or its description on a card (`standIn`), as long as it will be filmed, with its lines as captions. The Cut tab
+  and this share `FilmPlayer.tsx`. A film's or a sequence's lengths come from `queries.ts:useLengths`: Cinema Studio takes
+  any and its engine rounds it (Veo films 4, 6 or 8 s), so there they're the engine's.
 - Storyboard: cards drag with dnd-kit (pointer on the card, keyboard on its handle; `lib/cinema.ts:moveShot`), and
   shots duplicate and split there too (a filmed shot's take is shared: the parts' trims meet at the split). Cost
   badges come from one `cinema_takes` estimate split by shot (`PlannedJob.key` -> `RunEstimateOut.by_key`) and from

@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Asset } from "./api.ts";
 import type { CinemaDoc, Shot, Take } from "./cinema.ts";
-import { cutOf, exportInput, fitLength, lengthsOf, libraryPicks, placeTexts, restoreScene, restoreShot, sequence, speechOf,
-         textAt, trimsFor, withDeleted, withPicks } from "./cut.ts";
+import { cutOf, engineOf, exportInput, fitLength, lengthsOf, libraryPicks, linesOf, placeTexts, restoreScene, restoreShot, sequence,
+         speechOf, textAt, trimsFor, withDeleted, withPicks } from "./cut.ts";
 
 const shot = (id: string, action = id) => ({ id, action }) as Shot;
 /** `tied`: the shots with a sound and words of their own in the cut. */
@@ -23,6 +23,10 @@ test("a length another model made is the nearest this one makes that covers it",
   assert.deepEqual([3, 5, 6, 20].map((s) => fitLength(veo, s)), [4, 6, 6, 8]);
   assert.deepEqual(lengthsOf(model({ type: "int", min: 5, max: 15, step: 5 })), [5, 10, 15]);
   assert.equal(fitLength(lengthsOf({ parameters: [] }), 5), 5); // a model with no lengths to pick from
+  const engines = [{ id: "seedance", label: "Seedance", modes: {} }, { id: "veo", label: "Veo", modes: {} }];
+  const studio = { engine_param: "engine", engines, director: [] }; // it films on the engine picked, whose lengths count
+  assert.deepEqual([{ engine: "veo" }, { engine: "gone" }, undefined].map((p) => engineOf(studio, p)?.id), ["veo", "seedance", "seedance"]);
+  assert.equal(engineOf(null, {}), undefined);
 });
 
 test("a deleted scene goes back to its place with the shots it had, not ones deleted before it", () => {
@@ -147,4 +151,24 @@ test("subtitles say what's heard: the dialogue track, else a take's own speech o
   assert.deepEqual(said([heard("s2", {}), heard("s3", {})]), [["voice", 0, 0, 4]]); // speech the takes don't carry
   entries[1].item.volume = 0; // a muted take says nothing
   assert.deepEqual(said([]).length, 2);
+});
+
+test("the storyboard plays every shot in story order, with something in place of the ones not filmed", () => {
+  const doc = film([["a", "s1", "s2", "s3"], ["b", "s4", "s5"]], ["s4"]); // the cut lists its one filmed shot, muted
+  doc.cut!.items[0].volume = 0;
+  const [s1, s2, s3, s4, s5] = doc.scenes.flatMap((sc) => sc.shots.map((s) => Object.assign(s, { transition: "cut" })));
+  Object.assign(s1, { hero_asset_id: "open", end_asset_id: "close", duration: 4, continuity: "cut", lines: [{ who: "", text: " Hello? " }] });
+  Object.assign(s2, { continuity: "continue", transition: "fade" }); // goes on from the first: holds its closing frame
+  Object.assign(s3, { continuity: "continue", end_asset_id: null }); // and from there on
+  Object.assign(s4, { take_asset_id: "take", trim_in: 1, trim_out: 3 });
+  Object.assign(s5, { continuity: "continue", action: "x".repeat(300) }); // from a take, whose last frame isn't at hand
+  const assets = new Map(Object.entries({ open: "image", close: "image", take: "video" })
+    .map(([id, kind]) => [id, { id, kind, duration_ms: kind === "video" ? 5000 : null } as Asset]));
+  const { entries, frames } = sequence(doc, assets, (s) => s.duration ?? 5);
+  assert.deepEqual(entries.map((e) => [e.n, e.asset?.id ?? e.card?.text, e.frames / 24, e.item.volume]),
+                   [[1, "open", 4, 1], [2, "close", 5, 1], [3, "close", 5, 1], [4, "take", 2, 0], [5, "Shot 05", 5, 1]]);
+  assert.equal(entries[4].card!.subtext.length, 241); // cut to fit on the card
+  assert.equal(frames, 21 * 24 - 12); // the fade into the second overlaps the first
+  assert.deepEqual(linesOf(entries[0]), [{ start: 0, length: 4, trim_in: 0, lines: ["Hello?"], take_length: null }]); // as long as the shot
+  assert.deepEqual(sequence(doc, assets).entries.map((e) => e.n), [4]); // the cut still has filmed shots only
 });

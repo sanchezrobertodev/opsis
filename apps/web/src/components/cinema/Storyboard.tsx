@@ -8,7 +8,7 @@ import { rectSortingStrategy, SortableContext, sortableKeyboardCoordinates, useS
 import { CSS } from "@dnd-kit/utilities";
 import {
   AlertTriangle, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, Clapperboard, Copy, Film, GripVertical, ImageIcon, Link2, LoaderCircle,
-  Plus, Scissors, Trash2,
+  Play, Plus, Scissors, Trash2,
 } from "lucide-react";
 import { type PointerEvent as ReactPointerEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -18,10 +18,10 @@ import {
   allShots, type CinemaDoc, type CinemaSettings, duplicateShot, type Line, moveScene, moveShot, newId, newShot, type Scene,
   type Shot, splitShot, type Take, useProjectSpend,
 } from "@/lib/cinema";
-import { clipSeconds, fitLength, lengthsOf, restoreScene, restoreShot, trimsFor, withDeleted } from "@/lib/cut";
+import { clipSeconds, engineOf, fitLength, restoreScene, restoreShot, trimsFor, withDeleted } from "@/lib/cut";
 import { draftOf, inFull } from "@/lib/drafts";
 import { useDebounced } from "@/lib/hooks";
-import { useModel, useRegistry, useRemove } from "@/lib/queries";
+import { useLengths, useModel, useRegistry, useRemove } from "@/lib/queries";
 import { useEstimateRun } from "@/lib/runs";
 import type { RunCreate } from "@/lib/runs";
 import { fitSize, modelFor } from "@/lib/studioKinds";
@@ -33,6 +33,7 @@ import { AspectPicker, Button, Field, Segmented, Select, Slider } from "@/compon
 import { ConfirmDelete, reportRemoval, SelectButton, SelectionBar, SelectMark, useSelection } from "@/components/ui/Selection";
 import type { Launch } from "./Editor";
 import { FinishDrafts } from "./FinishDrafts";
+import { StoryboardPlayer } from "./StoryboardPlayer";
 import { TakeActions } from "./TakeActions";
 import { quotePrice, quoteText, sameRequest, useRunQuote } from "@/components/runs/RunQuote";
 import { ZoomButton } from "@/components/ui/PictureViewer";
@@ -174,7 +175,10 @@ export function Storyboard({ projectId, doc, update, takes, launch, busy }: {
   // drawn from the opening frame, which can cost: priced for the shot that's open
   const endCost = useByShot(current && endFrames && current.shot.action.trim() ? framesRun([current.shot.id], "end") : null);
   const problems = [...new Set([frameCost.problem, filmCost.problem])].filter((p) => p !== null);
-  const lengths = lengthsOf(filmModel);
+  const lengths = useLengths(doc.settings.model_id, doc.settings.model_params);
+  const usual = Number(filmModel?.parameters.find((p) => p.name === "duration")?.default) || 5;
+  const lengthOf = (shot: Shot) => fitLength(lengths, shot.duration ?? usual); // it will be filmed at
+  const [playing, setPlaying] = useState(false);
   const [dragging, setDragging] = useState<string | null>(null);
   const [overScene, setOverScene] = useState<string | null>(null);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -298,6 +302,10 @@ export function Storyboard({ projectId, doc, update, takes, launch, busy }: {
             <ImageIcon className="size-4" aria-hidden />
             Hero frames for {noFrames.length} shot{noFrames.length === 1 ? "" : "s"}{priced(noFramesCost)}
           </Button>
+          <Button size="sm" disabled={!shots.length} onClick={() => setPlaying(true)}>
+            <Play className="size-4" aria-hidden />
+            Play the storyboard
+          </Button>
           <Button size="sm" tone="primary" disabled={!unfilmed.length || starting}
                   onClick={() => { const ids = unfilmed.map((x) => x.shot.id); void send("video", ids, () => filmFor(ids)); }}>
             <Film className="size-4" aria-hidden />
@@ -386,6 +394,11 @@ export function Storyboard({ projectId, doc, update, takes, launch, busy }: {
           <FilmSettings doc={doc} update={update} />
         )}
       </aside>
+      {playing && shots.length > 0 && (
+        <StoryboardPlayer projectId={projectId} doc={doc} assets={assets} lengths={lengths} lengthOf={lengthOf}
+                          onLength={(id, duration) => patchShot(id, { duration })}
+                          onEdit={(id) => { setPlaying(false); setSelected(id); }} onClose={() => setPlaying(false)} />
+      )}
     </div>
   );
 }
@@ -619,7 +632,7 @@ function ShotInspector({ projectId, launch, doc, number, scene, shot, takes, pat
   const startsOnAFrame = shot.continuity === "continue" ? Boolean(prev) : Boolean(shot.hero_asset_id);
   const columns = doc.settings.hero_frames > 4 ? 3 : 2;  // a 3 x 3 grid or a 2 x 2 one
   const videos = takes.filter((t) => t.output_type === "video");
-  const durations = lengthsOf(model);
+  const durations = useLengths(doc.settings.model_id, doc.settings.model_params);
   const filmedAt = shot.duration ? fitLength(durations, shot.duration) : null; // a length another model made still counts
   const canFilm = Boolean(shot.action.trim()) && (shot.continuity === "cut" || Boolean(prev?.take_asset_id));
 
@@ -664,7 +677,8 @@ function ShotInspector({ projectId, launch, doc, number, scene, shot, takes, pat
       </Field>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Length" htmlFor="shot-length"
-               hint={filmedAt !== shot.duration ? `${model?.name} doesn’t make ${shot.duration} s` : undefined}>
+               hint={filmedAt !== shot.duration
+                 ? `${engineOf(model?.virtual, doc.settings.model_params)?.label ?? model?.name} doesn’t make ${shot.duration} s` : undefined}>
           <Select id="shot-length" value={String(filmedAt ?? "")} onChange={(v) => patch({ duration: v ? Number(v) : null })}
                   options={[{ value: "", label: "Model default" }, ...durations.map((d) => ({ value: String(d), label: `${d} s` }))]} />
         </Field>
@@ -914,8 +928,7 @@ function TakeGrid({ takes, picked, onPick, empty, video, columns = 2, alt = "Ope
   );
 }
 
-function engineHint(engine: { modes: Record<string, string> } | undefined): string | undefined {
-  if (!engine) return undefined;
+function engineHint(engine: { modes: Record<string, string> }): string {
   const models = [...new Set(Object.values(engine.modes).map((m) => m.split("/")[0]))];
   return `Runs on ${models.join(" and ")}; prices are that model's own.`;
 }
@@ -945,8 +958,7 @@ function FilmSettings({ doc, update }: { doc: CinemaDoc; update: Update }) {
   const voices = s.dialogue_voices ?? "characters";
   const virtual = model?.id === s.model_id ? model.virtual : null;
   const current = (id: string) => modelFor(registry?.models ?? [], id)?.id ?? id;  // a removed model's successor
-  const engineParam = virtual?.engine_param ?? "engine";
-  const engine = String(s.model_params?.[engineParam] ?? virtual?.engines[0]?.id ?? "");
+  const engine = engineOf(virtual, s.model_params);
   const resolution = model?.parameters.find((p) => p.name === "resolution");
   const filmedAt = resolution?.type === "enum" ? fitSize(resolution.options.map(String), s.resolution) : s.resolution;
   return (
@@ -956,11 +968,11 @@ function FilmSettings({ doc, update }: { doc: CinemaDoc; update: Update }) {
         <Select id="film-model" value={current(s.model_id)} onChange={(v) => set({ model_id: v, model_params: {} })}
                 options={video.map((m) => ({ value: m.id, label: m.name }))} />
       </Field>
-      {virtual && (
-        <Field label="Engine" hint={engineHint(virtual.engines.find((e) => e.id === engine))}>
-          <Segmented label="Engine" value={engine} options={virtual.engines.map((e) => e.id)}
+      {virtual && engine && (
+        <Field label="Engine" hint={engineHint(engine)}>
+          <Segmented label="Engine" value={engine.id} options={virtual.engines.map((e) => e.id)}
                      render={(id) => virtual.engines.find((e) => e.id === id)?.label ?? id}
-                     onChange={(id) => set({ model_params: { ...s.model_params, [engineParam]: id } })} />
+                     onChange={(id) => set({ model_params: { ...s.model_params, [virtual.engine_param]: id } })} />
         </Field>
       )}
       <Field label="Dialogue voices"
