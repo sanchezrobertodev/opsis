@@ -12,6 +12,7 @@ export type EditOp = {
 /** Edit Video operations, in the order the picker shows them. Ops with no model in the registry are hidden. */
 export const EDIT_OPS: EditOp[] = [
   { op: "instruction_edit", label: "Change with words", summary: "Describe the change: add snow, swap the jacket, make it night." },
+  { op: "frame_edit", label: "Change a frame", summary: "Bring one frame changed your way; the whole clip follows it." },
   { op: "restyle", label: "Restyle", summary: "Keep the motion and timing, give it a whole new look." },
   { op: "relight", label: "Relight", summary: "New light and grade on the same footage." },
   { op: "extend", label: "Extend", summary: "Keep the clip going from where it ends." },

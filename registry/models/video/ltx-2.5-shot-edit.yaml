@@ -1,0 +1,57 @@
+# yaml-language-server: $schema=../../schema/model.schema.json
+# Field names, limits and prices verified 2026-12-24 against fal's OpenAPI and model page
+# (lightricks/ltx-2.5/shot-edit). Not tried live yet; whether it keeps the clip's sound isn't stated.
+id: ltx-2.5-shot-edit
+name: LTX-2.5 Shot Edit
+family: ltx
+vendor: lightricks
+description: >-
+  Change one frame of a clip and the whole clip follows it: bring the changed frame, say when it is and what's
+  different. Clips up to 10 s, up to 1080p.
+output_type: video
+status: active
+license_tier: commercial_api
+tags: [edit, video-to-video, ltx]
+prompt: {max_chars: 5000, dialect: default}
+
+parameters:
+  - {name: frame_at, label: When the frame is (s), type: float, min: 0, max: 30, step: 0.01, default: 0,
+     help: "Seconds from the start of the clip to the frame you changed."}
+  - {name: effect_strength, label: Strength, type: float, min: 0.5, max: 1.5, step: 0.1, default: 1, group: advanced}
+
+modes:
+  - id: from_frame
+    label: From a changed frame
+    ops: [frame_edit]
+    medias:
+      # up to 241 frames at a steady 20-30 fps: 10 s at 24 fps, 8 s at 30
+      - {role: input_video, kinds: [video], label: Clip, required: true, max_duration_s: 10, max_mb: 200, min_fps: 20,
+         max_pixels: 2073600}
+      - {role: edit_frame, kinds: [image], label: The changed frame, required: true, max_mb: 15}
+
+routes:
+  - id: ltx-2.5-shot-edit@fal
+    provider: fal
+    modes:
+      from_frame: {endpoint: lightricks/ltx-2.5/shot-edit}
+    transform: studio.providers.transforms.fal:shot_edit
+    map:
+      params: {frame_at: _frame_at}
+      media: {input_video: video_url, edit_frame: _frame}
+    pricing:
+      # per second by the short side of the clip, which keeps its size
+      basis: formula
+      formula: "input_video_seconds * (0.12 if input_video_short <= 720 else 0.17)"
+      verified: 2026-12-24
+      source: https://fal.ai/models/lightricks/ltx-2.5/shot-edit
+    timeout_s: 1800
+    output: {path: video.url, kind: video}
+
+examples:
+  - name: frame_smoke
+    mode: from_frame
+    prompt: The coat is red.
+    params: {frame_at: 1}
+    media: {input_video: "fixture:videos/clip_3s.mp4", edit_frame: "fixture:images/keyframe.png"}
+    smoke: true
+    expect: {cost_usd_range: [0, 0.55]}

@@ -42,6 +42,17 @@ const KIND_TEXT: Record<string, string> = {
   checkpoint: "Your call",
 };
 
+/** What a run waits for an answer to, the question about most of its steps on top (the pictures, then the thumbnail
+ * pick, which holds nothing up). */
+const questions = (run: Run) => run.steps.filter((s) => s.kind === "checkpoint" && s.status === "waiting")
+  .sort((a, b) => b.depends_on.length - a.depends_on.length);
+
+/** Those questions on their own, to answer where the run was started. */
+export function RunAsks({ id }: { id: string }) {
+  const { data: run } = useRun(id);
+  return run && <ol className="mt-2 flex flex-col gap-2">{questions(run).map((s) => <StepRow key={s.key} run={run} step={s} />)}</ol>;
+}
+
 export function RunDetail({ id }: { id: string }) {
   const { data: run, isLoading, error, refetch } = useRun(id);
   if (isLoading) return null;
@@ -49,10 +60,7 @@ export function RunDetail({ id }: { id: string }) {
     return <div className="p-6"><LoadFailed what="this run" error={error} retry={refetch} /></div>;
   }
   if (!run) return <div className="p-6 text-sm text-muted">This run doesn&rsquo;t exist or was removed.</div>;
-  // what waits for an answer comes first, above the steps it asks about: the question about most of them on top (the
-  // pictures, then the thumbnail pick, which holds nothing up)
-  const asking = run.steps.filter((s) => s.kind === "checkpoint" && s.status === "waiting")
-    .sort((a, b) => b.depends_on.length - a.depends_on.length);
+  const asking = questions(run); // first, above the steps they ask about
   const list = (steps: Step[], className: string) => steps.length > 0 && (
     <ol className={cn("flex max-w-3xl flex-col gap-2", className)}>
       {steps.map((s) => <StepRow key={s.key} run={run} step={s} />)}

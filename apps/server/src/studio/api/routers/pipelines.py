@@ -179,7 +179,8 @@ async def start_run(body: RunCreate, session: AsyncSession = Depends(get_session
 async def list_runs(limit: int = Query(30, ge=1, le=100), recipe: str | None = None,
                     channel_id: uuid.UUID | None = Query(None, description="Faceless episodes of one channel"),
                     project_id: uuid.UUID | None = Query(None, description="Runs for one Cinema project"),
-                    status: RunStatus | None = Query(None, description="Only runs in this status, e.g. running"),
+                    status: list[RunStatus] | None = Query(None, description="Only runs in these statuses, e.g. "
+                                                                             "running and waiting"),
                     before: datetime | None = Query(None, description="The next page: runs made before the last one "
                                                                       "shown (its created_at, with before_id its id)"),
                     before_id: uuid.UUID | None = None,
@@ -193,7 +194,7 @@ async def list_runs(limit: int = Query(30, ge=1, le=100), recipe: str | None = N
     if project_id:
         q = q.where(PipelineRun.input["project_id"].astext == str(project_id))
     if status:
-        q = q.where(PipelineRun.status == status)
+        q = q.where(PipelineRun.status.in_(status))
     if before:
         q = q.where(or_(PipelineRun.created_at < before, and_(PipelineRun.created_at == before, PipelineRun.id < before_id))
                     if before_id else PipelineRun.created_at < before)

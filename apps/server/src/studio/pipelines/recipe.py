@@ -55,7 +55,8 @@ class PlannedJob:
     roles: tuple[str, ...] = ()
     prompt_chars: int = 0  # for routes priced by text length (narration)
     media: tuple[tuple[str, str], ...] = ()  # (role, asset_id) of inputs that already exist, priced at their length
-    # (role, seconds) for inputs a run makes before this job, priced at that guess (lipsync on speech from a script)
+    # (role, seconds) for inputs a run makes before this job, priced at that guess (lipsync on speech from a script);
+    # with the same role in `media`, a part of that input this long
     planned_seconds: tuple[tuple[str, float], ...] = ()
     key: str | None = None  # what the job is for (a Cinema shot's id), so an estimate can be split by it
     label: str | None = None  # what to call the job when it can't be made ("Shot 2")

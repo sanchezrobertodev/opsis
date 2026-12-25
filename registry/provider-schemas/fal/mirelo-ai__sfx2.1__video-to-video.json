@@ -1,0 +1,44 @@
+{
+ "endpoint": "mirelo-ai/sfx2.1/video-to-video",
+ "variant": null,
+ "input": {
+  "duration": {
+   "type": "number",
+   "default": 10,
+   "minimum": 1,
+   "maximum": 600
+  },
+  "negative_prompt": {
+   "type": "null|string"
+  },
+  "num_samples": {
+   "type": "integer",
+   "default": 2,
+   "minimum": 1,
+   "maximum": 4
+  },
+  "preserve_speech": {
+   "type": "boolean",
+   "default": true
+  },
+  "seed": {
+   "type": "integer|null",
+   "minimum": -1,
+   "maximum": 18446744073709552000
+  },
+  "text_prompt": {
+   "type": "null|string"
+  },
+  "video_url": {
+   "type": "string"
+  }
+ },
+ "required": [
+  "video_url"
+ ],
+ "output": [
+  "model",
+  "video"
+ ],
+ "deprecated": false
+}

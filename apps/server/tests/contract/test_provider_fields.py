@@ -131,6 +131,24 @@ def test_nano_banana_fal_resolution_is_uppercase():
     assert p["resolution"] == "2K"
 
 
+def test_a_changed_frame_is_sent_with_its_time():
+    given = {"input_video": 1, "edit_frame": 1}
+    _, p, _ = payload("ltx-2.5-shot-edit", "ltx-2.5-shot-edit@fal", "from_frame", {"frame_at": 1.5}, given)
+    assert p["keyframes"] == [{"image_url": IMG, "time": 1.5}] and not {"_frame", "_frame_at"} & p.keys()
+    _, p, _ = payload("runway-aleph-2", "runway-aleph-2@runway", "from_frame", {"frame_at": 1.5}, given, prompt="")
+    assert p["keyframes"] == [{"uri": IMG, "seconds": 1.5}] and not {"_frame", "_frame_at"} & p.keys()
+    _, p, _ = payload("runway-aleph-2", "runway-aleph-2@runway", "edit", {}, {"input_video": 1})
+    assert not {"keyframes", "_frame_at"} & p.keys()
+
+
+def test_sound_is_made_for_the_whole_clip():
+    spec = REG.model("mirelo-sfx-2.1")
+    clip = MediaRef(role="input_video", asset_id="v", kind="video", width=1280, height=720, duration_ms=7400)
+    req = normalize(spec, "add_sound", "", {}, [clip], None)
+    _, p, _ = build_payload(spec, spec.route("mirelo-sfx-2.1@fal"), req, {"input_video": [IMG]})
+    assert p["duration"] == 7.4 and p["preserve_speech"] is True and p["num_samples"] == 1
+
+
 def test_runway_gen45_payload():
     endpoint, p, _ = payload("runway-gen-4.5", "runway-gen-4.5@runway", "i2v", {"duration": 6, "aspect_ratio": "9:16"},
                              {"start_image": 1})

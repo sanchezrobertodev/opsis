@@ -221,9 +221,50 @@ test("Cinema: lengths follow the film's model, scenes move and come back, and wh
 
   await page.getByRole("button", { name: /^Film 3 unfilmed shots/ }).click();
   await page.getByRole("button", { name: /^Rendering 1$/ }).click();
-  const running = page.getByRole("dialog", { name: "Rendering now" });
+  const running = page.getByRole("dialog", { name: "In progress" });
   await running.getByRole("button", { name: /^Cancel / }).click();
   await expect(running.getByText("Nothing is rendering.")).toBeVisible();
+});
+
+test("Cinema: change one moment of a take, have it follow a changed frame, and add sound", async ({ page, request }) => {
+  test.setTimeout(180_000);
+  const headers = { origin: "http://localhost:3000" };
+  const film = await (await request.post(`${API}/projects`, { headers, data: { kind: "cinema", title: `e2e edits ${Date.now()}`,
+    document: { settings: { model_id: "kling-4.0" }, scenes: [{ id: "cone", heading: "EXT. YARD", shots: [
+      { id: "sone", action: "Rain on a tin roof", duration: 6 }] }] } } })).json();
+  await request.post(`${API}/pipelines`, { headers, data: { recipe: "cinema_takes", input: { project_id: film.id,
+    model_id: "kling-4.0", takes: 1, shots: [{ key: "sone", prompt: "Rain on a tin roof", duration: 6 }] } } });
+  await page.goto(`/cinema/${film.id}`);
+  await page.getByRole("button", { name: /Rain on a tin roof/ }).click();
+  await page.getByRole("button", { name: "Use this take" }).click({ timeout: 90_000 });
+
+  await page.getByRole("radio", { name: "Edit", exact: true }).click();
+  await page.getByLabel("What to change").fill("The rain turns to snow");
+  await page.getByLabel("Edit with").selectOption("kling-4.0");
+  await page.getByRole("switch", { name: "Only one moment" }).click();
+  await page.getByLabel("From", { exact: true }).fill("2");
+  await expect(page.getByLabel("To", { exact: true })).toHaveValue("5"); // Kling edits 3 s or more
+  await page.getByRole("button", { name: /^Edit the take/ }).click();
+  await expect(page.getByText(/one moment changed in take 1/)).toBeVisible({ timeout: 90_000 });
+
+  // the frame is drawn and shown in the film before the take that follows it is paid for
+  await page.getByRole("switch", { name: "Only one moment" }).click();
+  await page.getByRole("switch", { name: "Change one frame first" }).click();
+  await page.getByLabel("The frame at").fill("3");
+  await page.getByLabel("What to change").fill("The roof is bright red");
+  await page.getByRole("button", { name: /^Edit the take/ }).click();
+  await page.getByRole("button", { name: /^Waiting for you/ }).click({ timeout: 90_000 });
+  const underway = page.getByRole("dialog", { name: "In progress" });
+  await expect(underway.getByText(/^1 picture\. Going on makes/)).toBeVisible();
+  await underway.getByRole("button", { name: /^Change the take/ }).click();
+  await expect(underway.getByText("Nothing is rendering.")).toBeVisible({ timeout: 90_000 });
+  await page.keyboard.press("Escape");
+  await expect(page.getByText(/edited from take 1/)).toBeVisible();
+
+  await page.getByRole("radio", { name: "Sound", exact: true }).click();
+  await expect(page.getByText("Keeps the speech the take already has.")).toBeVisible();
+  await page.getByRole("button", { name: /^Add sound/ }).click();
+  await expect(page.getByText(/sound added to take 1/)).toBeVisible({ timeout: 90_000 });
 });
 
 test("Cinema: the AI Director proposes changes as a diff, applied only when asked", async ({ page }) => {

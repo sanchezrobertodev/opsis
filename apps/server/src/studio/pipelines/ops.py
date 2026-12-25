@@ -25,7 +25,7 @@ from studio.media.captions import burn_captions, cues, fit_words, line_cues, pla
 from studio.media.ffmpeg import ffmpeg, probe
 from studio.media.ops import concat_clips
 from studio.media.speech import join_speech
-from studio.media.swap import masked_merge
+from studio.media.swap import cut_moment, masked_merge, put_back
 from studio.media.timeline import FPS, Card, Clip, Sound, cut_film, cut_timeline, normalize_clip
 from studio.media.transcript import read as read_transcript
 from studio.media.transcript import shots as lyric_cuts
@@ -59,6 +59,68 @@ async def first_frame(session: AsyncSession, run: PipelineRun, step: PipelineSte
     (video,) = await _assets(session, run, [step.input["asset_id"]])
     frame, _ = await frame_of(session, video, "first", pipeline_run_id=run.id)
     return {"asset_id": str(frame.id), "derive": [str(frame.id)]}
+
+
+async def frame_at(session: AsyncSession, run: PipelineRun, step: PipelineStep) -> dict[str, Any]:
+    """The frame a player shows at `at` seconds, with when it starts and the clip's shape."""
+    (video,) = await _assets(session, run, [step.input["asset_id"]])
+    fps = video.fps or 24
+    number = min(int(step.input["at"] * fps + 0.001), max(0, round(_seconds(video) * fps) - 1))
+    # ffmpeg takes the first frame at or after a time: from half a frame before, that's this one whatever is rounded
+    frame, _ = await frame_of(session, video, round(max(0.0, (number - 0.5) / fps), 2), pipeline_run_id=run.id)
+    return {"asset_id": str(frame.id), "at": round(number / fps, 3), "derive": [str(frame.id)],
+            "aspect": video.width / video.height if video.width and video.height else None}
+
+
+async def fit_picture(session: AsyncSession, run: PipelineRun, step: PipelineStep) -> dict[str, Any]:
+    """A picture scaled and cropped to a clip's exact frame (`to`): image models draw a near shape, and a model that
+    puts the picture in the clip wants the same one."""
+    picture, clip = await _assets(session, run, [step.input["asset_id"], step.input["to"]])
+    storage = get_storage()
+    size = f"{clip.width or 1280}:{clip.height or 720}"
+    dest = storage.temp_dir() / f"fit-{uuid7().hex}.png"
+    try:
+        await ffmpeg("-i", str(storage.path_for(picture.storage_key)), "-vf",
+                     f"scale={size}:force_original_aspect_ratio=increase,crop={size}", "-frames:v", "1", str(dest))
+        fitted = await save_derived(session, run.user_id, dest, kind=AssetKind.image, source=AssetSource.pipeline,
+                                    title=picture.title, pipeline_run_id=run.id, parents=[(picture.id, "cropped_from")])
+    finally:
+        dest.unlink(missing_ok=True)
+    return {"asset_id": str(fitted.id), "derive": [str(fitted.id)]}
+
+
+async def cut_part(session: AsyncSession, run: PipelineRun, step: PipelineStep) -> dict[str, Any]:
+    """One moment of a take, to change on its own (`join_part` puts it back)."""
+    (take,) = await _assets(session, run, [step.input["asset_id"]])
+    storage = get_storage()
+    dest = storage.temp_dir() / f"part-{uuid7().hex}.mp4"
+    try:
+        start = await cut_moment(storage.path_for(take.storage_key), dest, step.input["start"], step.input["end"])
+        part = await save_derived(session, run.user_id, dest, kind=AssetKind.video, source=AssetSource.pipeline,
+                                  title=f"{step.input['start']:g} to {step.input['end']:g} s of {take.title or 'a take'}",
+                                  pipeline_run_id=run.id, parents=[(take.id, "cut_from")])
+    except ValueError as exc:
+        raise StepFailed(str(exc)) from exc
+    finally:
+        dest.unlink(missing_ok=True)
+    return {"asset_id": str(part.id), "start": start, "duration_ms": part.duration_ms, "derive": [str(part.id)]}
+
+
+async def join_part(session: AsyncSession, run: PipelineRun, step: PipelineStep) -> dict[str, Any]:
+    """A changed moment back in its take, as a new take of the shot: the rest, and the sound, are the old one's."""
+    inp = step.input
+    take, part = await _assets(session, run, [inp["parent_asset_id"], inp["asset_id"]])
+    storage = get_storage()
+    dest = storage.temp_dir() / f"moment-{uuid7().hex}.mp4"
+    try:
+        await put_back(storage.path_for(take.storage_key), storage.path_for(part.storage_key), dest, inp["start"], inp["end"])
+        new = await save_derived(session, run.user_id, dest, kind=AssetKind.video, source=AssetSource.pipeline,
+                                 title=run.title, pipeline_run_id=run.id,
+                                 parents=[(take.id, "edited_from"), (part.id, "changed_part")],
+                                 metadata=take_metadata(inp, inp["made_by"], take.id, start=inp["start"], end=inp["end"]))
+    finally:
+        dest.unlink(missing_ok=True)
+    return {"asset_id": str(new.id), "duration_ms": new.duration_ms, "derive": [str(new.id)]}
 
 
 def take_metadata(inp: dict[str, Any], made_by: str, parent: uuid.UUID, **extra: Any) -> dict[str, Any]:
@@ -524,6 +586,10 @@ LOCAL_OPS: dict[str, Callable[[AsyncSession, PipelineRun, PipelineStep], Awaitab
     "timeline_cut": timeline_cut,
     "last_frame": last_frame,
     "first_frame": first_frame,
+    "frame_at": frame_at,
+    "fit_picture": fit_picture,
+    "cut_part": cut_part,
+    "join_part": join_part,
     "split_shots": split_shots,
     "join_takes": join_takes,
     "join_audio": join_audio,
