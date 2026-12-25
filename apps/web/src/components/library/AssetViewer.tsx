@@ -26,6 +26,7 @@ const RELATION_LABEL: Record<string, string> = {
   start_image: "Start frame",
   end_image: "End frame",
   middle_images: "Middle frame",
+  edit_frame: "Changed frame",
   image_references: "Reference",
   video_references: "Video reference",
   audio_references: "Audio reference",

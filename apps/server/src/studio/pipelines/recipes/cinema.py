@@ -33,14 +33,17 @@ from studio.pipelines.recipes.common import (
     bridge_mode,
     edit_mode,
     fit_duration,
+    look_first,
     mention_refs,
     mode_for,
     mode_with_op,
     multi_shot_mode,
+    shown,
     start_frame_mode,
     text_mode,
     with_param,
 )
+from studio.pipelines.recipes.face_swap import keep_shape
 from studio.pipelines.recipes.keyframe import ref_image, ref_mode
 from studio.pipelines.recipes.talking import lipsync_mode
 from studio.registry.loader import Registry, get_registry
@@ -509,7 +512,7 @@ class CinemaTakesRecipe(Recipe):
                 out += [PlannedJob(lip.id, lip_mode.id, {}, ("character_image", "input_audio"), planned_seconds=(
                     ("input_audio", max(seconds, speech)),), key=shot.key) if remake else
                     PlannedJob(lip.id, lip_mode.id, {}, ("input_video", "input_audio"), media=take, planned_seconds=(
-                        ("input_video", seconds), ("input_audio", max(1.0, speech))), key=shot.key)] * (
+                        *(() if take else (("input_video", seconds),)), ("input_audio", max(1.0, speech))), key=shot.key)] * (
                             1 if shot.take_asset_id else inp.takes)
         return out
 
@@ -884,7 +887,7 @@ class CinemaExtendRecipe(Recipe):
     Input = CinemaExtendInput
 
     def title(self, inp: CinemaExtendInput) -> str:
-        return f"Extend {inp.shot_key} {'forward' if inp.side == 'after' else 'backward'}: {inp.prompt[:60]}"
+        return f"{'Continue' if inp.side == 'after' else 'Lead into'} a take: {inp.prompt[:60]}"
 
     def validate(self, inp: CinemaExtendInput, reg: Registry) -> list[str]:
         spec = reg.model(inp.model_id)
@@ -976,49 +979,140 @@ class CinemaEditInput(BaseModel):
     project_id: uuid.UUID
     shot_key: str = Field(pattern=KEY)
     take_asset_id: uuid.UUID
-    model_id: str
-    prompt: str = Field(min_length=1, max_length=2000, description="What to change")
+    model_id: str = Field(description="An Edit Video model, or one that adds sound")
+    prompt: str = Field("", max_length=2000, description="What to change, or what it should sound like")
     params: dict[str, Any] = {}
     reference_asset_ids: list[uuid.UUID] = Field(default_factory=list, max_length=4)
+    start_s: float | None = Field(None, ge=0, description="Change only one moment of the take: from this second...")
+    end_s: float | None = Field(None, gt=0, description="...to this one. The rest of it, and its sound, stay")
+    frame_at: float | None = Field(None, ge=0, description="First redraw the frame at this second of the take. The run "
+                                                           "stops for you to look at it; then the take follows it")
+    image_model_id: str = Field("nano-banana-3", description="Redraws that frame")
+
+    @property
+    def moment(self) -> bool:
+        return self.start_s is not None and self.end_s is not None
+
+
+MIN_MOMENT = 1.0  # seconds
+
+
+def changed_frame_prompt(prompt: str) -> str:
+    return (f"{prompt.strip().rstrip('.')}. Change nothing else in this picture: the same people in the same poses, the "
+            "same place, light and framing.")
 
 
 class CinemaEditRecipe(Recipe):
     id = "cinema_edit"
     name = "Edit a take"
-    summary = "Change a whole take by instruction with an Edit Video model; the result is a new take of the shot."
+    summary = ("Change a take by instruction, all of it or one moment, or change one frame and have the rest follow it; "
+               "or add sound to it. The result is a new take of the shot.")
     Input = CinemaEditInput
 
     def title(self, inp: CinemaEditInput) -> str:
-        return f"Edit {inp.shot_key}: {inp.prompt[:60]}"
+        return f"Change a take: {inp.prompt[:60]}" if inp.prompt.strip() else "Add sound to a take"
+
+    @staticmethod
+    def _mode(inp: CinemaEditInput, spec: ModelSpec) -> Mode | None:
+        if inp.frame_at is not None:
+            return mode_with_op(spec, "frame_edit")
+        return edit_mode(spec) or mode_with_op(spec, "add_sound")
 
     def validate(self, inp: CinemaEditInput, reg: Registry) -> list[str]:
         spec = reg.model(inp.model_id)
-        mode = edit_mode(spec) if spec else None
+        mode = self._mode(inp, spec) if spec else None
         if spec is None or mode is None:
-            return [f"{inp.model_id!r} can't edit a clip by instruction"]
+            return [f"{inp.model_id!r} can't make a clip follow a changed frame" if inp.frame_at is not None
+                    else f"{inp.model_id!r} can't edit a clip by instruction, nor add sound to one"]
+        errors = []
+        if not inp.prompt.strip() and (mode.prompt == "required" or inp.frame_at is not None):
+            errors.append("say what to change")
         if inp.reference_asset_ids and mode.slot("image_references") is None:
-            return [f"{spec.name} doesn't take reference pictures for an edit"]
-        return []
+            errors.append(f"{spec.name} doesn't take reference pictures for an edit")
+        if (inp.start_s is None) != (inp.end_s is None):
+            errors.append("a moment needs both the second it starts at and the one it ends at")
+        elif inp.moment and inp.end_s - inp.start_s < MIN_MOMENT:  # type: ignore[operator]
+            errors.append(f"a moment is at least {MIN_MOMENT:g} s long")
+        elif inp.moment and "add_sound" in mode.ops:
+            errors.append("sound is added to a whole take, not to one moment of it")
+        if inp.frame_at is not None:
+            image = reg.model(inp.image_model_id)
+            if image is None or image.output_type != "image" or ref_mode(image) is None:
+                errors.append(f"{inp.image_model_id!r} can't draw a frame from a reference picture")
+            if inp.moment and not inp.start_s <= inp.frame_at < inp.end_s:  # type: ignore[operator]
+                errors.append("the frame has to be in the moment that changes")
+        return errors
 
     def jobs(self, inp: CinemaEditInput, reg: Registry) -> list[PlannedJob]:
         spec = reg.models[inp.model_id]
-        mode = edit_mode(spec)
+        mode = self._mode(inp, spec)
         assert mode is not None
-        roles = ("input_video", *(["image_references"] if inp.reference_asset_ids else []))
-        return [PlannedJob(spec.id, mode.id, dict(inp.params), roles,
-                           media=(("input_video", str(inp.take_asset_id)),))]
+        jobs, roles = [], ["input_video", *(["image_references"] if inp.reference_asset_ids else [])]
+        if inp.frame_at is not None:
+            image = reg.models[inp.image_model_id]
+            img_mode, role = ref_image(image)
+            jobs.append(PlannedJob(image.id, img_mode.id, {}, (role,)))
+            roles.append("edit_frame")
+        part = (("input_video", inp.end_s - inp.start_s),) if inp.moment else ()  # type: ignore[operator]
+        return [*jobs, PlannedJob(spec.id, mode.id, dict(inp.params), tuple(roles),
+                                  media=(("input_video", str(inp.take_asset_id)),), planned_seconds=part)]
 
     def plan(self, inp: CinemaEditInput, settled: Settled, reg: Registry) -> list[StepSpec]:
         spec = reg.models[inp.model_id]
-        mode = edit_mode(spec)
+        mode = self._mode(inp, spec)
         assert mode is not None
-        media = [{"role": "input_video", "asset_id": str(inp.take_asset_id)},
-                 *({"role": "image_references", "asset_id": str(a)} for a in inp.reference_asset_ids)]
-        # an ordinary take of the shot; its input video is its parent
-        return [StepSpec("edit", StepKind.generate, f"Edit: {inp.prompt[:60]}", {
-            "model_id": spec.id, "mode": mode.id, "prompt": inp.prompt, "media": media, "params": dict(inp.params),
-            "project_id": str(inp.project_id), "shot_key": inp.shot_key})]
+        take, tags = str(inp.take_asset_id), {"project_id": str(inp.project_id), "shot_key": inp.shot_key}
+        specs: list[StepSpec] = []
+        clip, begins, deps = take, 0.0, ()
+        if inp.moment:
+            specs.append(StepSpec("part", StepKind.local, "The moment on its own", {
+                "op": "cut_part", "asset_id": take, "start": inp.start_s, "end": inp.end_s}))
+            part = ok(settled, "part")
+            if part is None:
+                return specs
+            clip, begins, deps = part["asset_id"], part["start"], ("part",)
+
+        prompt, params, frame = inp.prompt, dict(inp.params), []
+        if inp.frame_at is not None:
+            specs.append(StepSpec("frame", StepKind.local, "The frame to change", {
+                "op": "frame_at", "asset_id": clip, "at": round(max(0.0, inp.frame_at - begins), 3)}, deps))
+            was = ok(settled, "frame")
+            if was is None:
+                return specs
+            image, asked = reg.models[inp.image_model_id], changed_frame_prompt(inp.prompt)
+            img_mode, role = ref_image(image)
+            specs.append(StepSpec("still", StepKind.generate, "The changed frame", {
+                "model_id": image.id, "mode": img_mode.id, "prompt": asked, "params": keep_shape(image, was["aspect"]),
+                "media": [{"role": role, "asset_id": was["asset_id"]}], "project_id": tags["project_id"]}, ("frame",)))
+            still = ok(settled, "still")
+            if still is None:
+                return specs
+            # before the stop, so what the take will cost is known at it
+            specs.append(StepSpec("fitted", StepKind.local, "The changed frame at the take's size", {
+                "op": "fit_picture", "asset_id": still["asset_id"], "to": clip}, ("still",)))
+            look, held = look_first(settled, ("still",), ("fitted",), go="Change the take",
+                                    label="Look at the changed frame before the take follows it")
+            specs += look
+            if held:
+                return specs
+            prompt = shown(still, asked, inp.prompt)  # the words it was drawn with, if they were changed at the stop
+            params = with_param(spec, mode.id, params, "frame_at", was["at"])
+            frame = [{"role": "edit_frame", "asset_id": settled["fitted"]["asset_id"]}]
+            deps = ("fitted", "pictures")
+
+        # an ordinary take of the shot, its input video its parent; a changed moment is one once it's back in the take
+        specs.append(StepSpec("edit", StepKind.generate, f"Edit: {prompt[:60]}" if prompt.strip() else "Add sound", {
+            "model_id": spec.id, "mode": mode.id, "prompt": prompt, "params": params,
+            "media": [{"role": "input_video", "asset_id": clip},
+                      *({"role": "image_references", "asset_id": str(a)} for a in inp.reference_asset_ids), *frame],
+            **({"project_id": tags["project_id"]} if inp.moment else tags)}, deps))
+        edit = ok(settled, "edit")
+        if inp.moment and edit is not None:
+            specs.append(StepSpec("join", StepKind.local, "Back into the take", {
+                "op": "join_part", **tags, "prompt": prompt, "made_by": "moment_edit", "parent_asset_id": take,
+                "asset_id": edit["asset_id"], "start": inp.start_s, "end": inp.end_s}, ("edit",)))
+        return specs
 
     def result(self, inp: CinemaEditInput, settled: Settled) -> dict[str, Any] | None:
-        edit = ok(settled, "edit")
-        return {"asset_id": edit["asset_id"]} if edit else None
+        done = ok(settled, "join" if inp.moment else "edit")
+        return {"asset_id": done["asset_id"]} if done else None

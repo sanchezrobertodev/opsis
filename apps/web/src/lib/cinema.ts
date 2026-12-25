@@ -334,12 +334,14 @@ export function useRunsActive(ids: string[]) {
   return ids.length > 0 && (!data || data.some((r) => r.status === "running"));
 }
 
-/** The film's runs that are still going, wherever they started (a region edit in Object swap, too). */
-export function useProjectRunning(id: string) {
+/** The film's runs that aren't done, wherever they started (a region edit in Object swap, too): those still going and
+ * those waiting for an answer. */
+export function useProjectRuns(id: string) {
   const { data } = useQuery({
-    queryKey: ["runs", "running", id], // under "runs", so starting or canceling one asks again
-    queryFn: () => unwrap(api.GET("/pipelines", { params: { query: { project_id: id, status: "running", limit: 20 } } })),
-    refetchInterval: (q) => ((q.state.data ?? []).length ? 2000 : 8000),
+    queryKey: ["runs", "underway", id], // under "runs", so starting, answering or canceling one asks again
+    queryFn: () => unwrap(api.GET("/pipelines", { params: { query: {
+      project_id: id, status: ["running", "waiting"], limit: 20 } } })),
+    refetchInterval: (q) => ((q.state.data ?? []).some((r) => r.status === "running") ? 2000 : 8000),
   });
   return data ?? [];
 }

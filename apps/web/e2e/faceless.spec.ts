@@ -156,6 +156,7 @@ test("Faceless: a channel keeps its notes, and is renamed and deleted", async ({
   const rename = page.getByRole("dialog", { name: "Rename the channel" });
   await rename.getByLabel("Channel name").fill(`${name} II`);
   await rename.getByRole("button", { name: "Rename" }).click();
+  await expect(rename).toBeHidden(); // saved: a reload before that would cut the save off
   await page.reload();
   await page.getByLabel("Channel", { exact: true }).selectOption({ label: `${name} II` });
   await expect(page.getByLabel("Notes for the writer")).toHaveValue("Maritime history only.");

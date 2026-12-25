@@ -131,15 +131,17 @@ def mention_refs(spec: ModelSpec, mode_id: str, *, characters: int = 0, style: o
     return (ref,) * max(0, min(want, slot.max - list(have).count(ref)))
 
 
-def look_first(settled: Settled, pictures: tuple[str, ...], after: tuple[str, ...] = ()) -> tuple[list[StepSpec], bool]:
+def look_first(settled: Settled, pictures: tuple[str, ...], after: tuple[str, ...] = (), *,
+               label: str = "Look at the pictures before the clips are made",
+               go: str = "Make the clips") -> tuple[list[StepSpec], bool]:
     """A stop at the pictures before the clips made from them are paid for: its step, once every one is drawn (and
     `after` is done), and whether the clips still wait. It asks about those very pictures, so one drawn again is shown
     again; the clips depend on it too, so none starts from a picture nobody saw."""
     drawn = [ok(settled, k) for k in pictures]
     if not all(drawn) or not all(ok(settled, k) for k in after):
         return [], True
-    return [StepSpec("pictures", StepKind.checkpoint, "Look at the pictures before the clips are made", {
-        "type": "approve", "options": [{"value": "approve", "label": "Make the clips"}],
+    return [StepSpec("pictures", StepKind.checkpoint, label, {
+        "type": "approve", "options": [{"value": "approve", "label": go}],
         "pictures": [d["asset_id"] for d in drawn if d]}, (*pictures, *after))], ok(settled, "pictures") is None
 
 

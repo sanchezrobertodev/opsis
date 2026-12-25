@@ -806,7 +806,8 @@ const MADE_BY: Record<string, [string, string]> = {
   multi_shot: ["cut from a scene take", "cut from a scene take"], extend_after: ["continued from take", "continued"],
   extend_before: ["led into take", "with a lead-in"], edit: ["edited from take", "edited"],
   lipsync: ["lip-synced from take", "lip-synced"],
-  region_edit: ["object changed in take", "object changed"],
+  region_edit: ["object changed in take", "object changed"], moment_edit: ["one moment changed in take", "one moment changed"],
+  sound: ["sound added to take", "sound added"],
 };
 
 // picked from outside the shot's own takes (lib/cut.ts:withPicks), so it has no number among them

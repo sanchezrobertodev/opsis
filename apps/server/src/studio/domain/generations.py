@@ -413,7 +413,10 @@ async def quick_estimate(
     m = spec.mode(mode)
     if m is None:
         raise GenerationRequestError([f"{spec.name} has no mode {mode!r}"])
-    refs = list(known or [])  # inputs that exist already; stand-ins for the rest (a saved style's pictures by yours)
+    # inputs that exist already (a part of one, when its length is given too); stand-ins for the rest (a saved style's
+    # pictures by yours)
+    refs = [replace(r, duration_ms=round(seconds[r.role] * 1000), size_bytes=None) if seconds and r.role in seconds else r
+            for r in known or []]
     rest = Counter(roles) - Counter(r.role for r in refs)
     refs += [MediaRef(role=r, asset_id=f"planned-{i}", kind=slot.kinds[0], width=1280, height=720,
                       duration_ms=round((seconds or {}).get(r, 0) * 1000) or None)

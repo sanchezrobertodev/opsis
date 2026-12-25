@@ -544,7 +544,8 @@ def _generation_take(g: Generation, a: Asset | None) -> TakeOut:
     parent = next((m["asset_id"] for m in g.request.get("media", []) if m.get("role") == "input_video"), None)
     spec = get_registry().model(g.model_id)
     mode = spec.mode(g.mode) if spec else None
-    made_by = ("lipsync" if mode and "lipsync" in mode.ops else "edit") if parent else "model"
+    ops = mode.ops if mode else []
+    made_by = ("lipsync" if "lipsync" in ops else "sound" if "add_sound" in ops else "edit") if parent else "model"
     prompt = g.request.get("prompt", "")
     frame = frame_kind(prompt) if g.output_type == "image" else None
     return TakeOut(generation_id=g.id, shot_key=g.shot_key or "", output_type=g.output_type, status=g.status.value,
@@ -585,28 +586,33 @@ class DialogueOut(BaseModel):
 LINEAGE_HOPS = 6
 
 
-async def _synced_to(session: AsyncSession, user: User, take_id: uuid.UUID) -> tuple[uuid.UUID | None, bool]:
-    """The speech a take was lip-synced to, following a derived take (extended, edited, cut from a scene) back to
-    the take it was made from. Also whether that speech still starts where the take starts (False once a part
-    was joined before it)."""
-    aligned = True
+async def _speech_in(session: AsyncSession, user: User,
+                     take_id: uuid.UUID) -> tuple[uuid.UUID | None, Literal["same", "inside", "replaced"]]:
+    """The speech a take was lip-synced to, following a take made from another (extended, edited, given sound, cut from
+    a scene) back to it. Also what the take's own sound is now: that speech; that speech, but after a part joined before
+    it or among sounds added to it (`inside`); or a new soundtrack in its place (`replaced`)."""
+    sound: Literal["same", "inside", "replaced"] = "same"
     current = await session.get(Asset, take_id)
     for _ in range(LINEAGE_HOPS):
         if current is None or current.user_id != user.id:
-            return None, aligned
+            break
+        meta = current.metadata_ or {}
+        parent = meta.get("parent_asset_id")
+        if meta.get("made_by") == "extend_before":
+            sound = "inside"
         if current.generation_id is not None:
             g = await session.get(Generation, current.generation_id)
-            media = ((g.request or {}).get("media") or []) if g is not None else []
-            audio = next((m.get("asset_id") for m in media if m.get("role") == "input_audio"), None)
-            return (uuid.UUID(audio) if audio and _is_uuid(audio) else None), aligned
-        meta = current.metadata_ or {}
-        if meta.get("made_by") == "extend_before":
-            aligned = False
-        parent = meta.get("parent_asset_id")
+            given = {m.get("role"): m.get("asset_id") for m in ((g.request or {}).get("media") or [])} if g is not None else {}
+            if audio := given.get("input_audio"):
+                return (uuid.UUID(audio) if _is_uuid(audio) else None), sound
+            parent = given.get("input_video")
+            spec = get_registry().model(g.model_id) if g is not None else None
+            if sound == "same" and spec and (mode := spec.mode(g.mode)) and "add_sound" in mode.ops:
+                sound = "inside" if "keeps-speech" in spec.tags else "replaced"
         if not parent or not _is_uuid(parent):
-            return None, aligned
+            break
         current = await session.get(Asset, uuid.UUID(parent))
-    return None, aligned
+    return None, sound
 
 
 @router.get("/{project_id}/dialogue", response_model=list[DialogueOut])
@@ -615,7 +621,8 @@ async def list_dialogue(project_id: uuid.UUID, session: AsyncSession = Depends(g
     """Each shot's speech as its own track, for the cut's dialogue track: the audio the picked take was lip-synced
     to (a take extended or edited from a lip-synced one counts too), or else the newest dialogue track a takes run
     made for the shot (lines voiced and joined). A shot whose take carries its speech somewhere other than its
-    start (a part joined before it) is left out: its own sound already has the speech, in the right place."""
+    start (a part joined before it), or among sounds added to it, is left out: its own sound already has the speech, in
+    the right place."""
     p = await _project(session, user, project_id)
     picks = {shot["id"]: shot.get("take_asset_id") for shot in _shots(p.document) if shot.get("id")}
     found: dict[str, tuple[uuid.UUID, bool]] = {}
@@ -623,11 +630,11 @@ async def list_dialogue(project_id: uuid.UUID, session: AsyncSession = Depends(g
     for shot, take_id in picks.items():
         if not take_id or not _is_uuid(take_id):
             continue
-        audio, aligned = await _synced_to(session, user, uuid.UUID(take_id))
-        if audio is not None and aligned:
-            found[shot] = (audio, True)
-        elif audio is not None:
+        audio, sound = await _speech_in(session, user, uuid.UUID(take_id))
+        if audio is not None and sound == "inside":
             in_take.add(shot)
+        elif audio is not None:
+            found[shot] = (audio, sound == "same")
 
     runs = [str(r) for r in (await session.execute(select(PipelineRun.id).where(
         PipelineRun.user_id == user.id, PipelineRun.input["project_id"].astext == str(p.id)))).scalars()]

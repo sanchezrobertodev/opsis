@@ -16,6 +16,7 @@ MediaRole = Literal[
     "start_image",
     "end_image",
     "middle_images",  # keyframes between the start and end frames, in order (Kling 4.0)
+    "edit_frame",  # a frame of `input_video`, changed: the whole clip follows it (op frame_edit)
     "image_references",
     "video_references",
     "audio_references",
@@ -38,7 +39,7 @@ MediaRole = Literal[
 # subtitle: a transcript (words with timings, JSON), made by speech-to-text models
 MediaKind = Literal["image", "video", "audio", "mask", "mask_video", "model3d", "splat", "lora", "archive", "subtitle"]
 OpTag = Literal[
-    "t2v", "i2v", "flf2v", "multi_ref", "multi_shot", "extend", "instruction_edit", "restyle", "reframe",
+    "t2v", "i2v", "flf2v", "multi_ref", "multi_shot", "extend", "instruction_edit", "frame_edit", "restyle", "reframe",
     "upscale", "interpolate", "bg_remove", "motion_transfer", "object_replace", "lipsync", "avatar",
     "t2i", "i2i", "relight", "add_sound", "trim", "retime", "reverse", "loop", "stabilize",
     "tts", "sfx", "music", "song", "segment", "track", "transcribe", "voice_change", "dub", "person_swap",

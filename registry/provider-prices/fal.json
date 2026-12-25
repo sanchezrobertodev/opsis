@@ -249,6 +249,10 @@
   "listed": "$0.15 per unit",
   "text": "Billing is based on the shorter side of the output video. Each second costs $0.15 up to 720 px, $0.20 from 721 to 1080 px, or $0.30 from 1081 to 1920 px. A 5-second video costs $0.75, $1.00, or $1.50, respectively. Fractional seconds are billed proportionally."
  },
+ "lightricks/ltx-2.5/shot-edit": {
+  "listed": "$0.12 per input second",
+  "text": "Billing is per second of input video: $0.12 up to 720p and $0.17 above 720p, up to 1080p. The tier is determined by the input video’s shorter side. A 5-second input costs $0.60 at 720p or $0.85 at 1080p."
+ },
  "lightricks/ltx-2.5/text-to-video/fast": {
   "listed": "$0.01 per unit",
   "text": "Billing is calculated per second of video generated: $0.09 at 720p, $0.13 at 1080p, $0.19 at 1440p, and $0.30 at 4K. Native audio is included at every resolution. For example, a 10-second video at 1080p costs $1.30."
@@ -292,6 +296,10 @@
  "minimax/h3/text-to-video": {
   "listed": "$0.05 per second",
   "text": "Video costs $0.05 per second at 480p, $0.06 per second at 768p, $0.13 per second at 2K and $0.16 per second at 4K."
+ },
+ "mirelo-ai/sfx2.1/video-to-video": {
+  "listed": "$0.02 per second",
+  "text": "$0.020 per second of generated audio, per sample."
  },
  "openai/gpt-image-2.6/flare/edit": {
   "listed": "$1 per unit",

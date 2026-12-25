@@ -1,17 +1,18 @@
 "use client";
 
-import { History, LoaderCircle, MessageSquareText } from "lucide-react";
+import { CircleHelp, History, LoaderCircle, MessageSquareText } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ApiError } from "@/lib/api";
 import { cn, usd } from "@/lib/cn";
-import { type CinemaDoc, useProject, useRestoreRevision, useRevisions, useProjectRunning, useRunsActive, useSaveProject, useTakes } from "@/lib/cinema";
+import { type CinemaDoc, useProject, useProjectRuns, useRestoreRevision, useRevisions, useRunsActive, useSaveProject, useTakes } from "@/lib/cinema";
 import { type RunCreate, type RunSummary, useCancelRun, useStartRun } from "@/lib/runs";
 import { libraryPicks, withPicks } from "@/lib/cut";
 import { useAutosave } from "@/lib/hooks";
 import { useAssetsById } from "@/lib/queries";
 import { Button, Dialog, LoadFailed, Segmented } from "@/components/ui/controls";
+import { RunAsks } from "@/components/runs/RunDetail";
 import { WHEN } from "@/components/runs/Runs";
 import { CutTab } from "./CutTab";
 import { DirectorChat } from "./DirectorChat";
@@ -35,10 +36,12 @@ export function CinemaEditor({ id }: { id: string }) {
   const [refused, setRefused] = useState<typeof edited>(null);  // what the server wouldn't take: sent again once it changes
   const [history, setHistory] = useState(false);
   const [director, setDirector] = useState(false);
-  const [showRunning, setShowRunning] = useState(false);
+  const [showRuns, setShowRuns] = useState(false);
   const mine = useRunsActive(runIds);
-  const running = useProjectRunning(id);
-  const active = mine || running.length > 0;
+  const runs = useProjectRuns(id);
+  const running = runs.filter((r) => r.status === "running").length;
+  const waiting = runs.length - running;
+  const active = mine || running > 0;
   const { data: made } = useTakes(id, active);
 
   const doc = edited?.doc ?? (project?.document as CinemaDoc | undefined);
@@ -113,10 +116,16 @@ export function CinemaEditor({ id }: { id: string }) {
           className="type-title min-w-64 flex-1 bg-transparent text-lg outline-none focus:text-chalk"
         />
         <span className={cn("tabular text-2xs", edited ? "text-tungsten" : "text-faint")} aria-live="polite">{status}</span>
+        {waiting > 0 && (
+          <Button size="sm" onClick={() => setShowRuns(true)} className="text-tungsten">
+            <CircleHelp className="size-4" aria-hidden />
+            Waiting for you{waiting > 1 && ` ${waiting}`}
+          </Button>
+        )}
         {active && (
-          <Button size="sm" tone="ghost" onClick={() => setShowRunning(true)} className="text-tungsten">
+          <Button size="sm" tone="ghost" onClick={() => setShowRuns(true)} className="text-tungsten">
             <LoaderCircle className="size-4 animate-spin" aria-hidden />
-            Rendering{running.length > 0 && ` ${running.length}`}
+            Rendering{running > 0 && ` ${running}`}
           </Button>
         )}
         <Button size="sm" tone={director ? "quiet" : "ghost"} onClick={() => setDirector((v) => !v)} aria-pressed={director}>
@@ -152,28 +161,32 @@ export function CinemaEditor({ id }: { id: string }) {
         </div>
       </div>
       <HistoryDialog id={id} open={history} onClose={() => setHistory(false)} onRestored={() => setEdited(null)} />
-      <RunningDialog runs={running} open={showRunning} onClose={() => setShowRunning(false)} />
+      <RunsDialog runs={runs} open={showRuns} onClose={() => setShowRuns(false)} />
     </div>
   );
 }
 
-/** What the film is rendering, wherever it was started: each run with a way in and a way to stop it. */
-function RunningDialog({ runs, open, onClose }: { runs: RunSummary[]; open: boolean; onClose: () => void }) {
+/** What the film is making, wherever it was started: each run with its question when it waits for one, a way in and a
+ * way to stop it. */
+function RunsDialog({ runs, open, onClose }: { runs: RunSummary[]; open: boolean; onClose: () => void }) {
   const cancel = useCancelRun();
   return (
-    <Dialog open={open} onClose={onClose} title="Rendering now">
+    <Dialog open={open} onClose={onClose} title="In progress" wide={runs.some((r) => r.status === "waiting")}>
       {!runs.length && <p>Nothing is rendering.</p>}
       <ul className="divide-y divide-line-soft">
         {runs.map((r) => (
-          <li key={r.id} className="flex items-center gap-3 py-2">
-            <Link href={`/runs/${r.id}`} className="min-w-0 flex-1">
-              <span className="block truncate text-chalk underline-offset-2 hover:underline">{r.title}</span>
-              <span className="tabular block text-2xs text-faint">{r.recipe_name}, {r.steps_done} of {r.steps_total} steps</span>
-            </Link>
-            <Button size="sm" tone="ghost" onClick={() => cancel.mutate(r.id)} disabled={cancel.isPending}
-                    aria-label={`Cancel ${r.title}`}>
-              Cancel
-            </Button>
+          <li key={r.id} className="py-2">
+            <div className="flex items-center gap-3">
+              <Link href={`/runs/${r.id}`} className="min-w-0 flex-1">
+                <span className="block truncate text-chalk underline-offset-2 hover:underline">{r.title}</span>
+                <span className="tabular block text-2xs text-faint">{r.recipe_name}, {r.steps_done} of {r.steps_total} steps</span>
+              </Link>
+              <Button size="sm" tone="ghost" onClick={() => cancel.mutate(r.id)} disabled={cancel.isPending}
+                      aria-label={`Cancel ${r.title}`}>
+                Cancel
+              </Button>
+            </div>
+            {open && r.status === "waiting" && <RunAsks id={r.id} />}
           </li>
         ))}
       </ul>

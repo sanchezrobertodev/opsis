@@ -18,6 +18,13 @@ def act_two(*, spec: ModelSpec, route: Route, req: NormalizedRequest, payload: d
     return payload
 
 
+def keyframe(*, spec: ModelSpec, route: Route, req: NormalizedRequest, payload: dict[str, Any]) -> dict[str, Any]:
+    """Aleph 2 takes a changed frame as a keyframe: the picture and its time in the clip."""
+    if frame := payload.pop("_frame", None):
+        payload["keyframes"] = [{"uri": frame, "seconds": payload.pop("_frame_at")}]
+    return payload
+
+
 # Output sizes by resolution and aspect (Kling 4.0, Veo 3.1); "auto" and frame-led takes follow the model or the frame
 _RATIOS = {
     "720p": {"16:9": "1280:720", "9:16": "720:1280", "1:1": "940:940", "21:9": "1460:624"},

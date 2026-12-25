@@ -974,7 +974,8 @@ export interface paths {
          * @description Each shot's speech as its own track, for the cut's dialogue track: the audio the picked take was lip-synced
          *     to (a take extended or edited from a lip-synced one counts too), or else the newest dialogue track a takes run
          *     made for the shot (lines voiced and joined). A shot whose take carries its speech somewhere other than its
-         *     start (a part joined before it) is left out: its own sound already has the speech, in the right place.
+         *     start (a part joined before it), or among sounds added to it, is left out: its own sound already has the speech, in
+         *     the right place.
          */
         get: operations["list_dialogue_projects__project_id__dialogue_get"];
         put?: never;
@@ -3536,7 +3537,7 @@ export interface components {
              * Role
              * @enum {string}
              */
-            role: "start_image" | "end_image" | "middle_images" | "image_references" | "video_references" | "audio_references" | "mask" | "input_video" | "input_audio" | "control_video" | "style_image" | "replacement_image" | "character_image" | "driving_video" | "input_image" | "training_data" | "lora" | "input_model";
+            role: "start_image" | "end_image" | "middle_images" | "edit_frame" | "image_references" | "video_references" | "audio_references" | "mask" | "input_video" | "input_audio" | "control_video" | "style_image" | "replacement_image" | "character_image" | "driving_video" | "input_image" | "training_data" | "lora" | "input_model";
             /** Kinds */
             kinds: ("image" | "video" | "audio" | "mask" | "mask_video" | "model3d" | "splat" | "lora" | "archive" | "subtitle")[];
             /** Label */
@@ -3588,7 +3589,7 @@ export interface components {
              * Ops
              * @default []
              */
-            ops: ("t2v" | "i2v" | "flf2v" | "multi_ref" | "multi_shot" | "extend" | "instruction_edit" | "restyle" | "reframe" | "upscale" | "interpolate" | "bg_remove" | "motion_transfer" | "object_replace" | "lipsync" | "avatar" | "t2i" | "i2i" | "relight" | "add_sound" | "trim" | "retime" | "reverse" | "loop" | "stabilize" | "tts" | "sfx" | "music" | "song" | "segment" | "track" | "transcribe" | "voice_change" | "dub" | "person_swap" | "to_3d" | "panorama" | "world" | "depth_to_video" | "render_to_real" | "lora_train" | "rig")[];
+            ops: ("t2v" | "i2v" | "flf2v" | "multi_ref" | "multi_shot" | "extend" | "instruction_edit" | "frame_edit" | "restyle" | "reframe" | "upscale" | "interpolate" | "bg_remove" | "motion_transfer" | "object_replace" | "lipsync" | "avatar" | "t2i" | "i2i" | "relight" | "add_sound" | "trim" | "retime" | "reverse" | "loop" | "stabilize" | "tts" | "sfx" | "music" | "song" | "segment" | "track" | "transcribe" | "voice_change" | "dub" | "person_swap" | "to_3d" | "panorama" | "world" | "depth_to_video" | "render_to_real" | "lora_train" | "rig")[];
             /**
              * Prompt
              * @default required
@@ -6598,8 +6599,8 @@ export interface operations {
                 channel_id?: string | null;
                 /** @description Runs for one Cinema project */
                 project_id?: string | null;
-                /** @description Only runs in this status, e.g. running */
-                status?: components["schemas"]["RunStatus"] | null;
+                /** @description Only runs in these statuses, e.g. running and waiting */
+                status?: components["schemas"]["RunStatus"][] | null;
                 /** @description The next page: runs made before the last one shown (its created_at, with before_id its id) */
                 before?: string | null;
                 before_id?: string | null;

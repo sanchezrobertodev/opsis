@@ -130,7 +130,9 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
 - Media kinds include `mask` and `mask_video` (white = the selected object), so a matte is never passed where a
   picture is expected. Outputs of `output_type: mask` models are stored with those kinds.
 - Ops for audio and selection: `tts`, `sfx`, `music`, `segment`, `track`. Edit modes that can change one object in a
-  clip carry `object_replace`; the Object swap recipe picks models by it.
+  clip carry `object_replace`; the Object swap recipe picks models by it. Modes where a clip follows one changed frame
+  of it carry `frame_edit`, with the picture in `edit_frame` and its time in the param `frame_at`. Models that put sound
+  to a clip carry `add_sound`, and the tag `keeps-speech` when the clip's own speech stays in it.
 - Enum params with `director: <list>` (e.g. `director: palettes`, `director: styles`) get their options and labels
   from the director library (`registry/director/*.yaml` and `registry/styles/`) when the registry loads.
 - `type: shots` params are multi-shot takes (`[{prompt, duration, direction?}]`, op `multi_shot`, mode `prompt: none`).
@@ -395,7 +397,8 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
   Generate-step outputs include `duration_ms`, so a recipe can size what follows (a clip as long as its narration).
 - A `PlannedJob` can name inputs that already exist (`media=((role, asset_id), ...)`), so the run estimate prices
   them at their real length. Narration is estimated from `prompt_chars`; inputs a run makes first (speech from a
-  script) are priced at a guessed length with `planned_seconds=((role, seconds), ...)`. Its `label` goes before what
+  script) are priced at a guessed length with `planned_seconds=((role, seconds), ...)`; a role in both is a part of that
+  input, this long. Its `label` goes before what
   the estimate says is wrong with it ("Shot 2: …"), so name jobs people tell apart. A length the user picked goes
   through `fit_duration` (web: `lib/cut.ts:fitLength`), since a film or sequence can move to a model without it.
 - A recipe's `claude_calls(input)` names the Claude calls a run makes (ledger purposes); the estimate prices each at
@@ -738,14 +741,19 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
   kept by `cut.parity.test.mts`, which `tests/unit/test_cut_parity.py` checks the export against; after a deliberate
   change to the preview, `UPDATE_CUT_PARITY=1 pnpm --filter @opsis/web test`). The export renders each item to its frame count, joins
   them, then mixes the tracks (dialogue to a WAV first so the music can duck under it). Dialogue tied to a shot
-  (`shot_id`) follows the shot; `GET /projects/{id}/dialogue` finds each shot's speech (what its picked take was
-  lip-synced to, else the shot's joined lines). Remotion's license is free for individuals and small companies.
+  (`shot_id`) follows the shot; `GET /projects/{id}/dialogue` finds each shot's speech (what its picked take, or the one
+  it was made from, was lip-synced to, else the shot's joined lines; none when the speech is among sounds added to the
+  take). Remotion's license is free for individuals and small companies.
 - More takes from a take: `cinema_scene` films a scene's shots in one multi-shot call and `split_shots` cuts it back
   into a take per shot; `cinema_extend` continues a take from its last frame (`after`) or draws a frame from a moment
   earlier and animates it into the take's first frame (`before`, needs a start+end-frame mode), then `join_takes`;
-  `cinema_edit` changes the whole take with an Edit Video model; an `object_swap` run given `project_id` + `shot_key`
+  `cinema_edit` changes a take with an Edit Video model: all of it, or one moment (`start_s`, `end_s`: `cut_part` cuts
+  it out, only that is sent and paid for, and `join_part` puts it back on the same frames, `media/swap.py`, with the
+  rest and the sound as they were); with `frame_at` it first has that frame redrawn, stops for you to look at it, and
+  the take follows it. With an `add_sound` model it adds sound. An `object_swap` run given `project_id` + `shot_key`
   makes a region edit. Clips made by a local step carry `metadata.project_id/shot_key/made_by/parent_asset_id`, which
-  is how the takes list finds them and shows what each was made from.
+  is how the takes list finds them and shows what each was made from. The film's header lists its runs that are
+  rendering or waiting for an answer, which is given there (`RunDetail.tsx:RunAsks`).
 - A shot's frames and take can be any picture or clip of yours: "From library" on its three lists, or "Clip from library"
   in the cut, which adds a shot for it (`lib/cinema.ts:addOwn`). The takes list knows only what the film made, so the
   editor lists the rest itself: `lib/cut.ts:withPicks` puts a stand-in take ahead of the shot's own. The export has the

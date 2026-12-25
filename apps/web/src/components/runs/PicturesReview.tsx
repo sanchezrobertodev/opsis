@@ -2,6 +2,7 @@
 
 import { LoaderCircle } from "lucide-react";
 import { mediaUrl, pictureOf } from "@/lib/api";
+import { cn } from "@/lib/cn";
 import { type Run, type Step, useAnswerCheckpoint } from "@/lib/runs";
 import { Button } from "@/components/ui/controls";
 import { OpensFullSize } from "@/components/ui/PictureViewer";
@@ -24,11 +25,14 @@ export function PicturesReview({ run, step }: { run: Run; step: Step }) {
   return (
     <div className="mt-3 pl-6">
       <p className="text-xs leading-relaxed text-muted">
-        {run.output_asset
+        {run.recipe === "cinema_edit"
+          ? "The take will follow this frame, and isn’t paid for yet. Have it drawn again until it’s right, then go on."
+          : run.output_asset
           ? "Each picture is the first frame of its clip. Going on makes the clips of the new ones; the others stay."
           : "Each picture is the first frame of its clip, and no clip is paid for yet. Look through them, then go on."}
       </p>
-      <ul className="mt-3 grid grid-cols-[repeat(auto-fill,minmax(132px,1fr))] gap-x-3 gap-y-5">
+      <ul className={cn("mt-3 grid gap-x-3 gap-y-5", pictures.length === 1 ? "max-w-md" // one alone is shown big enough to judge
+        : "grid-cols-[repeat(auto-fill,minmax(132px,1fr))]")}>
         {pictures.map((s) => {
           const picture = s.assets?.[0];
           const shown = picture ?? s.earlier; // the one it replaces, while it's drawn again
@@ -70,12 +74,12 @@ export function PicturesReview({ run, step }: { run: Run; step: Step }) {
       </ul>
       <div className="mt-5 flex flex-wrap items-center gap-3">
         <p className="tabular flex-1 text-xs text-muted" aria-live="polite">
-          {pictures.length} pictures{spoken > 0 && `, ${Math.round(spoken)} s of narration`}.{" "}
+          {pictures.length === 1 ? "1 picture" : `${pictures.length} pictures`}{spoken > 0 && `, ${Math.round(spoken)} s of narration`}.{" "}
           {again ? `Waiting for ${again.label}.` : `Going on makes ${quoteText(price, ["take", "takes"])}.`}
         </p>
         <Button size="sm" tone="primary" disabled={answer.isPending || Boolean(again)}
                 onClick={() => answer.mutate({ id: run.id, key: step.key, choice: "approve" })}>
-          Make the clips{quotePrice(price) && ` · ${quotePrice(price)}`}
+          {String(step.options?.[0]?.label)}{quotePrice(price) && ` · ${quotePrice(price)}`}
         </Button>
       </div>
     </div>
