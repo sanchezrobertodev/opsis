@@ -25,6 +25,17 @@ def keyframe(*, spec: ModelSpec, route: Route, req: NormalizedRequest, payload: 
     return payload
 
 
+def references(*, spec: ModelSpec, route: Route, req: NormalizedRequest, payload: dict[str, Any]) -> dict[str, Any]:
+    """The Muse models and PixVerse V7 take references as objects; a picture's tag is what the prompt calls it."""
+    for name in ("references", "referenceImages"):
+        if name in payload:
+            payload[name] = [{"uri": uri, "tag": f"Image{n}"} for n, uri in enumerate(payload[name], 1)]
+    for name, kind in (("referenceVideos", "video"), ("referenceAudio", "audio")):
+        if name in payload:
+            payload[name] = [{"type": kind, "uri": uri} for uri in payload[name]]
+    return payload
+
+
 # Output sizes by resolution and aspect (Kling 4.0, Veo 3.1); "auto" and frame-led takes follow the model or the frame
 _RATIOS = {
     "720p": {"16:9": "1280:720", "9:16": "720:1280", "1:1": "940:940", "21:9": "1460:624"},

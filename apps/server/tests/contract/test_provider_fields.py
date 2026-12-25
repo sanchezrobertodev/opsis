@@ -23,8 +23,8 @@ IMG = "https://example.test/a.png"
 def payload(model_id: str, route_id: str, mode: str, params: dict | None = None, media: dict | None = None,
             prompt: str = "a test shot", negative: str | None = None):
     spec = REG.model(model_id)
-    refs = [MediaRef(role=r, asset_id=f"{r}-{i}", kind="video" if "video" in r or r == "draft" else "image",
-                     width=1280, height=720)
+    refs = [MediaRef(role=r, asset_id=f"{r}-{i}", width=1280, height=720,
+                     kind="video" if "video" in r or r == "draft" else "audio" if "audio" in r else "image")
             for r, n in (media or {}).items() for i in range(n)]
     req = normalize(spec, mode, prompt, params or {}, refs, negative)
     staged = {}
@@ -407,6 +407,80 @@ def test_only_the_route_that_made_a_draft_finishes_it():
     for resolution, first in (("480p", "kling-4.5@runway"), ("1080p", "kling-4.5@fal")):
         take = normalize(spec, "t2v", "an otter", {"duration": 4, "resolution": resolution}, [])
         assert candidates(REG, spec, take, env)[0].route.id == first, resolution
+
+
+def test_muse_video_2_edits_a_whole_clip_and_follows_clips_only_on_runway():
+    from studio.registry.routing import RoutingEnv, candidates
+
+    fal, runway = ("muse-video-2", "muse-video-2@fal"), ("muse-video-2", "muse-video-2@runway")
+    assert payload(*fal, "i2v", {"duration": 4}, {"start_image": 1})[:2] == ("meta/muse-video-2/image-to-video", {
+        "prompt": "a test shot", "duration": 4, "resolution": "720p", "image_url": IMG})
+    given = {"image_references": 2, "audio_references": 1}
+    assert payload(*fal, "reference", {}, given)[:2] == ("meta/muse-video-2/reference-to-video", {
+        "prompt": "a test shot", "duration": 5, "resolution": "720p", "aspect_ratio": "16:9",
+        "reference_image_urls": [IMG, IMG], "reference_audio_urls": [IMG]})
+    assert payload(*runway, "reference", {"aspect_ratio": "9:16"}, {**given, "video_references": 1})[:2] == (
+        "text_to_video", {
+            "model": "muse_video_2", "promptText": "a test shot", "duration": 5, "ratio": "720:1280",
+            "references": [{"uri": IMG, "tag": "Image1"}, {"uri": IMG, "tag": "Image2"}],
+            "referenceVideos": [{"type": "video", "uri": IMG}], "referenceAudio": [{"type": "audio", "uri": IMG}]})
+    # an edit says how long its clip is, or fal would make 5 s of it; a continuation picks its own length
+    spec = REG.model("muse-video-2")
+    edit = normalize(spec, "video_edit", "snow", {}, [clip(seconds=12.4)])
+    assert build_payload(spec, spec.route(fal[1]), edit, {"input_video": [IMG]})[:2] == (
+        "meta/muse-video-2/video-to-video", {"prompt": "snow", "resolution": "720p", "video_urls": [IMG], "duration": 12})
+    assert payload(*fal, "extend", {"duration": 6}, {"input_video": 1})[:2] == ("meta/muse-video-2/continue-video", {
+        "prompt": "a test shot", "duration": 6, "resolution": "720p", "video_url": IMG})
+    # both bill the clip too, a continuation at most its last 30 s
+    assert price(*fal, "video_edit", {}, [clip(seconds=12.4)]) == pytest.approx((12.4 + 12) * 0.08)
+    assert price(*fal, "extend", {"duration": 6}, [clip(seconds=50)]) == pytest.approx((30 + 6) * 0.08)
+    for route in (fal, runway):
+        assert price(*route, "t2v", {"duration": 4}, []) == pytest.approx(0.32)
+
+    env = RoutingEnv(provider_mode="live", live_allowlist=set(), has_key=lambda _p: True, has_adapter=lambda _a: True)
+
+    def able(*media: MediaRef) -> list[str]:
+        req = normalize(spec, "reference", "x", {}, list(media))
+        return [c.route.id for c in candidates(REG, spec, req, env) if c.eligible]
+
+    assert able(MediaRef("image_references", "i", "image")) == [fal[1], runway[1]]
+    assert able(clip("video_references")) == [runway[1]]
+
+
+def test_pixverse_v7_names_its_references_and_bills_reference_clips():
+    fal, runway = ("pixverse-v7", "pixverse-v7@fal"), ("pixverse-v7", "pixverse-v7@runway")
+    given = {"image_references": 1, "video_references": 2, "audio_references": 1}
+    assert payload(*fal, "reference", {"seed": 7}, given)[:2] == ("pixverse/v7/reference-to-video", {
+        "prompt": "a test shot", "duration": 5, "resolution": "720p", "aspect_ratio": "16:9", "seed": 7,
+        "generate_audio_switch": True, "image_references": [{"image_url": IMG, "ref_name": "Image1"}],
+        "video_references": [{"video_url": IMG, "ref_name": "Video1"}, {"video_url": IMG, "ref_name": "Video2"}],
+        "audio_references": [{"audio_url": IMG, "ref_name": "Audio1"}]})
+    assert payload(*runway, "reference", {"seed": 7, "generate_audio": False}, given)[:2] == ("text_to_video", {
+        "model": "pixverse_v7", "promptText": "a test shot", "duration": 5, "resolution": "720p", "ratio": "16:9",
+        "seed": 7, "audio": False, "references": [{"uri": IMG, "tag": "Image1"}],
+        "referenceVideos": [{"type": "video", "uri": IMG}] * 2, "referenceAudio": [{"type": "audio", "uri": IMG}]})
+    endpoint, p, _ = payload(*runway, "i2v", {}, {"start_image": 1}, prompt="")
+    assert endpoint == "image_to_video" and p["promptImage"] == IMG and not {"promptText", "ratio"} & p.keys()
+    # reference clips bill in whole seconds, and Runway rounds each take up to a whole credit
+    refs = [clip("video_references", 4.2)]
+    for route, plain, followed in ((fal, 0.3552, 0.7104), (runway, 0.36, 0.72)):
+        assert price(*route, "t2v", {}, []) == pytest.approx(plain)
+        assert price(*route, "reference", {}, refs) == pytest.approx(followed)
+        assert price(*route, "t2v", {"resolution": "2k", "duration": 10}, []) == pytest.approx(2.664, abs=0.007)
+
+
+def test_muse_image_2_can_choose_the_shape_itself():
+    fal, runway = ("muse-image-2", "muse-image-2@fal"), ("muse-image-2", "muse-image-2@runway")
+    auto, given = {"aspect_ratio": "auto", "num_images": 2}, {"image_references": 2}
+    assert payload(*fal, "edit", auto, given)[:2] == ("meta/muse-image-2/edit", {
+        "prompt": "a test shot", "aspect_ratio": None, "num_images": 2, "output_format": "png", "image_urls": [IMG, IMG]})
+    assert payload(*runway, "edit", auto, given)[:2] == ("text_to_image", {
+        "model": "muse_image_2", "promptText": "a test shot", "ratio": "auto", "outputCount": 2,
+        "referenceImages": [{"uri": IMG, "tag": "Image1"}, {"uri": IMG, "tag": "Image2"}]})
+    assert payload(*fal, "t2i", {"aspect_ratio": "4:5"})[1]["aspect_ratio"] == "4:5"
+    assert payload(*runway, "t2i", {"aspect_ratio": "4:5"})[1]["ratio"] == "1408:1760"
+    for route in (fal, runway):
+        assert price(*route, "t2i", {"num_images": 2}, []) == pytest.approx(0.02)
 
 
 def test_runpod_public_endpoints():

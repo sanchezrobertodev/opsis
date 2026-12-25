@@ -1,0 +1,69 @@
+{
+ "endpoint": "pixverse/v7/reference-to-video",
+ "variant": null,
+ "input": {
+  "aspect_ratio": {
+   "type": "string",
+   "enum": [
+    "auto",
+    "16:9",
+    "4:3",
+    "3:2",
+    "21:9",
+    "1:1",
+    "9:16",
+    "3:4",
+    "2:3"
+   ],
+   "default": "auto"
+  },
+  "audio_references": {
+   "type": "array<object<AudioReferenceV7>>",
+   "maxItems": 5
+  },
+  "duration": {
+   "type": "integer",
+   "default": 5,
+   "minimum": 3,
+   "maximum": 60
+  },
+  "enable_safety_checker": {
+   "type": "boolean",
+   "default": true
+  },
+  "generate_audio_switch": {
+   "type": "boolean"
+  },
+  "image_references": {
+   "type": "array<object<ImageReferenceV7>>",
+   "maxItems": 30
+  },
+  "prompt": {
+   "type": "string"
+  },
+  "resolution": {
+   "type": "string",
+   "enum": [
+    "480p",
+    "720p",
+    "1080p",
+    "2k"
+   ],
+   "default": "720p"
+  },
+  "seed": {
+   "type": "integer|null"
+  },
+  "video_references": {
+   "type": "array<object<VideoReferenceV7>>",
+   "maxItems": 5
+  }
+ },
+ "required": [
+  "prompt"
+ ],
+ "output": [
+  "video"
+ ],
+ "deprecated": false
+}

@@ -1,0 +1,52 @@
+{
+ "endpoint": "text_to_video",
+ "variant": "muse_video_2",
+ "input": {
+  "duration": {
+   "type": "integer",
+   "minimum": 4,
+   "maximum": 30
+  },
+  "model": {
+   "type": "str",
+   "enum": [
+    "muse_video_2"
+   ]
+  },
+  "promptText": {
+   "type": "string"
+  },
+  "ratio": {
+   "type": "string",
+   "enum": [
+    "1680:720",
+    "1280:720",
+    "960:720",
+    "720:720",
+    "720:960",
+    "720:1280"
+   ]
+  },
+  "referenceAudio": {
+   "type": "array<object<MuseVideo2ReferenceAudio>>",
+   "minItems": 0,
+   "maxItems": 5
+  },
+  "referenceVideos": {
+   "type": "array<object<MuseVideo2ReferenceVideo>>",
+   "minItems": 0,
+   "maxItems": 5
+  },
+  "references": {
+   "type": "array<object<MuseVideo2ReferenceImage>>",
+   "minItems": 0,
+   "maxItems": 20
+  }
+ },
+ "required": [
+  "model",
+  "promptText"
+ ],
+ "output": [],
+ "deprecated": false
+}

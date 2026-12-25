@@ -285,6 +285,34 @@
   "listed": "$0.8 per unit",
   "text": "A base model without textures costs $0.80. Adding 2K or 4K textures brings the total to $1.20, or $1.40 with 8K textures. Optional Ultra geometry adds $0.20, low-poly generation adds $0.40, auto-rigging adds $0.20 (requires remeshing, `should_remesh: true`), and animation adds $0.12 per action. A model with 2K textures, low-poly generation, auto-rigging, and one animation costs $1.92."
  },
+ "meta/muse-image-2": {
+  "listed": "not read",
+  "text": "Your request will cost $0.01 per generated image."
+ },
+ "meta/muse-image-2/edit": {
+  "listed": "not read",
+  "text": "Your request will cost $0.01 per generated image."
+ },
+ "meta/muse-video-2/continue-video": {
+  "listed": "not read",
+  "text": "Your request will cost $0.08 per second of input video processed, plus $0.08 per second of new video generated. For example, continuing a 5-second input video with a 5-second new clip will cost $0.80."
+ },
+ "meta/muse-video-2/image-to-video": {
+  "listed": "not read",
+  "text": "Your request will cost $0.08 per second of video generated. A 5-second video will cost $0.40, and a 10-second video will cost $0.80."
+ },
+ "meta/muse-video-2/reference-to-video": {
+  "listed": "not read",
+  "text": "Your request will cost $0.08 per second of video generated. A 5-second video will cost $0.40, and a 10-second video will cost $0.80."
+ },
+ "meta/muse-video-2/text-to-video": {
+  "listed": "not read",
+  "text": "Your request will cost $0.08 per second of video generated. A 5-second video will cost $0.40, and a 10-second video will cost $0.80."
+ },
+ "meta/muse-video-2/video-to-video": {
+  "listed": "not read",
+  "text": "Your request will cost $0.08 per second of input video processed, plus $0.08 per second of video generated. For multiple input videos, their processed durations are added together. For example, a 5-second input video and a 5-second output will cost $0.80."
+ },
  "minimax/h3-max/image-to-video": {
   "listed": "$0.05 per second",
   "text": "Billing is calculated per second of generated video. Video costs $0.05 per second at 480p, $0.08 per second at 768p and $0.16 per second at 1080p. A 5-second video at 768p costs $0.40."
@@ -332,6 +360,18 @@
  "openai/gpt-image-2.6/sunburst/text-to-image": {
   "listed": "$1 per unit",
   "text": "Text tokens (per 1M): $5.00 input, $1.25 cached, $10.00 output. Image tokens (per 1M): $8.00 input, $2.00 cached, $30.00 output. Changing the quality parameter significantly affects cost; by default we use high. Adjust it to your preference. Total cost is rounded up to the closest hundredth of a cent ($0.0001.)"
+ },
+ "pixverse/v7/image-to-video": {
+  "listed": "not read",
+  "text": "Your request costs $0.03552 per second at 480p, $0.07104 at 720p, $0.14208 at 1080p, or $0.26640 at 2K. Audio generation is included at no additional charge. For example, a 5-second video costs $0.3552 at 720p or $0.7104 at 1080p."
+ },
+ "pixverse/v7/reference-to-video": {
+  "listed": "not read",
+  "text": "Billing covers the generated video duration plus the combined duration of reference videos, rounded up to the next whole second. Each billable second costs $0.03552 at 480p, $0.07104 at 720p, $0.14208 at 1080p, or $0.26640 at 2K. Image references, audio references, and audio generation add no extra charge. For example, a 5-second output with 5 seconds of reference video at 720p costs $0.7104."
+ },
+ "pixverse/v7/text-to-video": {
+  "listed": "not read",
+  "text": "Your request costs $0.03552 per second at 480p, $0.07104 at 720p, $0.14208 at 1080p, or $0.26640 at 2K. Audio generation is included at no additional charge. For example, a 5-second video costs $0.3552 at 720p or $0.7104 at 1080p."
  },
  "speridlabs/iris360-pro": {
   "listed": "$0.006 per unit",

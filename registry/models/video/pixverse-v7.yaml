@@ -1,0 +1,121 @@
+# yaml-language-server: $schema=../../schema/model.schema.json
+# Verified 2026-12-25 against fal's per-endpoint OpenAPI (pixverse/v7/*) and Runway's OpenAPI and guides (pixverse_v7).
+id: pixverse-v7
+name: PixVerse V7
+family: pixverse
+vendor: pixverse
+description: >-
+  3–60 second clips up to 2K with sound and dialogue, from text, a first frame, or reference pictures, clips and
+  sounds. Sound costs nothing extra, and 480p costs half as much as 720p.
+output_type: video
+status: active
+license_tier: commercial_api
+tags: [long, references, audio]
+prompt: {max_chars: 20000, dialect: default, dialogue: true}
+aspect_ratios: &aspects ["16:9", "9:16", "1:1", "4:3", "3:4", "3:2", "2:3", "21:9"]
+duration: {min: 3, max: 60, default: 5}
+
+parameters:
+  - {name: duration, label: Duration (s), type: int, min: 3, max: 60, default: 5, ui: slider}
+  - {name: resolution, label: Resolution, type: enum, options: ["480p", "720p", "1080p", "2k"], labels: {"2k": "2K"},
+     default: "720p", ui: segmented}
+  - {name: aspect_ratio, label: Aspect, type: enum, options: *aspects, default: "16:9", ui: aspect, modes: [t2v, reference]}
+  - {name: generate_audio, label: Native audio, type: bool, default: true}
+  - {name: seed, type: seed, group: advanced}
+
+modes:
+  - id: t2v
+    label: Text to video
+    ops: [t2v]
+  - id: i2v
+    label: Image to video
+    ops: [i2v]
+    prompt: optional
+    medias:
+      - {role: start_image, kinds: [image], label: Start frame, required: true}
+  - id: reference
+    label: References
+    ops: [multi_ref]
+    medias:  # at least one picture or clip; fal's limits, or Runway's where they're lower (a clip's 47 MB)
+      - {role: image_references, kinds: [image], label: Pictures to keep, max: 30}
+      - {role: video_references, kinds: [video], label: "Clips to follow (3–30 s each, up to 1080p)", max: 5,
+         min_duration_s: 3, max_duration_s: 30, max_mb: 47, max_pixels: 2073600}
+      - {role: audio_references, kinds: [audio], label: "Sounds to follow (3–30 s each)", max: 5, min_duration_s: 3,
+         max_duration_s: 30, max_mb: 15}
+
+rules:
+  - when: {mode: reference}
+    max_input_seconds: {video_references: 30, audio_references: 30}
+    message: PixVerse V7 takes up to 30 s of reference clips and 30 s of reference audio in all.
+
+elements: {strategy: refs_native, ref_role: image_references, token: "@Image{n}"}
+
+routes:
+  - id: pixverse-v7@fal
+    provider: fal
+    modes:
+      t2v: {endpoint: pixverse/v7/text-to-video}
+      i2v: {endpoint: pixverse/v7/image-to-video}
+      reference: {endpoint: pixverse/v7/reference-to-video}
+    map:
+      negative_prompt: null
+      params: {generate_audio: generate_audio_switch}
+      media: {start_image: image_url}
+    transform: studio.providers.transforms.fal:named_references
+    pricing:
+      basis: per_output_second
+      quantity: "duration + ceil(input_video_seconds)"  # reference clips bill like the output, in whole seconds
+      rates:
+        - {when: {resolution: "480p"}, usd: 0.03552}
+        - {when: {resolution: "720p"}, usd: 0.07104}
+        - {when: {resolution: "1080p"}, usd: 0.14208}
+        - {when: {resolution: "2k"}, usd: 0.26640}
+      verified: 2026-12-25
+      source: https://fal.ai/models/pixverse/v7/reference-to-video
+    output: {path: video.url, kind: video}
+
+  - id: pixverse-v7@runway
+    provider: runway
+    modes:
+      t2v: {endpoint: text_to_video, fixed: {model: pixverse_v7}}
+      i2v: {endpoint: image_to_video, fixed: {model: pixverse_v7}}
+      reference: {endpoint: text_to_video, fixed: {model: pixverse_v7}}
+    map:
+      prompt: promptText
+      negative_prompt: null
+      params: {aspect_ratio: ratio, generate_audio: audio}
+      media: {start_image: promptImage, image_references: references, video_references: referenceVideos,
+              audio_references: referenceAudio}
+    constraints:
+      prompt: {max_chars: 2048}  # UTF-8 bytes there, so one with accents or in another script can still be refused
+    transform: studio.providers.transforms.runway:references
+    pricing:
+      basis: formula
+      # fal's price in credits, each take rounded up to a whole one at $0.01
+      formula: >-
+        ceil((duration + ceil(input_video_seconds))
+        * {'480p': 3552, '720p': 7104, '1080p': 14208, '2k': 26640}[resolution] / 1000) / 100
+      verified: 2026-12-25
+      source: https://docs.dev.runwayml.com/guides/pricing/
+    charges_on_failure: true  # Runway charges for accepted tasks that fail input moderation.
+    output: {path: output, kind: video}
+
+examples:
+  - name: t2v_smoke
+    mode: t2v
+    prompt: A robin lands on a windowsill and chirps twice.
+    params: {duration: 3, resolution: "480p"}
+    smoke: true
+    expect: {cost_usd_range: [0.10, 0.11]}
+  - name: i2v
+    mode: i2v
+    prompt: The lighthouse lamp flares to life as the storm rolls in.
+    params: {duration: 3, resolution: "480p"}
+    media: {start_image: "fixture:images/keyframe.png"}
+    expect: {cost_usd_range: [0.10, 0.11]}
+  - name: reference
+    mode: reference
+    prompt: The person in @Image1 walks along the pier at dawn.
+    params: {duration: 3, resolution: "480p"}
+    media: {image_references: ["fixture:images/person.jpg"]}
+    expect: {cost_usd_range: [0.10, 0.11]}
