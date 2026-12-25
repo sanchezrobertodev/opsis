@@ -10,6 +10,7 @@ import { usd } from "@/lib/cn";
 import { useBudget, useHealth, useRegistry, useResolveUnknown, useUpdateBudget } from "@/lib/queries";
 import { CheckAgain } from "@/components/takes/CheckAgain";
 import { Button, Field, LoadFailed, Segmented, Select, Switch } from "@/components/ui/controls";
+import { SignOut } from "@/components/shell/SignIn";
 
 const MODE_TEXT: Record<string, string> = {
   mock: "Every generation runs on the mock provider. Nothing is sent to a provider and nothing is billed.",
@@ -101,6 +102,7 @@ export function GeneralSettings() {
       </section>
       <Phone />
       <Appearance />
+      <SignOut />
       <Status />
     </>
   );

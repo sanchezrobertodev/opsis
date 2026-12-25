@@ -11,6 +11,7 @@ import { type RunCreate, type RunSummary, useCancelRun, useStartRun } from "@/li
 import { libraryPicks, withPicks } from "@/lib/cut";
 import { useAutosave, useSteady } from "@/lib/hooks";
 import { useAssetsById } from "@/lib/queries";
+import { useSignedIn } from "@/components/shell/SignIn";
 import { Button, Dialog, LoadFailed, Segmented } from "@/components/ui/controls";
 import { RunAsks } from "@/components/runs/RunDetail";
 import { WHEN } from "@/components/runs/Runs";
@@ -54,12 +55,14 @@ export function CinemaEditor({ id }: { id: string }) {
     latest.current = doc ? { doc, title } : null;
   }, [doc, title]);
 
+  const signedIn = useSignedIn(); // a refused save waits for the sign-in, then goes again
   // save a moment after the last edit, and at once on leaving; a newer edit waits for the save in flight
-  useAutosave(Boolean(edited && project), save.isPending || refused === edited, edited, () => {
+  useAutosave(Boolean(edited && project), save.isPending || refused === edited || !signedIn, edited, () => {
     if (!edited || !project) return;
     save.mutate({ version: project.version, document: edited.doc, title: edited.title || project.title }, {
       onSuccess: () => setEdited((cur) => (cur && cur.doc === edited.doc && cur.title === edited.title ? null : cur)),
       onError: (err) => {
+        if (err instanceof ApiError && err.status === 401) return; // the sign-in shows; the edits wait for it
         if (err instanceof ApiError && err.status === 409) {
           toast.error("This film was saved somewhere else. Reloaded the latest version.");
           setEdited(null);

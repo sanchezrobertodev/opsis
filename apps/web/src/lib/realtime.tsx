@@ -3,7 +3,8 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { API_URL, type Generation } from "./api";
+import { useSignedIn } from "@/components/shell/SignIn";
+import { API_URL, type Generation, refused } from "./api";
 import type { Take } from "./cinema";
 import { keys, patchGeneration, refreshLists, refreshPrices } from "./queries";
 import type { Run } from "./runs";
@@ -38,10 +39,12 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
   // what to read again shortly: everything under a key (null), or a list with these items changed
   const pending = useRef<Map<string, Set<string> | null>>(new Map());
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const signedIn = useSignedIn(); // a refused stream stays closed, so signing back in opens a new one
   const [retry, setRetry] = useState(0);
   const opened = useRef(false); // across streams: a later open is a reconnect
 
   useEffect(() => {
+    if (!signedIn) return;
     let again: ReturnType<typeof setTimeout> | undefined;
     const flush = () => {
       timer.current = null;
@@ -66,7 +69,7 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
       soon();
     };
 
-    const source = new EventSource(`${API_URL}/events/stream`);
+    const source = new EventSource(`${API_URL}/events/stream`, { withCredentials: true });
     source.onopen = () => {
       setState("live");
       // whatever happened while it was away (a deploy, a dropped connection) sent no events: read it all again
@@ -80,8 +83,10 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
     source.onerror = () => {
       const closed = source.readyState === EventSource.CLOSED; // a dropped connection retries by itself
       setState(closed ? "offline" : "connecting");
-      // a proxy's 502 while the API restarts (tailscale serve) closes it for good: open a new one
-      if (closed) again = setTimeout(() => setRetry((n) => n + 1), 5_000);
+      if (!closed) return;
+      refused(401); // the sign-in comes back if that's why
+      // else a proxy's 502 while the API restarts (tailscale serve) closes it for good: open a new one
+      again = setTimeout(() => setRetry((n) => n + 1), 5_000);
     };
     source.onmessage = (event) => {
       let msg: EventMessage;
@@ -150,7 +155,7 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
       if (timer.current) clearTimeout(timer.current);
       timer.current = null; // or the next stream's refetches would wait on a timer that never fires
     };
-  }, [qc, retry]);
+  }, [qc, signedIn, retry]);
 
   return <RealtimeContext.Provider value={state}>{children}</RealtimeContext.Provider>;
 }

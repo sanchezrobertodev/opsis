@@ -40,6 +40,8 @@ os.environ.update({
                        "RUNPOD_API_KEY", "RUNPOD_WAN_CORE_ENDPOINT", "ELEVENLABS_API_KEY",
                        "PIKA_API_KEY", "TOPVIEW_API_KEY", "WORLDLABS_API_KEY", "CODEX_BIN",
                        "YOUTUBE_CLIENT_ID", "YOUTUBE_CLIENT_SECRET")},
+    # The studio is open in tests; the access-token tests set one themselves
+    "ACCESS_TOKEN": "",
     # Keys saved in tests are encrypted with a throwaway secret, never the repo's data/keys.secret
     "KEYS_SECRET": Fernet.generate_key().decode(),
 })

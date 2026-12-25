@@ -11,6 +11,7 @@ import {
   addObject, duplicateObject, evaluate, KIND_LABEL, keyObject, loadScene, newObject, type ObjectKind, patchObject, redo,
   removeObject, type SceneDoc, type SceneObject, trackOf, type Transform, undo, useSaveScene, useScene, useSceneProject,
 } from "@/lib/jutsu3d";
+import { useSignedIn } from "@/components/shell/SignIn";
 import { Button, LoadFailed, Segmented } from "@/components/ui/controls";
 import { HistoryDialog } from "@/components/cinema/Editor";
 import { AddModel, AddWorld } from "./AddModel";
@@ -60,16 +61,18 @@ export function SceneEditor({ id }: { id: string }) {
 
   // the title as the server keeps it (trimmed; blank keeps the current one), so a saved title stops being dirty
   const wantedTitle = title?.trim() || null;
+  const signedIn = useSignedIn(); // a refused save waits for the sign-in, then goes again
   const dirty = Boolean(doc && saved.current && doc !== saved.current)
     || (wantedTitle !== null && wantedTitle !== project?.title);
   const held = refused !== null && refused.doc === doc && refused.title === wantedTitle;
   // the timer follows the scene, not every render: playback draws a frame at a time
-  useAutosave(Boolean(dirty && project && doc), save.isPending || held, doc, () => {
+  useAutosave(Boolean(dirty && project && doc), save.isPending || held || !signedIn, doc, () => {
     if (!project || !doc) return;
     const sent = doc;
     save.mutate({ version: project.version, document: sent, title: wantedTitle ?? project.title }, {
       onSuccess: () => { saved.current = sent; },
       onError: (err) => {
+        if (err instanceof ApiError && err.status === 401) return; // the sign-in shows; the edits wait for it
         if (err instanceof ApiError && err.status === 409) {
           toast.error("This scene was saved somewhere else. Reloaded the latest version.");
           loadedFor.current = null;

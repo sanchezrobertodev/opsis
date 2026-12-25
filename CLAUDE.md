@@ -530,9 +530,12 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
   `confirm_cost_usd`, a price that covers what it costs then. Tests: `tests/integration/test_mcp.py` (in-process
   `mcp.Client`).
 - Every route checks the Host (this machine and `WEB_ORIGIN`'s host, against DNS rebinding; the integration tests add
-  `test` in their conftest) and POST/PUT/PATCH/DELETE check the Origin. Bodies over 16 MB are refused, except
-  multipart uploads on the file routes (`main.py:FILE_ROUTES`: `/uploads`, `/elements/import`, render frames; a new
-  route taking files goes there); chunked bodies get 411.
+  `test` in their conftest) and POST/PUT/PATCH/DELETE check the Origin. With `ACCESS_TOKEN` set (`api/auth.py`)
+  every route but `/health` (just its status) and `/auth/session` wants `Authorization: Bearer`, or the browser's
+  HttpOnly cookie from signing in (never on `/mcp`, which skips the Origin check); a new way the web app loads API
+  files must send credentials (`credentials: "include"`, `setWithCredentials(true)`, `withCredentials`). Bodies over
+  16 MB are refused, except multipart uploads on the file routes (`main.py:FILE_ROUTES`: `/uploads`,
+  `/elements/import`, render frames; a new route taking files goes there); chunked bodies get 411.
 - Run the API via `python -m studio.api`, not bare uvicorn: on Windows it must use `asyncio:SelectorEventLoop`.
   `pnpm dev` adds `--reload`, so saving server code restarts the API and drops requests in flight (`/health`
   reports `reloads_on_change`). For a long live run, start it without `--reload` or don't edit `apps/server/src`

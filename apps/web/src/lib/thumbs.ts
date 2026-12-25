@@ -1,6 +1,6 @@
 "use client";
 
-import { api, API_URL, type Asset, mediaUrl, unwrap } from "./api";
+import { api, API_URL, type Asset, mediaUrl, refused, unwrap } from "./api";
 
 const SIZE = 384;
 const ROOM_LIGHT = 0.5;
@@ -15,7 +15,7 @@ export async function modelThumbnail(url: string): Promise<Blob> {
   // loaded here: every page's menu links to Worlds, which saves pictures with this file and draws no models
   const [THREE, { GLTFLoader }, { studioRoom }] = await Promise.all([
     import("three"), import("three/examples/jsm/loaders/GLTFLoader.js"), import("./room")]);
-  const gltf = await new GLTFLoader().loadAsync(url);
+  const gltf = await new GLTFLoader().setWithCredentials(true).loadAsync(url);
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
   const room = studioRoom(renderer);
   try {
@@ -85,8 +85,11 @@ export async function redrawModelThumbnails(onProgress: (done: number, total: nu
 export async function saveThumbnail(assetId: string, picture: Blob): Promise<Asset> {
   const form = new FormData();
   form.append("file", picture, "thumb.webp");
-  const r = await fetch(`${API_URL}/assets/${assetId}/thumbnail`, { method: "POST", body: form });
-  if (!r.ok) throw new Error(`couldn't save the thumbnail (${r.status})`);
+  const r = await fetch(`${API_URL}/assets/${assetId}/thumbnail`, { method: "POST", body: form, credentials: "include" });
+  if (!r.ok) {
+    refused(r.status);
+    throw new Error(`couldn't save the thumbnail (${r.status})`);
+  }
   return r.json();
 }
 
