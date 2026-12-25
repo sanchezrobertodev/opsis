@@ -179,8 +179,9 @@ function Stage({ open, onWorldFrom }: { open: Open; onWorldFrom?: (pano: Asset) 
   const [ready, setReady] = useState(false); // the viewer is drawing, so there's a view to grab
   const [naming, setNaming] = useState(false);
   const top = useRef<HTMLDivElement>(null);
-  // in a narrow window the page is one scroll, and the viewer comes after the shelf it was opened from
-  useEffect(() => top.current?.scrollIntoView(), []);
+  // in a narrow window the page is one scroll, and the viewer comes after the shelf it was opened from (in braces:
+  // newer browsers return a promise here, which React would call as the cleanup)
+  useEffect(() => { top.current?.scrollIntoView(); }, []);
   const name = open.asset.title || (open.kind === "world" ? "World" : "Panorama");
   const url = mediaUrl(open.asset.url) ?? open.asset.url;
   const pano = open.kind === "pano" ? open.asset : parts?.pano ?? null;
