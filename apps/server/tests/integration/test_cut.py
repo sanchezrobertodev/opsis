@@ -13,6 +13,7 @@ from test_pipelines import drain, get, start
 from studio.api.main import app as api
 from studio.db.models import Asset
 from studio.db.session import session_scope
+from studio.domain import viewers
 from studio.media.ffmpeg import ffmpeg, probe
 from studio.media.timeline import FPS, plan
 from studio.storage.local import get_storage
@@ -104,6 +105,102 @@ async def test_the_export_has_the_planned_length_order_and_tracks(client, in_mem
     for got, want in zip(colors, [CARD, RED, GREEN, LATER, BLUE], strict=True):
         assert near(got, want), (got, want)
     assert film_asset.metadata_["starts"] == [seg.start for seg in expected.segments]
+
+    # what its viewers are followed over once it's posted
+    async with session_scope() as s:
+        made = await viewers.shots(s, film_asset)
+    assert [str(shot.picture.id) if shot.picture else shot.said for shot in made] == [
+        "Act one", red["id"], green["id"], "Later", blue["id"]]
+    assert [shot.start for shot in made] == [seg.start / FPS for seg in expected.segments]
+
+
+async def test_a_film_with_subtitles_comes_clean_too_and_with_a_captions_file(client, in_memory_queue, tmp_path):
+    sea = await upload(client, await solid(tmp_path, "sea", BLUE, 8.0, 200))
+    line = await client.post("/generations", json={"model_id": "eleven-v4", "mode": "tts", "prompt":
+                                                   "The lamp has burned for forty years. Nobody knows who lights it, or why."})
+    assert line.status_code == 201, line.text
+    await drain(in_memory_queue)
+    voice = (await client.get(f"/generations/{line.json()['id']}")).json()["assets"][0]
+    mine = await upload(client, await sound(tmp_path, "mine", 300, 1.0))
+    p = (await client.post("/projects", json={"title": "Lamp", "document": {}})).json()
+
+    # the narration loses its last words where the cut leaves it; a take's own line is spread over its shot
+    speech = [{"asset_id": voice["id"], "start": 1.0, "length": 4.0}, {"lines": ["Is anyone up there?"], "start": 6, "length": 1.5},
+              {"asset_id": mine["id"], "start": 0.0}]
+    told = (await client.post(f"/projects/{p['id']}/subtitles", json={"speech": speech})).json()
+    assert told["untimed"] == 1  # nobody timed the words of a recording of your own
+    said = " ".join(c["text"].replace("\n", " ") for c in told["cues"])
+    assert said.startswith("The lamp has burned for forty years. Nobody knows who") and "why" not in said
+    assert said.endswith("Is anyone up there?")
+    assert told["cues"][0]["start"] == 1.0 and told["cues"][-1]["start"] == 6.0 and told["cues"][-2]["end"] <= 5.0
+    assert all(len(row) <= 42 for c in told["cues"] for row in c["text"].split("\n"))
+    # a take cut in two says half of its line in each part
+    line = "One two three four, five six seven eight."
+    halves = [{"lines": [line], "take_length": 8, "trim_in": at, "length": 4, "start": at} for at in (0, 4)]
+    cut_up = (await client.post(f"/projects/{p['id']}/subtitles", json={"speech": halves})).json()["cues"]
+    first, second = (" ".join(c["text"].replace("\n", " ") for c in cut_up if (c["start"] < 4) == early) for early in (True, False))
+    assert f"{first} {second}" == line and len(first.split()) in (3, 4, 5), (first, second)
+
+    async def shown(*speech: dict) -> list[tuple[float, float]]:
+        told = (await client.post(f"/projects/{p['id']}/subtitles", json={"speech": speech})).json()["cues"]
+        return [(c["start"], c["end"]) for c in told]
+
+    # a word cut through at both ends doesn't show over the shots around it
+    fog = {"lines": ["Fog."], "take_length": 1, "start": 5}
+    assert await shown({**fog, "trim_in": 0.2, "length": 0.6}) == [(5, 5.6)]
+    # one that's heard whole stays up a moment longer, until another's line comes
+    assert await shown(fog) == [(5, 6.4)]
+    assert await shown(fog, {**fog, "start": 6.2}) == [(5, 6.2), (6.2, 7.6)]
+    assert await shown(fog, {**fog, "start": 5.5}) == [(5, 6), (5.5, 6.9)]  # both talk at once
+    phone = (await client.post(f"/projects/{p['id']}/subtitles", json={"speech": speech, "tall": True})).json()
+    assert all(len(row) <= 30 for c in phone["cues"] for row in c["text"].split("\n"))
+
+    async def export(**extra) -> dict:
+        run = await start(client, "cinema_export", project_id=p["id"], title="Lamp", items=[{"take": {"asset_id": sea["id"]}}],
+                          audio=[{"asset_id": voice["id"], "track": "dialogue", "start": 1.0, "length": 4.0}], **extra)
+        await drain(in_memory_queue)
+        done = await get(client, run["id"])
+        assert done["status"] == "succeeded", done["error"]
+        return done
+
+    async def words_at(asset: dict, seconds: float) -> bool:
+        still = tmp_path / f"words_{asset['id']}_{seconds}.png"
+        await ffmpeg("-ss", str(seconds), "-i", str(get_storage().path_for(asset["url"].removeprefix("/media/"))),
+                     "-frames:v", "1", str(still))
+        with Image.open(still) as im:
+            return im.convert("L").crop((0, 120, 320, 170)).getextrema()[1] > 150
+
+    burned = await export(subtitles="burn", speech=speech)
+    assert set(burned["files"]) == {"master", "captions"} and burned["output"]["frames"] == 192
+    assert await words_at(burned["output_asset"], 2.0) and not await words_at(burned["output_asset"], 5.7)
+    assert not await words_at(burned["files"]["master"], 2.0)
+    srt = get_storage().path_for(burned["files"]["captions"]["url"].removeprefix("/media/")).read_text(encoding="utf-8")
+    assert srt.startswith("1\n00:00:01,000 --> ") and srt.count(" --> ") == len(told["cues"])
+
+    alone = await export(subtitles="file", speech=speech)
+    assert set(alone["files"]) == {"captions"} and not await words_at(alone["output_asset"], 2.0)
+    # nothing said: the film as it is, with words its last shot cut short to a frame
+    silent = await export(subtitles="burn", speech=[], texts=[{"text": "The end", "start": 191 / 24, "length": 1 / 24}])
+    assert silent["files"] == {} and silent["output_asset"]["kind"] == "video"
+
+
+async def test_your_own_clips_keep_the_films_shape(client, in_memory_queue, tmp_path):
+    """A phone clip first in a wide film: the film stays wide, with the clip inside it."""
+    phone = tmp_path / "phone.mp4"
+    await ffmpeg("-f", "lavfi", "-i", f"color=c={RED}:s=180x320:r=30:d=1", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(phone))
+    mine = await upload(client, phone)
+    wide = await upload(client, await solid(tmp_path, "wide", BLUE, 1.0, None))
+    p = (await client.post("/projects", json={"title": "Mixed", "document": {}})).json()
+    sizes = {}
+    for name, takes, aspect in (("mixed", [mine, wide], "16:9"), ("alone", [mine], "16:9"), ("older", [mine], None)):
+        run = await start(client, "cinema_export", project_id=p["id"], aspect_ratio=aspect,
+                          items=[{"take": {"asset_id": t["id"]}} for t in takes])
+        await drain(in_memory_queue)
+        done = await get(client, run["id"])
+        assert done["status"] == "succeeded", done["error"]
+        film = (await client.get(f"/assets/{done['output']['asset_id']}")).json()
+        sizes[name] = (film["width"], film["height"])
+    assert sizes == {"mixed": (320, 180), "alone": (320, 180), "older": (180, 320)}
 
 
 async def test_the_cut_lives_in_the_document_and_follows_the_storyboard(client, in_memory_queue, tmp_path):

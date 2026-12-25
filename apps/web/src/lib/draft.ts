@@ -1,10 +1,15 @@
 "use client";
 
+import { toast } from "sonner";
 import { create } from "zustand";
-import { createJSONStorage, persist } from "zustand/middleware";
+import { persist } from "zustand/middleware";
+import type { Asset } from "./api";
+import { tabStorage } from "./kept";
 import type { StudioKind } from "./studioKinds";
 
 export type SlotAsset = { id: string; kind: string; thumb?: string | null; url: string; title?: string | null };
+/** A library file as a form's slot keeps it. */
+export const slotOf = (a: Asset): SlotAsset => ({ id: a.id, kind: a.kind, thumb: a.thumb_url, url: a.url, title: a.title });
 
 type Draft = {
   modelId?: string;
@@ -75,8 +80,16 @@ export const useDraft = create<DraftState>()(
           KINDS.map((k) => [k, { ...empty, ...s[k], direction: s[k]?.direction ?? {} }]),
         ) as unknown as DraftState;
       },
-      storage: createJSONStorage(() => localStorage),
+      storage: tabStorage(),
       partialize: (s) => ({ video: s.video, image: s.image, edit: s.edit, motion: s.motion }),
     },
   ),
 );
+
+/** Fills a studio's form from somewhere else (a take, a template, a character), saying `note`. What was being written
+ * there is one press away. */
+export function fillDraft(studio: StudioKind, patch: Partial<Draft>, note: string) {
+  const before = useDraft.getState()[studio];
+  useDraft.getState().set(studio, patch);
+  toast(note, { action: { label: "Undo", onClick: () => useDraft.setState({ [studio]: before }) }, duration: 10_000 });
+}

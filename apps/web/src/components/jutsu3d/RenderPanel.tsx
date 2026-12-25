@@ -77,9 +77,9 @@ async function drawFrames(handleRef: ViewportHandle, doc: SceneDoc, times: numbe
   const hidden: THREE.Object3D[] = [];
   scene.traverse((n) => { if (n.userData.helper && n.visible) { hidden.push(n); n.visible = false; } });
   // splats are pictures without a surface: data passes draw a world's collision mesh instead
-  const splats: THREE.Object3D[] = [], stands: THREE.Object3D[] = [];
-  scene.traverse((n) => { if (n.userData.splat) splats.push(n); if (n.userData.depthOnly) stands.push(n); });
-  const spark = sparkIn(scene);
+  const stands: THREE.Object3D[] = [];
+  scene.traverse((n) => { if (n.userData.depthOnly) stands.push(n); });
+  const spark = sparkIn(scene); // draws every splat in the scene
   const depth = depthMaterial();
   const normals = new THREE.MeshNormalMaterial();
   handleRef.setFrameloop("never");
@@ -109,7 +109,7 @@ async function drawFrames(handleRef: ViewportHandle, doc: SceneDoc, times: numbe
         gl.toneMapping = data ? THREE.NoToneMapping : before.tone;
         gl.outputColorSpace = data ? THREE.LinearSRGBColorSpace : before.space;
         scene.overrideMaterial = pass === "depth" ? depth : pass === "normal" ? normals : before.override;
-        splats.forEach((n) => { n.visible = !data; });
+        if (spark) spark.visible = !data;
         stands.forEach((n) => { n.visible = data; });
         scene.background = pass === "depth" ? new THREE.Color("#000000") : pass === "normal" ? new THREE.Color("#8080ff")
           : before.background;
@@ -132,7 +132,10 @@ async function drawFrames(handleRef: ViewportHandle, doc: SceneDoc, times: numbe
           camera.far = 500;
         }
         camera.updateProjectionMatrix();
-        if (spark && !data) await spark.update({ scene, camera }); // sort the splats for this exact view
+        if (spark && !data) { // sort the splats for this exact view; it skips one asked for while another is under way
+          if (!await soon(() => !spark.sorting, 10)) throw new Error("The world didn't draw. Reload the page and try again.");
+          await spark.update({ scene, camera });
+        }
         gl.render(scene, camera);
         await onFrame(pass, i, await blobOf(gl.domElement, pass === "beauty" ? "image/jpeg" : "image/png"));
       }
@@ -145,7 +148,7 @@ async function drawFrames(handleRef: ViewportHandle, doc: SceneDoc, times: numbe
     hidden.forEach((n) => { n.visible = true; });
     // and back to where the editor's playhead has them
     scene.traverse((n) => { (n.userData.seek as ((t: number | null) => void) | undefined)?.(n.userData.at ?? null); });
-    splats.forEach((n) => { n.visible = true; });
+    if (spark) spark.visible = true;
     stands.forEach((n) => { n.visible = false; });
     Object.assign(scene, { background: before.background, overrideMaterial: before.override });
     gl.toneMapping = before.tone;
@@ -158,17 +161,37 @@ async function drawFrames(handleRef: ViewportHandle, doc: SceneDoc, times: numbe
   }
 }
 
+type ViewRef = MutableRefObject<ViewportHandle | null>;
+
+/** Waits until `ready`, for at most `seconds`; says whether it is. */
+async function soon(ready: () => boolean, seconds: number) {
+  for (const end = Date.now() + seconds * 1000; !ready() && Date.now() < end;) await new Promise((r) => setTimeout(r, 50));
+  return ready();
+}
+
+/** The 3D view with the scene's files loaded: both take a moment after the page opens, and a frame drawn before that
+ * would miss them. What can't be loaded is drawn as on screen: a world is left out, a model is a red box. */
+async function viewReady(ref: ViewRef): Promise<ViewportHandle> {
+  await soon(() => ref.current !== null, 15);
+  const view = ref.current;
+  if (!view) throw new Error("The 3D view didn't open. Reload the page and try again.");
+  const loading = () => { let any = false; view.scene.traverse((n) => { any ||= Boolean(n.userData.loading); }); return any; };
+  if (!await soon(() => !loading(), 60)) throw new Error("Some of the scene is still loading. Try again in a moment.");
+  return view;
+}
+
 export type Rendered = { pass: Pass; asset: Asset }[];
 
 /**
  * Renders passes through the shot camera, uploads the frames and returns the assets: one video per pass for the
  * timeline, or a still per pass at each camera key.
  */
-export async function renderScene(handle: ViewportHandle, doc: SceneDoc, projectId: string, version: number,
+export async function renderScene(ref: ViewRef, doc: SceneDoc, projectId: string, version: number,
                                   passes: Pass[], what: "film" | "stills", onProgress?: (fraction: number) => void,
                                   only?: number[]): Promise<Rendered> {
   const times = only ?? renderTimes(doc, what);
   const [width, height] = FRAME_SIZE[doc.settings.aspect_ratio];
+  const view = await viewReady(ref);
   useScene.getState().select(null); // no gizmo in the shot
   const { render_id: rid } = await post(`/projects/${projectId}/renders`, {
     method: "POST", headers: { "Content-Type": "application/json" },
@@ -186,7 +209,7 @@ export async function renderScene(handle: ViewportHandle, doc: SceneDoc, project
   };
   let done = 0;
   await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); // let the gizmo go
-  await drawFrames(handle, doc, times, passes, async (pass, index, frame) => {
+  await drawFrames(view, doc, times, passes, async (pass, index, frame) => {
     pending[pass] ??= { start: index, blobs: [] };
     pending[pass].blobs.push(frame);
     if (pending[pass].blobs.length >= BATCH) await flush(pass);
@@ -201,7 +224,7 @@ export async function renderScene(handle: ViewportHandle, doc: SceneDoc, project
 
 /** Render the shot camera's view into passes: a video of the timeline, or stills at the camera's keys. */
 export function RenderPanel({ doc, handleRef, projectId }: {
-  doc: SceneDoc; handleRef: MutableRefObject<ViewportHandle | null>; projectId: string;
+  doc: SceneDoc; handleRef: ViewRef; projectId: string;
 }) {
   const { data: project } = useSceneProject(projectId);
   const [passes, setPasses] = useState<Pass[]>(["beauty", "depth"]);
@@ -211,11 +234,11 @@ export function RenderPanel({ doc, handleRef, projectId }: {
   const times = renderTimes(doc, what);
 
   async function render() {
-    if (!handleRef.current || !project) return;
+    if (!project) return;
     setMade(null);
     setProgress(0);
     try {
-      setMade(await renderScene(handleRef.current, doc, projectId, project.version, passes, what, setProgress));
+      setMade(await renderScene(handleRef, doc, projectId, project.version, passes, what, setProgress));
       toast(`Rendered ${passes.length} pass${passes.length > 1 ? "es" : ""}`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "The render failed");

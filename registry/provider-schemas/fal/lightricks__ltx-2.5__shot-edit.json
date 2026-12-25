@@ -1,0 +1,36 @@
+{
+ "endpoint": "lightricks/ltx-2.5/shot-edit",
+ "variant": null,
+ "input": {
+  "effect_strength": {
+   "type": "number",
+   "default": 1,
+   "minimum": 0.5,
+   "maximum": 1.5
+  },
+  "enable_safety_checker": {
+   "type": "boolean",
+   "default": true
+  },
+  "keyframes": {
+   "type": "array<object<LTX25ShotEditKeyframe>>",
+   "minItems": 1,
+   "maxItems": 10
+  },
+  "prompt": {
+   "type": "string"
+  },
+  "video_url": {
+   "type": "string"
+  }
+ },
+ "required": [
+  "keyframes",
+  "prompt",
+  "video_url"
+ ],
+ "output": [
+  "video"
+ ],
+ "deprecated": false
+}

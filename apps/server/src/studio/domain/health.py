@@ -18,6 +18,13 @@ BREAKER_COOLDOWN = timedelta(minutes=10)
 ROUTE_FAULTS = {ErrorClass.transient, ErrorClass.route_unavailable, ErrorClass.timeout}
 
 
+def _todays(row: ProviderRouteHealth) -> bool:
+    """Whether the counts are of today (UTC). They start over with a route's first result of a day, so one bad day
+    doesn't send takes elsewhere for good."""
+    last = max((t for t in (row.last_success_at, row.last_failure_at) if t), default=None)
+    return last is not None and last.astimezone(UTC).date() == datetime.now(UTC).date()
+
+
 async def _row(session: AsyncSession, route_id: str, provider: str) -> ProviderRouteHealth:
     # FOR UPDATE locks nothing until the row exists, so make it first: two takes finishing at once on a new route
     # would both insert it, and the loser's whole transaction (settle, succeeded) would roll back
@@ -26,6 +33,8 @@ async def _row(session: AsyncSession, route_id: str, provider: str) -> ProviderR
         breaker_state=BreakerState.closed).on_conflict_do_nothing(index_elements=["route_id"]))
     row = await session.get(ProviderRouteHealth, route_id, with_for_update=True, populate_existing=True)
     assert row is not None
+    if not _todays(row):
+        row.success_24h = row.failure_24h = 0
     return row
 
 
@@ -59,8 +68,8 @@ async def load_health(session: AsyncSession) -> dict[str, RouteHealth]:
     return {
         r.route_id: RouteHealth(
             breaker_open_until=r.open_until if r.breaker_state == BreakerState.open else None,
-            success_24h=r.success_24h or 0,
-            failure_24h=r.failure_24h or 0,
+            success_24h=r.success_24h if _todays(r) else 0,
+            failure_24h=r.failure_24h if _todays(r) else 0,
             p50_latency_ms=r.p50_latency_ms,
         )
         for r in rows

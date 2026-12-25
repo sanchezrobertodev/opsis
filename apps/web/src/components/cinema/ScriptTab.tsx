@@ -1,12 +1,13 @@
 "use client";
 
 import { LoaderCircle, Sparkles, UserRound } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { cn, usd } from "@/lib/cn";
 import { type CinemaDoc, type ProposedCharacter, type Scene, usePlanShots, useSaveCast } from "@/lib/cinema";
 import { unmention } from "@/lib/mentions";
 import { useElements } from "@/lib/elements";
+import { useKept } from "@/lib/kept";
 import { useEstimateRun } from "@/lib/runs";
 import { useClaudeCost } from "@/components/llm/ClaudeCost";
 import { Button, Field, Slider } from "@/components/ui/controls";
@@ -14,10 +15,17 @@ import type { Launch } from "./Editor";
 
 const NO_ID = "00000000-0000-0000-0000-000000000000"; // pricing only: the characters don't exist yet
 const MAX_CAST = 12; // CinemaDocument.cast
+/** Claude's proposal. `cast`: its characters already saved, whose portraits are drawn once the film holds the plan. */
+type Plan = { scenes: Scene[]; characters: ProposedCharacter[]; warnings: string[]; cast: { element_id: string; slug: string }[] };
 
 /** Logline, script and cast, and Claude's proposed shot list to apply to the storyboard. */
-export function ScriptTab({ projectId, doc, update, onPlanned, launch }: {
-  projectId: string; doc: CinemaDoc; update: (fn: (d: CinemaDoc) => CinemaDoc) => void; onPlanned: () => void;
+export function ScriptTab({ projectId, doc, saved, update, onPlanned, launch }: {
+  projectId: string;
+  doc: CinemaDoc;
+  /** The film as it was last saved. */
+  saved: CinemaDoc;
+  update: (fn: (d: CinemaDoc) => CinemaDoc) => void;
+  onPlanned: () => void;
   launch: Launch;
 }) {
   const { data: elements } = useElements();
@@ -26,8 +34,11 @@ export function ScriptTab({ projectId, doc, update, onPlanned, launch }: {
   const saveCast = useSaveCast(projectId);
   const [maxShots, setMaxShots] = useState(12);
   const [notes, setNotes] = useState("");
-  const [proposal, setProposal] = useState<{ scenes: Scene[]; characters: ProposedCharacter[]; warnings: string[] } | null>(null);
-  const [dropped, setDropped] = useState<string[]>([]); // proposed characters the user won't keep
+  // a plan is paid for: it stays until the saved film holds it or it's discarded, also when you leave the film
+  const [proposal, setProposal] = useKept<Plan | null>(`cinema.plan.${projectId}`, null);
+  const holdsPlan = (d: CinemaDoc) => Boolean(proposal?.scenes.some((s) => d.scenes.some((x) => x.id === s.id)));
+  const used = holdsPlan(saved);
+  const [dropped, setDropped] = useKept<string[]>(`cinema.plan.${projectId}.dropped`, []); // proposed characters the user won't keep
   const kept = proposal?.characters.filter((c) => !dropped.includes(c.handle)) ?? [];
   const { data: estimate } = useEstimateRun(kept.length ? { recipe: "cinema_cast", input: {
     characters: kept.map((c) => ({ element_id: NO_ID, slug: c.handle })) } } : null);
@@ -39,12 +50,25 @@ export function ScriptTab({ projectId, doc, update, onPlanned, launch }: {
     try {
       // send what's on screen, which autosave may not have stored yet
       const res = await plan.mutateAsync({ max_shots: maxShots, notes, script: doc.script, logline: doc.logline, cast: doc.cast });
-      setProposal({ scenes: res.scenes as unknown as Scene[], characters: res.characters, warnings: res.warnings });
+      setProposal({ scenes: res.scenes as unknown as Scene[], characters: res.characters, warnings: res.warnings, cast: [] });
       setDropped([]);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Claude couldn't plan the shots");
     }
   }
+
+  function drop() {
+    setProposal(undefined);
+    setDropped(undefined);
+  }
+
+  useEffect(() => {
+    if (used) setProposal((plan) => {
+      if (plan?.cast.length) void launch({ recipe: "cinema_cast", input: { project_id: projectId, characters: plan.cast } },
+                                         "Character portraits");
+      return null;
+    });
+  }, [used, setProposal, launch, projectId]);
 
   async function apply(mode: "replace" | "append") {
     if (!proposal || tooMany) return;
@@ -52,24 +76,22 @@ export function ScriptTab({ projectId, doc, update, onPlanned, launch }: {
     let scenes = unmention(proposal.scenes, Object.fromEntries(
       proposal.characters.filter((c) => dropped.includes(c.handle))
         .map((c) => [c.handle, { name: c.name, look: c.description }])));
-    let slugs: string[] = [];
-    let pictures: { element_id: string; slug: string }[] = [];
+    let cast = proposal.cast;
     if (kept.length) {
       try {
         const res = await saveCast.mutateAsync({ characters: kept, scenes, cast: doc.cast });
         scenes = res.scenes as unknown as Scene[];
-        slugs = res.cast.map((m) => m.slug);
-        pictures = res.cast.map((m) => ({ element_id: m.id, slug: m.slug }));
+        cast = res.cast.map((m) => ({ element_id: m.id, slug: m.slug }));
       } catch (err) {
         toast.error(err instanceof Error ? err.message : "Couldn't save the characters");
         return;
       }
     }
-    update((d) => ({ ...d, cast: [...d.cast, ...slugs.filter((s) => !d.cast.includes(s))],
+    // used again (you left, or the film was saved somewhere else meanwhile), it doesn't save its characters twice
+    setProposal({ ...proposal, scenes, characters: [], cast });
+    setDropped(undefined);
+    update((d) => ({ ...d, cast: [...new Set([...d.cast, ...cast.map((m) => m.slug)])],
                      scenes: mode === "replace" ? scenes : [...d.scenes, ...scenes] }));
-    setProposal(null);
-    if (pictures.length) void launch({ recipe: "cinema_cast", input: { project_id: projectId, characters: pictures } },
-                                     "Character portraits");
     onPlanned();
   }
 
@@ -78,8 +100,8 @@ export function ScriptTab({ projectId, doc, update, onPlanned, launch }: {
   const shotCount = proposal?.scenes.reduce((n, s) => n + s.shots.length, 0) ?? 0;
 
   return (
-    <div className="grid h-full grid-cols-1 lg:grid-cols-[minmax(0,1fr)_360px]">
-      <div className="min-h-0 overflow-y-auto p-6 scrollbar-quiet">
+    <div className="grid h-full grid-cols-1 max-lg:overflow-y-auto lg:grid-cols-[minmax(0,1fr)_360px]">
+      <div className="p-6 scrollbar-quiet lg:min-h-0 lg:overflow-y-auto">
         <div className="flex max-w-3xl flex-col gap-5">
           <Field label="Logline" htmlFor="logline">
             <input id="logline" value={doc.logline} maxLength={600} onChange={(e) => update((d) => ({ ...d, logline: e.target.value }))}
@@ -93,7 +115,7 @@ export function ScriptTab({ projectId, doc, update, onPlanned, launch }: {
           </Field>
         </div>
       </div>
-      <aside className="flex min-h-0 flex-col gap-5 overflow-y-auto border-t border-line-soft p-5 scrollbar-quiet lg:border-t-0 lg:border-l">
+      <aside className="flex flex-col gap-5 border-t border-line-soft p-5 scrollbar-quiet lg:min-h-0 lg:overflow-y-auto lg:border-t-0 lg:border-l">
         <Field label="Cast" hint={`Saved characters, places and props, up to ${MAX_CAST}. Claude writes them into shots as @mentions.`}>
           {elements?.length ? (
             <ul className="flex flex-wrap gap-1.5">
@@ -126,7 +148,7 @@ export function ScriptTab({ projectId, doc, update, onPlanned, launch }: {
           <p className="text-2xs text-faint">Each plan asks {claude.text}.</p>
         </div>
 
-        {proposal && (
+        {proposal && !holdsPlan(doc) && (
           <section className="flex flex-col gap-3 rounded-[var(--radius-panel)] bg-panel p-3">
             <p className="text-sm text-chalk">{proposal.scenes.length} scenes, {shotCount} shots proposed</p>
             {proposal.warnings.map((w) => <p key={w} className="text-2xs text-tungsten">{w}</p>)}
@@ -171,7 +193,7 @@ export function ScriptTab({ projectId, doc, update, onPlanned, launch }: {
                 {doc.scenes.length ? "Replace the storyboard" : "Use this plan"}
               </Button>
               {doc.scenes.length > 0 && <Button size="sm" disabled={saveCast.isPending || tooMany} onClick={() => void apply("append")}>Add after it</Button>}
-              <Button size="sm" tone="ghost" onClick={() => setProposal(null)}>Discard</Button>
+              <Button size="sm" tone="ghost" onClick={drop}>Discard</Button>
             </div>
           </section>
         )}

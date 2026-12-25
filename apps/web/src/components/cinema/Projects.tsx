@@ -46,7 +46,7 @@ export function CinemaProjects() {
 
   return (
     <div className="h-full overflow-y-auto p-6 scrollbar-quiet">
-      <div className="mb-6 flex max-w-5xl items-end justify-between gap-4">
+      <div className="mb-6 flex max-w-5xl flex-wrap items-end justify-between gap-4">
         <p className="max-w-xl text-sm leading-relaxed text-muted">
           Write a script, let Claude break it into shots, pick an opening frame and the best take for each, and cut
           them into a film.

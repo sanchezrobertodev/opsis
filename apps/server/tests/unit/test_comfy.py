@@ -862,13 +862,12 @@ def test_choices_endpoint_says_when_comfyui_is_off(monkeypatch):
 
 
 def test_local_infinitetalk_takes_at_most_its_passes_of_speech():
-    from types import SimpleNamespace
-
     from studio.registry.routing import NormalizedRequest, _constraint_violation
+    from studio.registry.validate import MediaRef
 
     route = REG.models["infinitetalk"].route("infinitetalk@comfy_local")
     for seconds, why in ((11.8, None), (12.5, "takes at most 11.8 s of input_audio (12.5 s given)")):
-        media = [SimpleNamespace(role="input_audio", duration_ms=seconds * 1000)]
+        media = [MediaRef("input_audio", "speech", "audio", int(seconds * 1000))]
         req = NormalizedRequest("infinitetalk", "avatar", "hi", None, {"resolution": "480p"}, media)
         assert _constraint_violation(route, req) == why
 

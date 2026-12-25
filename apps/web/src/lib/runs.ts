@@ -3,7 +3,9 @@
 import type { Schemas } from "@opsis/api-client";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { api, unwrap } from "./api";
+import { api, ApiError, unwrap } from "./api";
+import { usd } from "./cn";
+import { usePolling } from "./realtime";
 
 export type Run = Schemas["RunOut"];
 export type RunSummary = Schemas["RunSummary"];
@@ -36,17 +38,19 @@ export function useRuns() {
 
 /** Runs made for one project (a film or a 3D scene), newest first; polls while any is still going. */
 export function useProjectRuns(projectId: string, recipe?: string) {
+  const every = usePolling(2000);
   return useQuery({
     queryKey: ["runs", "project", projectId, recipe ?? ""],
     queryFn: () => unwrap(api.GET("/pipelines", { params: { query: { project_id: projectId, recipe, limit: 20 } } })),
-    refetchInterval: (q) => (q.state.data?.some((r) => ["running", "waiting"].includes(r.status)) ? 2000 : false),
+    refetchInterval: (q) => (q.state.data?.some((r) => ["running", "waiting"].includes(r.status)) ? every : false),
   });
 }
 
-export function useRun(id: string) {
+export function useRun(id: string | undefined) {
   return useQuery({
     queryKey: ["run", id],
-    queryFn: () => unwrap(api.GET("/pipelines/{run_id}", { params: { path: { run_id: id } } })),
+    queryFn: () => unwrap(api.GET("/pipelines/{run_id}", { params: { path: { run_id: id! } } })),
+    enabled: Boolean(id),
   });
 }
 
@@ -74,8 +78,25 @@ function useRunMutation<V>(fn: (v: V) => Promise<Run>, failed?: string) {
   });
 }
 
+/** Send it, and when only the run's cap is in the way, ask and send it again with one that fits and some to spare
+ * (an estimate can come out low). */
+async function askingForRoom(send: (cap?: { needs: number; cap: number }) => Promise<Run>): Promise<Run> {
+  try {
+    return await send();
+  } catch (err) {
+    const needs = err instanceof ApiError ? (err.body as { needs_cap_usd?: number | null } | null)?.needs_cap_usd : null;
+    if (!needs) throw err;
+    const cap = Math.ceil(needs * 1.2);
+    const why = (err as ApiError).message.split("; raise the cap")[0];
+    if (!window.confirm(`${why[0].toUpperCase()}${why.slice(1)}. Go on with a cap of ${usd(cap)}?`)) throw err;
+    return send({ needs, cap });
+  }
+}
+
 export function useStartRun() {
-  return useRunMutation((body: RunCreate) => unwrap(api.POST("/pipelines", { body })));
+  // the question says what it's estimated at, so a yes confirms that spend too
+  return useRunMutation((body: RunCreate) => askingForRoom((room) => unwrap(api.POST("/pipelines", {
+    body: room ? { ...body, cap_usd: room.cap, confirm_cost_usd: room.needs } : body }))));
 }
 
 export function useCancelRun() {
@@ -84,17 +105,27 @@ export function useCancelRun() {
 }
 
 export function useRetryRun() {
-  return useRunMutation((id: string) =>
-    unwrap(api.POST("/pipelines/{run_id}/retry", { params: { path: { run_id: id } } })), "Couldn't retry the run");
+  return useRunMutation((id: string) => askingForRoom((room) => unwrap(api.POST("/pipelines/{run_id}/retry", {
+    params: { path: { run_id: id } }, body: { cap_usd: room?.cap ?? null } }))), "Couldn't retry the run");
 }
 
 export function useReviseRun() {
   return useRunMutation(({ id, input }: { id: string; input: Record<string, unknown> }) =>
-    unwrap(api.POST("/pipelines/{run_id}/revise", { params: { path: { run_id: id } }, body: { input } })));
+    askingForRoom((room) => unwrap(api.POST("/pipelines/{run_id}/revise", {
+      params: { path: { run_id: id } }, body: { input, cap_usd: room?.cap ?? null } }))));
+}
+
+/** A take made again with these words, or `earlier`: the one before it brought back. */
+export type RedoBody = { prompt: string | null; earlier: boolean };
+
+export function useRedoStep() {
+  return useRunMutation(({ id, key, ...body }: { id: string; key: string } & RedoBody) =>
+    askingForRoom((room) => unwrap(api.POST("/pipelines/{run_id}/steps/{key}/redo", {
+      params: { path: { run_id: id, key } }, body: { ...body, cap_usd: room?.cap ?? null } }))), "Couldn't make it again");
 }
 
 export function useAnswerCheckpoint() {
   return useRunMutation(({ id, key, choice }: { id: string; key: string; choice: string }) =>
-    unwrap(api.POST("/pipelines/{run_id}/checkpoints/{key}", {
-      params: { path: { run_id: id, key } }, body: { choice } })), "Couldn't send your answer");
+    askingForRoom((room) => unwrap(api.POST("/pipelines/{run_id}/checkpoints/{key}", {
+      params: { path: { run_id: id, key } }, body: { choice, cap_usd: room?.cap ?? null } }))), "Couldn't send your answer");
 }

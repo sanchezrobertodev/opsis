@@ -1,6 +1,7 @@
 "use client";
 
-import { forwardRef, useEffect, useId, useLayoutEffect, useRef } from "react";
+import { Search, X } from "lucide-react";
+import { createContext, forwardRef, useContext, useEffect, useId, useLayoutEffect, useRef } from "react";
 import { cn } from "@/lib/cn";
 
 // ---------------------------------------------------------------- Button
@@ -13,7 +14,7 @@ const TONE = {
   ring: "ring-button text-chalk",
   quiet: "bg-raised text-chalk hover:bg-line",
   ghost: "text-muted hover:bg-raised hover:text-chalk",
-  danger: "bg-fault/15 text-fault hover:bg-fault/25",
+  danger: "bg-fault/15 text-fault hover:bg-fault/20",
 };
 const SIZE = { sm: "h-8 px-3 text-xs", md: "h-10 px-4 text-sm", lg: "h-12 px-5 text-[15px]" };
 
@@ -29,6 +30,9 @@ Button.displayName = "Button";
 
 // ---------------------------------------------------------------- Field label
 
+/** The id a `Field` gives the slider or menu inside it, so its label names it. */
+const FieldId = createContext<string | undefined>(undefined);
+
 export function Field({
   label,
   hint,
@@ -42,16 +46,53 @@ export function Field({
   children: React.ReactNode;
   aside?: React.ReactNode;
 }) {
+  const own = useId();
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex min-w-0 flex-col gap-2">
       <div className="flex items-baseline justify-between gap-3">
-        <label htmlFor={htmlFor} className="text-xs text-muted">
+        <label htmlFor={htmlFor ?? own} className="text-xs text-muted">
           {label}
         </label>
         {aside}
       </div>
-      {children}
+      <FieldId value={htmlFor ? undefined : own}>{children}</FieldId>
       {hint && <p className="text-2xs text-faint">{hint}</p>}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- Option rows
+
+const STEPS: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
+
+/** A row of options (the `role="radio"` ones in it): one Tab stop, where the arrow keys pick the next one. */
+export function OptionRow({ label, manual, children, ...rest }: {
+  label: string; className?: string; style?: React.CSSProperties; children: React.ReactNode;
+  /** The arrows only move along; Space or Enter picks. For a choice that costs money the moment it's made. */
+  manual?: boolean;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const options = () => [...ref.current!.querySelectorAll<HTMLElement>("[role=radio]:not(:disabled)")];
+  // the option the arrows have come to while the focus is here, so Shift+Tab leaves the row; else the picked one
+  const setStop = () => {
+    const all = options();
+    const stop = all.find((o) => o === document.activeElement) ?? all.find((o) => o.ariaChecked === "true") ?? all[0];
+    for (const o of all) o.tabIndex = o === stop ? 0 : -1;
+  };
+  useLayoutEffect(setStop);
+  return (
+    <div {...rest} ref={ref} role="radiogroup" aria-label={label} onFocus={setStop} onBlur={setStop} onKeyDown={(e) => {
+      const all = options();
+      const at = all.indexOf(e.target as HTMLElement);
+      const to = e.key === "Home" ? 0 : e.key === "End" ? all.length - 1
+        : STEPS[e.key] ? (at + STEPS[e.key] + all.length) % all.length : -1;
+      if (at < 0 || to < 0 || e.ctrlKey || e.metaKey || e.altKey) return;
+      e.preventDefault(); // the page would scroll
+      if (to === at) return;
+      all[to].focus();
+      if (!manual) all[to].dispatchEvent(new MouseEvent("click", { bubbles: true })); // an SVG option has no click()
+    }}>
+      {children}
     </div>
   );
 }
@@ -64,15 +105,21 @@ export function Segmented<T extends string | number>({
   onChange,
   label,
   render,
+  columns,
+  manual,
 }: {
   value: T | undefined;
   options: readonly T[];
   onChange: (v: T) => void;
   label: string;
   render?: (v: T) => React.ReactNode;
+  /** Even rows of this many, for more options than one row holds. */
+  columns?: number;
+  manual?: boolean;
 }) {
   return (
-    <div role="radiogroup" aria-label={label} className="flex flex-wrap gap-1 rounded-[var(--radius-control)] bg-bay p-1">
+    <OptionRow label={label} manual={manual} style={columns ? { gridTemplateColumns: `repeat(${columns}, 1fr)` } : undefined}
+               className={cn("gap-1 rounded-[var(--radius-control)] bg-bay p-1", columns ? "grid" : "flex flex-wrap")}>
       {options.map((opt) => {
         const selected = opt === value;
         return (
@@ -92,7 +139,7 @@ export function Segmented<T extends string | number>({
           </button>
         );
       })}
-    </div>
+    </OptionRow>
   );
 }
 
@@ -107,7 +154,7 @@ export function AspectPicker({
   onChange: (v: string) => void;
 }) {
   return (
-    <div role="radiogroup" aria-label="Aspect ratio" className="flex flex-wrap gap-1.5">
+    <OptionRow label="Aspect ratio" className="flex flex-wrap gap-1.5">
       {options.map((opt) => {
         const [w, h] = opt.split(":").map(Number);
         const scale = 18 / Math.max(w, h);
@@ -133,7 +180,7 @@ export function AspectPicker({
           </button>
         );
       })}
-    </div>
+    </OptionRow>
   );
 }
 
@@ -174,6 +221,20 @@ export function Switch({
   );
 }
 
+/** A switch with its name and what it does beside it. */
+export function Toggle({ label, hint, checked, onChange }: { label: string; hint: string; checked: boolean;
+                                                     onChange: (v: boolean) => void }) {
+  return (
+    <label className="flex items-center justify-between gap-4 text-sm">
+      <span>
+        {label}
+        <span className="block text-2xs text-faint">{hint}</span>
+      </span>
+      <Switch label={label} checked={checked} onChange={onChange} />
+    </label>
+  );
+}
+
 // ---------------------------------------------------------------- Slider
 
 export function Slider({
@@ -183,6 +244,7 @@ export function Slider({
   step = 1,
   onChange,
   id,
+  label,
   format,
 }: {
   value: number;
@@ -191,14 +253,19 @@ export function Slider({
   step?: number;
   onChange: (v: number) => void;
   id?: string;
+  /** Its name when the `Field` around it holds more than this. */
+  label?: string;
   format?: (v: number) => string;
 }) {
+  const field = useContext(FieldId);
   const pct = ((value - min) / (max - min || 1)) * 100;
   return (
     <div className="flex items-center gap-3">
       <input
-        id={id}
+        id={id ?? (label ? undefined : field)}
         type="range"
+        aria-label={label}
+        aria-valuetext={format?.(value)}
         min={min}
         max={max}
         step={step}
@@ -227,9 +294,10 @@ export function Select({
   onChange: (v: string) => void;
   id?: string;
 }) {
+  const field = useContext(FieldId);
   return (
     <select
-      id={id}
+      id={id ?? field}
       value={value}
       onChange={(e) => onChange(e.target.value)}
       className="h-10 rounded-[var(--radius-control)] border border-line-soft bg-bay px-3 text-sm text-chalk outline-none focus:border-tungsten/60"
@@ -240,6 +308,41 @@ export function Select({
         </option>
       ))}
     </select>
+  );
+}
+
+// ---------------------------------------------------------------- Search
+
+/** What to look for on the server, told a moment after the last key. It shows `value` again when that changes elsewhere
+ * (a link that clears the search), never over what's being typed. */
+export function SearchBox({ value, onSearch, label, placeholder, className }: {
+  value: string; onSearch: (q: string) => void; label: string; placeholder: string; className?: string;
+}) {
+  const box = useRef<HTMLInputElement>(null);
+  const wait = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(wait.current), []);
+  useEffect(() => {
+    if (box.current && box.current !== document.activeElement) box.current.value = value;
+  }, [value]);
+  return (
+    <label className={cn("flex h-9 items-center gap-2 rounded-[var(--radius-control)] border border-line-soft bg-bay px-3 focus-within:border-tungsten/60",
+                         className)}>
+      <Search className="size-4 shrink-0 text-faint" aria-hidden />
+      <input
+        ref={box}
+        type="search"
+        defaultValue={value}
+        maxLength={200}
+        onChange={(e) => {
+          const q = e.target.value.trim();
+          clearTimeout(wait.current);
+          wait.current = setTimeout(() => onSearch(q), 250);
+        }}
+        placeholder={placeholder}
+        aria-label={label}
+        className="min-w-0 flex-1 bg-transparent text-sm text-chalk outline-none placeholder:text-faint"
+      />
+    </label>
   );
 }
 
@@ -260,9 +363,11 @@ export function LoadMore({ query }: {
 }
 
 /** A list or page that couldn't load, said as such: never "nothing here", which during a deploy reads as lost work. */
-export function LoadFailed({ what, error, retry }: { what: string; error: unknown; retry: () => unknown }) {
+export function LoadFailed({ what, error, retry, className }: {
+  what: string; error: unknown; retry: () => unknown; className?: string;
+}) {
   return (
-    <div className="mt-20 max-w-md" role="alert">
+    <div className={cn("mt-20 max-w-md", className)} role="alert">
       <p className="type-title text-xl">Couldn&rsquo;t load {what}</p>
       <p className="mt-2 text-sm leading-relaxed text-muted">
         {error instanceof Error ? `${error.message}. ` : ""}Nothing was deleted; the studio may be restarting.
@@ -293,14 +398,17 @@ export function Dialog({
   keepOpen?: () => boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const bar = useRef<HTMLDivElement>(null);
   const pressed = useRef(false); // the last press began on the backdrop
   const titleId = useId();
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
     if (open && !el.open) {
+      // showModal focuses the first control: the dialog's own, not Close; or the one marked (e.g. the current choice)
+      if (bar.current) bar.current.inert = true;
       el.showModal();
-      // showModal focuses the first control; start on the one marked instead (e.g. the current choice)
+      if (bar.current) bar.current.inert = false;
       el.querySelector<HTMLElement>("[data-autofocus]")?.focus();
     }
     if (!open && el.open) el.close();
@@ -318,7 +426,7 @@ export function Dialog({
       // React re-dispatches a nested <dialog>'s close to every ancestor dialog; only react to our own, and not to one
       // shown again since (React's development double mount closes and reopens it)
       onClose={(e) => e.target === e.currentTarget && !e.currentTarget.open && onClose()}
-      onCancel={(e) => { if (keepOpen?.()) e.preventDefault(); }}
+      onCancel={(e) => { if (e.target === e.currentTarget && keepOpen?.()) e.preventDefault(); }}
       onPointerDown={(e) => { pressed.current = e.target === ref.current; }}
       // a click on the backdrop closes it, but not the end of a drag that began inside (selecting text past its edge)
       onClick={(e) => e.target === ref.current && pressed.current && !keepOpen?.() && onClose()}
@@ -327,17 +435,28 @@ export function Dialog({
       onKeyDown={(e) => {
         const t = e.target;
         if (e.key === "Enter" && t instanceof HTMLInputElement && t.form && !e.currentTarget.contains(t.form)) e.preventDefault();
+        // Chrome lets `cancel` hold only the first Escape; stopping the key itself holds them all
+        if (e.key === "Escape" && keepOpen && !e.defaultPrevented && (t as Element).closest("dialog") === e.currentTarget) {
+          e.preventDefault();
+          if (!keepOpen()) onClose();
+        }
       }}
       className={cn(
-        "m-auto w-[calc(100%-2rem)] rounded-[var(--radius-panel)] border border-line bg-sheet p-0 text-chalk backdrop:bg-black/60",
+        "m-auto w-[calc(100%-2rem)] scroll-pt-20 rounded-[var(--radius-panel)] border border-line bg-sheet p-0 text-chalk backdrop:bg-black/60",
         wide === "full" ? "max-w-none" : wide ? "max-w-3xl" : "max-w-md",
       )}
     >
       {open && (
-        <div className="flex flex-col gap-4 p-6">
-          <h2 id={titleId} className="type-title text-lg">
-            {title}
-          </h2>
+        <div className="flex flex-col gap-4 px-6 pb-6">
+          <div ref={bar} className="sticky top-0 z-30 -mx-6 -mb-4 flex items-start justify-between gap-4 bg-sheet px-6 pt-5 pb-4">
+            <h2 id={titleId} className="type-title min-w-0 pt-0.5 text-lg">
+              {title}
+            </h2>
+            <button type="button" aria-label="Close" onClick={() => { if (!keepOpen?.()) onClose(); }}
+                    className="-mr-2 grid size-8 shrink-0 place-items-center rounded-full text-muted hover:bg-raised hover:text-chalk">
+              <X className="size-4" aria-hidden />
+            </button>
+          </div>
           <div className="text-sm text-muted">{children}</div>
           {footer && <div className="flex justify-end gap-2 pt-2">{footer}</div>}
         </div>

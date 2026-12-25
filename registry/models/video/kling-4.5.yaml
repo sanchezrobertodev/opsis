@@ -1,0 +1,127 @@
+# yaml-language-server: $schema=../../schema/model.schema.json
+# Verified 2026-12-24: Runway's OpenAPI (kling_4_5) and fal's per-endpoint OpenAPI (kling/v4.5-preview). Not used:
+# letting the model pick the length from the prompt (it can't be priced before it runs).
+id: kling-4.5
+name: Kling 4.5 Preview
+family: kling
+vendor: kuaishou
+description: >-
+  3–45 second clips with native sound and dialogue, from text, a start and end frame, or reference pictures. A 480p
+  draft costs about a quarter as much, and the ones you keep can be finished as the same clip at 1080p.
+output_type: video
+status: preview
+license_tier: commercial_api
+tags: [cinematic, long, first-last-frame, references, audio, drafts]
+prompt: {max_chars: 22000, dialect: kling, dialogue: true}  # 52,000 characters of English, 22,000 of anything else
+aspect_ratios: &aspects ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9", "auto"]
+duration: {min: 3, max: 45, default: 5}
+
+parameters:
+  - {name: duration, label: Duration (s), type: int, min: 3, max: 45, default: 5, ui: slider, modes: [t2v, i2v, reference]}
+  - {name: resolution, label: Resolution, type: enum, options: ["480p", "1080p"], labels: {"480p": "Draft (480p)"}, default: "1080p",
+     ui: segmented, modes: [t2v, i2v, reference], help: "A draft can be finished at 1080p as the same clip. Runway keeps it two weeks, fal an hour; the take says until when."}
+  - {name: aspect_ratio, label: Aspect, type: enum, options: *aspects, default: "16:9", ui: aspect, modes: [t2v, reference],
+     help: "Auto lets the model choose the shape."}
+
+modes:
+  - id: t2v
+    label: Text to video
+    ops: [t2v]
+  - id: i2v
+    label: Image to video
+    ops: [i2v, flf2v]
+    medias:
+      - {role: start_image, kinds: [image], label: Start frame, required: true, max_mb: 30, min_side: 300, min_aspect: 0.4, max_aspect: 2.5}
+      - {role: end_image, kinds: [image], label: End frame, max_mb: 30, min_side: 300, min_aspect: 0.4, max_aspect: 2.5}
+  - id: reference
+    label: References
+    ops: [multi_ref]
+    medias:
+      - {role: image_references, kinds: [image], label: Pictures to keep, required: true, max: 9, max_mb: 30, min_side: 300,
+         min_aspect: 0.4, max_aspect: 2.5}
+  - id: finish
+    label: Finish at 1080p
+    ops: [finish]
+    prompt: none  # the draft's own prompt, frames and settings are used
+    medias:
+      - {role: draft, kinds: [video], label: Draft to finish, required: true}
+
+elements: {strategy: refs_native, ref_role: image_references, token: "@Image{n}"}
+
+routes:
+  - id: kling-4.5@runway
+    provider: runway
+    modes:
+      t2v: {endpoint: text_to_video, fixed: {model: kling_4_5}}
+      i2v: {endpoint: image_to_video, fixed: {model: kling_4_5}}
+      finish: {endpoint: text_to_video, fixed: {model: kling_4_5}}
+    map:
+      prompt: promptText
+      negative_prompt: null
+      passthrough: false
+      params:
+        duration: duration
+        resolution: {to: null}    # the hook folds resolution and aspect into `ratio`, and marks a 480p take a draft
+        aspect_ratio: {to: null}
+      media: {start_image: promptImage, end_image: _last, draft: draftTaskId}
+    transform: studio.providers.transforms.runway:drafts_and_frames
+    pricing:
+      basis: formula
+      # 6.6 credits/s for a draft, 24.6 at 1080p and to finish one, rounded up to a whole credit at $0.01.
+      formula: >-
+        ceil((round(input_video_seconds) * 246 if mode == 'finish'
+        else duration * (66 if resolution == '480p' else 246)) / 10) / 100
+      verified: 2026-12-24
+      source: https://docs.dev.runwayml.com/guides/pricing/
+    charges_on_failure: true  # Runway charges for accepted tasks that fail input moderation.
+    output:
+      path: output
+      kind: video
+      draft: {when: {resolution: "480p"}, id: id, days: 14}  # the finished task's own id
+
+  - id: kling-4.5@fal
+    provider: fal
+    modes:
+      t2v: {endpoint: kling/v4.5-preview/text-to-video}
+      i2v: {endpoint: kling/v4.5-preview/image-to-video}
+      reference: {endpoint: kling/v4.5-preview/reference-to-video}
+      finish: {endpoint: kling/v4.5-preview/draft-to-video}
+    map:
+      negative_prompt: null
+      media: {start_image: start_image_url, end_image: end_image_url, image_references: image_urls, draft: draft_id}
+    pricing:
+      basis: formula
+      formula: >-
+        0.246 * round(input_video_seconds) if mode == 'finish'
+        else {'480p': 0.066, '1080p': 0.246}[resolution] * duration
+      verified: 2026-12-24
+      source: https://fal.ai/models/kling/v4.5-preview/text-to-video
+    output:
+      path: video.url
+      kind: video
+      # its page says 14 days, its answer an hour (live, 2026-12-25)
+      draft: {when: {resolution: "480p"}, id: draft_id, until: draft_expires_at, days: 0.04}
+
+examples:
+  - name: draft_smoke
+    mode: t2v
+    prompt: A robin lands on a windowsill and chirps twice.
+    params: {duration: 3, resolution: "480p"}
+    smoke: true
+    expect: {cost_usd_range: [0.19, 0.21]}
+  - name: i2v_1080p
+    mode: i2v
+    prompt: The lighthouse lamp flares to life as the storm rolls in.
+    params: {duration: 5}
+    media: {start_image: "fixture:images/keyframe.png"}
+    expect: {cost_usd_range: [1.22, 1.24]}
+  - name: reference
+    mode: reference
+    prompt: The person in @Image1 walks along the pier at dawn.
+    params: {duration: 5, resolution: "480p"}
+    media: {image_references: ["fixture:images/keyframe.png"]}
+    expect: {cost_usd_range: [0.32, 0.34]}
+  - name: finish
+    mode: finish
+    media: {draft: "fixture:videos/clip_3s_720p.mp4"}
+    expect: {cost_usd_range: [0, 0.75]}

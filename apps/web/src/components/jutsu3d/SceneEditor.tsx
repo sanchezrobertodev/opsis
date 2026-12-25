@@ -11,11 +11,12 @@ import {
   addObject, duplicateObject, evaluate, KIND_LABEL, keyObject, loadScene, newObject, type ObjectKind, patchObject, redo,
   removeObject, type SceneDoc, type SceneObject, trackOf, type Transform, undo, useSaveScene, useScene, useSceneProject,
 } from "@/lib/jutsu3d";
-import { Button, Segmented } from "@/components/ui/controls";
+import { Button, LoadFailed, Segmented } from "@/components/ui/controls";
 import { HistoryDialog } from "@/components/cinema/Editor";
 import { AddModel, AddWorld } from "./AddModel";
+import { RigJobs } from "./AnimationEditor";
 import { Properties } from "./Properties";
-import { Timeline } from "./Timeline";
+import { dropKey, Timeline } from "./Timeline";
 import { type GizmoMode, Viewport, type ViewportHandle } from "./Viewport";
 
 const SAVE_AFTER_MS = 1200;
@@ -26,11 +27,12 @@ const ASPECT: Record<SceneDoc["settings"]["aspect_ratio"], string> = {
 
 /** The 3D blocking editor: a scene of primitives, figures, lights and cameras, keyframed over time. */
 export function SceneEditor({ id }: { id: string }) {
-  const { data: project, isLoading, refetch } = useSceneProject(id);
+  const { data: project, isLoading, error, refetch } = useSceneProject(id);
   const save = useSaveScene(id);
   const doc = useScene((s) => s.doc);
   const selected = useScene((s) => s.selected);
   const select = useScene((s) => s.select);
+  const loads = useScene((s) => s.loads);
   const canUndo = useStore(useScene.temporal, (s) => s.pastStates.length > 0);
   const canRedo = useStore(useScene.temporal, (s) => s.futureStates.length > 0);
   const [title, setTitle] = useState<string | null>(null);
@@ -45,6 +47,7 @@ export function SceneEditor({ id }: { id: string }) {
   const loadedFor = useRef<string | null>(null);
   const saved = useRef<SceneDoc | null>(null);
   const handle = useRef<ViewportHandle | null>(null);
+  const tabbed = useRef(false); // what has the focus was reached with the keyboard
 
   // the server's document becomes the scene once per open; after that the editor owns it
   useEffect(() => {
@@ -91,6 +94,13 @@ export function SceneEditor({ id }: { id: string }) {
     return () => cancelAnimationFrame(raf);
   }, [playing, doc]);
 
+  // asked as the focus arrives: once a key is down, a button clicked with the mouse is :focus-visible too
+  useEffect(() => {
+    const onFocus = (e: FocusEvent) => { tabbed.current = (e.target as Element).matches(":focus-visible"); };
+    document.addEventListener("focusin", onFocus);
+    return () => document.removeEventListener("focusin", onFocus);
+  }, []);
+
   // keyboard shortcuts
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -108,7 +118,11 @@ export function SceneEditor({ id }: { id: string }) {
       else if (k === "e") setMode("rotate");
       else if (k === "r") setMode("scale");
       else if (k === "c") setLook((v) => (v === "free" ? "camera" : "free"));
-      else if (k === " ") { e.preventDefault(); setPlaying((p) => !p); }
+      else if (k === " ") {
+        if (tabbed.current && el?.matches("button, a, summary")) return; // Space presses it
+        e.preventDefault();
+        setPlaying((p) => !p);
+      }
       else if (k === "k" && sel) keyAt(sel);
       else if ((k === "delete" || k === "backspace") && sel) removeObject(sel);
       else if (k === "escape") useScene.getState().select(null);
@@ -118,6 +132,9 @@ export function SceneEditor({ id }: { id: string }) {
   });
 
   if (isLoading) return null;
+  if (!project && !(error instanceof ApiError && error.status === 404)) {
+    return <div className="p-6"><LoadFailed what="this scene" error={error} retry={refetch} /></div>;
+  }
   if (!project) return <div className="p-6 text-sm text-muted">This scene doesn&rsquo;t exist or was removed.</div>;
   if (!doc) return null;
 
@@ -142,8 +159,9 @@ export function SceneEditor({ id }: { id: string }) {
 
   const status = save.isPending ? "Saving…" : !dirty ? `Saved, version ${project.version}` : held ? "Not saved" : "Unsaved changes";
   const current = doc.objects.find((o) => o.id === selected) ?? null;
+  const keyHere = current && trackOf(doc, current.id)?.keys.find((k) => Math.abs(k.t - time) < 1e-3);
   return (
-    <div className="flex h-full flex-col">
+    <div className="flex h-full flex-col max-lg:overflow-y-auto">
       <div className="flex flex-wrap items-center gap-3 border-b border-line-soft px-5 py-2.5">
         <input value={title ?? project.title} onChange={(e) => setTitle(e.target.value)} aria-label="Scene title" maxLength={200}
                className="type-title min-w-64 flex-1 bg-transparent text-lg outline-none" />
@@ -161,8 +179,8 @@ export function SceneEditor({ id }: { id: string }) {
         <Button size="sm" tone="ghost" onClick={() => setHistory(true)}><History className="size-4" aria-hidden /> History</Button>
       </div>
 
-      <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[210px_minmax(0,1fr)_300px]">
-        <aside className="flex min-h-0 flex-col gap-4 overflow-y-auto border-b border-line-soft p-4 scrollbar-quiet lg:border-b-0 lg:border-r">
+      <div className="grid grid-cols-1 lg:min-h-0 lg:flex-1 lg:grid-cols-[210px_minmax(0,1fr)_300px]">
+        <aside className="flex flex-col gap-4 border-line-soft p-4 scrollbar-quiet max-lg:border-t lg:min-h-0 lg:overflow-y-auto lg:border-r">
           <section aria-label="Add" className="grid grid-cols-2 gap-1.5">
             {ADD.map((k) => (
               <button key={k} type="button" onClick={() => addObject(newObject(k))}
@@ -198,14 +216,15 @@ export function SceneEditor({ id }: { id: string }) {
               </div>
             ))}
           </section>
-          <p className="mt-auto text-2xs leading-relaxed text-faint">
+          <p className="mt-auto text-2xs leading-relaxed text-faint pointer-coarse:hidden">
             W move, E rotate, R scale, C camera view, K key at the playhead, Space play, Ctrl+Z undo, Ctrl+D duplicate,
             Delete remove.
           </p>
         </aside>
 
-        <div className="flex min-h-0 flex-col">
-          <div className="relative grid min-h-0 min-w-0 flex-1 place-items-center overflow-hidden bg-black/40 [container-type:size]">
+        {/* in a narrow window the page is one scroll that starts with the scene */}
+        <div className="flex flex-col max-lg:order-first lg:min-h-0">
+          <div className="relative grid min-w-0 place-items-center overflow-hidden bg-black/40 [container-type:size] max-lg:h-[50dvh] lg:min-h-0 lg:flex-1">
             {/* through the camera: the largest box of the shot's shape that fits (width capped by height x ratio) */}
             <div className="relative h-full w-full"
                  style={look === "camera" ? { aspectRatio: ASPECT[doc.settings.aspect_ratio], height: "auto",
@@ -222,16 +241,20 @@ export function SceneEditor({ id }: { id: string }) {
               <Button size="sm" tone="ghost" onClick={() => current && keyAt(current.id)} disabled={!current}>
                 Key {current ? current.name : "the selection"}
               </Button>
+              {keyHere && (
+                <Button size="sm" tone="ghost" onClick={() => dropKey(current.id, keyHere.t)}>Remove this key</Button>
+              )}
             </div>
             <Timeline doc={doc} time={time} selected={selected} onTime={(t) => { setPlaying(false); setTime(t); }} />
           </div>
         </div>
 
-        <aside className="min-h-0 overflow-y-auto border-t border-line-soft p-4 scrollbar-quiet lg:border-t-0 lg:border-l">
+        <aside className="border-t border-line-soft p-4 scrollbar-quiet lg:min-h-0 lg:overflow-y-auto lg:border-t-0 lg:border-l">
           <Properties doc={doc} object={current ? evaluate(current, trackOf(doc, current.id), time) : null}
                       onPose={setPose} handleRef={handle} projectId={id} />
         </aside>
       </div>
+      <RigJobs key={loads} projectId={id} saved={project.document as SceneDoc} />
       <AddModel open={adding === "model"} onClose={() => setAdding(null)} />
       <AddWorld open={adding === "world"} onClose={() => setAdding(null)} />
       <HistoryDialog id={id} open={history} onClose={() => setHistory(false)}

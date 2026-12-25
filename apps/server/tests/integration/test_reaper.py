@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import time
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import text
 
@@ -13,7 +13,7 @@ from studio.db.session import session_scope
 from studio.providers.common import results_root
 from studio.storage.local import get_storage
 from studio.worker.app import app
-from studio.worker.tasks.maintenance import reap
+from studio.worker.tasks.maintenance import reap, stop_restored_work
 from studio.worker.tasks.pipeline import defer_advance
 
 
@@ -109,3 +109,69 @@ async def test_leftover_temp_files_are_swept_after_a_day(db, in_memory_queue):
     assert not old_file.exists() and not old_dir.exists() and fresh.exists() and rendering.exists()
     fresh.unlink()
     rendering.rmdir()
+
+
+async def test_a_restored_database_doesnt_pay_again_for_what_it_had_under_way(db, in_memory_queue):
+    """A dump holds the takes that waited and the runs that were going then; most have been made and paid for since."""
+    from studio.config import get_settings
+    from studio.db.models import (
+        Asset,
+        Generation,
+        PipelineRun,
+        PipelineStep,
+        Post,
+        PostStatus,
+        RunStatus,
+        StepKind,
+        StepStatus,
+    )
+    from studio.domain.enums import AssetKind, AssetSource, AssetStatus, GenStatus
+    from studio.ops.backups import RESTORED
+
+    owner = get_settings().owner_user_id
+    async with session_scope() as s:
+        going, asking, retried = (PipelineRun(user_id=owner, recipe="sequence", title=t, input={}, status=st)
+                                  for t, st in (("going", RunStatus.running), ("asking", RunStatus.waiting),
+                                                ("retried", RunStatus.running)))
+        queued, sent = (Generation(user_id=owner, model_id="kling-4.0", mode="t2v", output_type="video", status=st,
+                                   request={"prompt": "x"}) for st in (GenStatus.queued, GenStatus.in_progress))
+        s.add_all([going, asking, retried, queued, sent])
+        await s.flush()
+        restored = datetime.now(UTC)
+        retried.updated_at = restored + timedelta(seconds=5)
+        later = Generation(user_id=owner, model_id="kling-4.0", mode="t2v", output_type="video", request={"prompt": "x"},
+                           status=GenStatus.queued, created_at=restored + timedelta(seconds=5))
+        s.add(later)
+        writing, take = (PipelineStep(run_id=going.id, key=k, kind=k2, label=k, status=StepStatus.running, input={},
+                                      input_hash="x", generation_id=g)
+                         for k, k2, g in (("script", StepKind.llm, None), ("shot", StepKind.generate, sent.id)))
+        film = Asset(user_id=owner, kind=AssetKind.video, status=AssetStatus.ready, source=AssetSource.upload,
+                     mime="video/mp4", storage_key="x")
+        s.add_all([writing, take, film])
+        await s.flush()
+        post = Post(user_id=owner, asset_id=film.id, mock=False, title="x", description="", tags=[], privacy="private",
+                    made_for_kids=False, synthetic=True, size=9, sent=4, tries=0, session_url="https://upload.example/1")
+        s.add(post)
+        name = (await s.execute(text("SELECT current_database()"))).scalar_one()
+
+    async def now() -> list:
+        async with session_scope() as s:
+            return [(await s.get(type(row), row.id)).status for row in (going, asking, retried, queued, sent, writing, take, later,
+                                                                          post)]
+
+    before = await now()
+    await stop_restored_work()  # an ordinary start leaves everything be
+    assert await now() == before
+    async with session_scope() as s:
+        await s.execute(text(f'COMMENT ON DATABASE "{name}" IS \'{RESTORED}{restored.isoformat()}\''))
+    await stop_restored_work()
+    after = [RunStatus.failed, RunStatus.waiting, RunStatus.running, GenStatus.canceled, GenStatus.in_progress, StepStatus.canceled,
+             StepStatus.running, GenStatus.queued, PostStatus.unknown]
+    # a take already at its provider is still followed to its result; one asked for since the restore isn't touched
+    assert await now() == after
+    async with session_scope() as s:
+        assert "restored from a backup" in (await s.get(PipelineRun, going.id)).error
+        assert (await s.execute(text("SELECT shobj_description(oid, 'pg_database') FROM pg_database "
+                                     "WHERE datname = current_database()"))).scalar_one() is None  # once only
+        (await s.get(Generation, later.id)).status = GenStatus.canceled  # nothing a later test's reaper would send
+        await s.delete(await s.get(Post, post.id))

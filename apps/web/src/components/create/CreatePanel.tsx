@@ -5,15 +5,15 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronDown } from "lucide-react";
 import { useId, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { api, ApiError, isActive, type ModelSummary, noRouteReason, unwrap } from "@/lib/api";
+import { api, ApiError, type ModelSummary, noRouteReason, unwrap } from "@/lib/api";
 import { cn, usd } from "@/lib/cn";
 import { useDraft } from "@/lib/draft";
 import { useElements } from "@/lib/elements";
 import { useDebounced } from "@/lib/hooks";
 import { mentionsIn, picturedMentions } from "@/lib/mentions";
-import { type CreateBody, useBudget, useCreateGeneration, useGenerations, useModel } from "@/lib/queries";
+import { type CreateBody, useBudget, useCreateGeneration, useModel, useRendering } from "@/lib/queries";
 import { KINDS, modeMatches, modelFor, type StudioKind } from "@/lib/studioKinds";
-import { Button, Dialog, Field, Segmented, Select } from "@/components/ui/controls";
+import { Button, Dialog, Field, LoadFailed, Segmented, Select } from "@/components/ui/controls";
 import { CompareDialog, StylesDialog } from "./CompareDialog";
 import { CostPanel } from "./CostPanel";
 import { KeyframeHint } from "./KeyframeHint";
@@ -34,10 +34,11 @@ const PLACEHOLDER: Partial<Record<StudioKind, string>> = {
  * The shared Create form. `models` is already narrowed to the studio; `ops` narrows which of a model's modes
  * show (Create video shows generation modes, Edit video only the chosen edit).
  */
-export function CreatePanel({ studio, models, ops = KINDS[studio].ops }: {
+export function CreatePanel({ studio, models, ops = KINDS[studio].ops, header }: {
   studio: StudioKind;
   models: ModelSummary[];
   ops?: string[];
+  header?: React.ReactNode;
 }) {
   const draft = useDraft((s) => s[studio]);
   const setDraft = useDraft((s) => s.set);
@@ -47,11 +48,9 @@ export function CreatePanel({ studio, models, ops = KINDS[studio].ops }: {
 
   const preferred = KINDS[studio].preferred;
   const modelId = (draft.modelId && modelFor(models, draft.modelId)?.id) || defaultModel(models, preferred);
-  const { data: model } = useModel(modelId);
+  const { data: model, error: modelError, refetch: reloadModel } = useModel(modelId);
   const { data: elements } = useElements();
-  // the ring on Generate turns while anything renders (same query as the top bar's count)
-  const { data: gens } = useGenerations();
-  const rendering = gens?.items.some((g) => isActive(g.status)) ?? false;
+  const rendering = useRendering() > 0; // the ring on Generate turns meanwhile
 
   const modes = model ? (model.modes.filter((m) => modeMatches(m, ops)).length
     ? model.modes.filter((m) => modeMatches(m, ops))
@@ -123,7 +122,8 @@ export function CreatePanel({ studio, models, ops = KINDS[studio].ops }: {
   const [showCompiled, setShowCompiled] = useState(false);
   const compileBody = useDebounced(
     showCompiled && body
-      ? { model_id: body.model_id, mode: body.mode, media: body.media, prompt: body.prompt, direction: body.direction ?? null }
+      ? { model_id: body.model_id, mode: body.mode, media: body.media, prompt: body.prompt, params: body.params,
+          direction: body.direction ?? null }
       : null,
     400,
   );
@@ -195,7 +195,16 @@ export function CreatePanel({ studio, models, ops = KINDS[studio].ops }: {
   }
 
   if (!model || !mode) {
-    return <div className="p-5 text-sm text-muted">Loading models…</div>;
+    return ( // drawn like the form below, so the header stays put (and keeps the focus) while a model loads
+      <form className="flex h-full flex-col">
+        <div className="flex-1 space-y-6 overflow-y-auto p-5 scrollbar-quiet">
+          {header}
+          {!model && modelError
+            ? <LoadFailed what="the model" error={modelError} retry={reloadModel} className="mt-0" />
+            : <p className="text-sm text-muted">Loading models…</p>}
+        </div>
+      </form>
+    );
   }
 
   const drawn = params.filter((p) => p.type === "paths" && isVisible(p, values));
@@ -218,6 +227,7 @@ export function CreatePanel({ studio, models, ops = KINDS[studio].ops }: {
       }}
     >
       <div className="flex-1 space-y-6 overflow-y-auto p-5 scrollbar-quiet">
+        {header}
         <ModelPicker
           models={models}
           value={model.id}
@@ -262,6 +272,7 @@ export function CreatePanel({ studio, models, ops = KINDS[studio].ops }: {
             mode={mode.id}
             direction={body?.direction ?? null}
             value={draft.prompt}
+            current={() => useDraft.getState()[studio].prompt}
             onChange={(prompt) => setDraft(studio, { prompt })}
             onSubmit={() => void submit()}
             placeholder={PLACEHOLDER[studio]}

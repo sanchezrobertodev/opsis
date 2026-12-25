@@ -9,7 +9,7 @@ from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from sqlalchemy import delete, select, text
+from sqlalchemy import delete, select, text, update
 
 from studio.db.models import (
     Generation,
@@ -17,6 +17,8 @@ from studio.db.models import (
     JobEvent,
     PipelineRun,
     PipelineStep,
+    Post,
+    PostStatus,
     RunStatus,
     StepKind,
     StepStatus,
@@ -24,7 +26,9 @@ from studio.db.models import (
 from studio.db.session import session_scope
 from studio.domain import fsm
 from studio.domain.enums import AttemptStatus, ErrorClass, GenStatus
+from studio.domain.posts import GOING
 from studio.domain.removal import retry_purges
+from studio.ops.backups import RESTORED
 from studio.providers.common import results_root
 from studio.storage.local import get_storage
 from studio.worker.app import Q_MAINT, app
@@ -36,6 +40,7 @@ from studio.worker.tasks.generation import (
     defer_submit,
 )
 from studio.worker.tasks.pipeline import defer_advance
+from studio.worker.tasks.posts import defer_post
 
 log = logging.getLogger(__name__)
 
@@ -45,6 +50,8 @@ STALE_POLL = timedelta(minutes=2)
 STUCK_SUBMIT = timedelta(seconds=PREPARE_TIMEOUT_S + SUBMIT_TIMEOUT_S + 120)
 STALE_INGEST = timedelta(minutes=5)
 STALE_RUN = timedelta(minutes=2)
+# longer than a piece of a video takes to go to YouTube, and than the wait between looks at one that's there
+STALE_POST = timedelta(minutes=10)
 EVENT_RETENTION = timedelta(days=7)
 ABANDONED_RENDER = timedelta(days=1)
 # work files of an upload or a local op whose process was killed mid-way (a deploy, a crash): each removes its own
@@ -53,6 +60,40 @@ TEMP_LEFTOVER = timedelta(days=1)
 # a synchronous provider's parked result (ResultStore): ingest copied it into the library long ago, and no job runs
 # anywhere near this long (the longest route timeout is 2 h)
 PARKED_RESULT = timedelta(days=2)
+STOPPED_BY_RESTORE = ("stopped: the database was restored from a backup, and this may have been made since. Check what "
+                      "you have, then retry only what's missing")
+
+
+async def stop_restored_work() -> None:
+    """Run before the queue starts. A database just put back from a dump (`backups.replace` marks it) still has the
+    takes that waited and the runs that were going when it was dumped, and most were made and paid for since: stop
+    them, so only what the user retries is paid for. Takes already at a provider are still followed to their result, and
+    anything made since the restore (by an older version that doesn't look at the mark) is left alone. A video that was on
+    its way to YouTube has most likely arrived since, so it isn't sent again either."""
+    async with session_scope() as s:
+        name, mark = (await s.execute(text(
+            "SELECT datname, shobj_description(oid, 'pg_database') FROM pg_database "
+            "WHERE datname = current_database()"))).one()
+        if not (mark or "").startswith(RESTORED):
+            return
+        at = datetime.fromisoformat(mark.removeprefix(RESTORED))
+        runs = (await s.execute(select(PipelineRun).where(  # not one retried or answered since
+            PipelineRun.status == RunStatus.running, PipelineRun.updated_at < at).with_for_update())).scalars().all()
+        for run in runs:
+            run.status, run.error, run.finished_at = RunStatus.failed, STOPPED_BY_RESTORE, datetime.now(UTC)
+            for step in (await s.execute(select(PipelineStep).where(  # its takes settle into theirs, as below
+                    PipelineStep.run_id == run.id, PipelineStep.kind != StepKind.generate,
+                    PipelineStep.status == StepStatus.running))).scalars():
+                step.status, step.finished_at = StepStatus.canceled, run.finished_at
+        takes = (await s.execute(select(Generation).where(Generation.status == GenStatus.queued,
+                                                          Generation.created_at < at).with_for_update())).scalars().all()
+        for gen in takes:
+            await fsm.transition(s, gen, GenStatus.canceled, error=(ErrorClass.internal, STOPPED_BY_RESTORE))
+        await s.execute(update(Post).where(Post.status == PostStatus.uploading, Post.created_at < at).values(
+            status=PostStatus.unknown, session_url=None, note="it was on its way when the backup this studio was restored "
+            "from was made; look in YouTube Studio before you post it again"))
+        await s.execute(text(f'COMMENT ON DATABASE "{name}" IS NULL'))
+    log.warning("this database was restored from a dump: stopped %d runs and %d waiting takes", len(runs), len(takes))
 
 
 @app.periodic(cron="* * * * *")
@@ -62,7 +103,7 @@ async def maint_reap(timestamp: int) -> None:
 
 
 async def reap(now: datetime) -> dict[str, int]:
-    counts = {"resubmitted": 0, "repolled": 0, "unknown": 0, "reingested": 0, "runs": 0, "capped": 0}
+    counts = {"resubmitted": 0, "repolled": 0, "unknown": 0, "reingested": 0, "runs": 0, "capped": 0, "posts": 0}
     async with session_scope() as s:
         # API committed `queued` but died before deferring, or a deferred job was lost
         queued = (await s.execute(select(Generation.id).where(
@@ -119,6 +160,9 @@ async def reap(now: datetime) -> dict[str, int]:
                                         Generation.status.in_([GenStatus.succeeded, GenStatus.failed,
                                                                GenStatus.canceled])))).scalars().all()
 
+        posts = (await s.execute(select(Post.id).where(
+            Post.status.in_(GOING), Post.updated_at < now - STALE_POST))).scalars().all()
+
         await s.execute(delete(JobEvent).where(JobEvent.created_at < now - EVENT_RETENTION))
         # advances deferred while `defer_advance` still set a `run:` lock wait forever behind a killed worker's
         # `doing` one, and keep the run's queueing lock, so no new advance can queue
@@ -142,6 +186,9 @@ async def reap(now: datetime) -> dict[str, int]:
     for rid in runs:
         await defer_advance(rid)
         counts["runs"] += 1
+    for pid in posts:
+        await defer_post(pid)
+        counts["posts"] += 1
     # frames of a 3D render that was never finished (the tab closed): `/finish` removes the rest
     tmp = get_storage().temp_dir()
     counts["renders"] = _sweep((tmp / "renders").glob("*"), now - ABANDONED_RENDER)

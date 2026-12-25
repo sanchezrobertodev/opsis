@@ -182,6 +182,8 @@ class CompileIn(ApiModel):
     direction: ShotDirection | None = None
     mode: str | None = Field(None, description="Resolve @mentions as this mode would (reference slots, tokens)")
     media: list[MediaInput] = []
+    params: dict[str, Any] = Field({}, description="A studio model's choices (Cinema Studio's engine, era, lens) that "
+                                                   "end up in the prompt")
 
 
 class CompileOut(ApiModel):
@@ -292,6 +294,7 @@ class ValidationProblem(ApiModel):
     code: Literal["invalid_request"] = "invalid_request"
     errors: list[str]
     candidates: list[CandidateOut] = []
+    needs_cap_usd: float | None = Field(None, description="Refused for the run's cap alone: the cap it would need")
 
 
 class ConfirmationProblem(ApiModel):
@@ -319,6 +322,7 @@ class BudgetOut(ApiModel):
     daily_cap_usd: float
     monthly_cap_usd: float
     confirm_over_usd: float
+    default_run_cap_usd: float = Field(description="Most a run may spend unless it's started with another cap")
     live_enabled: bool
     provider_mode: Literal["mock", "mixed", "live"] = Field(description="In effect: the Settings switch within .env's")
     provider_modes: list[str] = Field(description="What the switch may choose: PROVIDER_MODE in .env and safer")
@@ -411,10 +415,16 @@ class SpendHistoryOut(ApiModel):
     by_provider: list[SpendBreakdown] = Field(description="This month's charges per provider")
 
 
+class PhoneSettings(ApiModel):
+    url: str = Field("", max_length=500, description="Where messages about runs are posted, e.g. an ntfy topic's address; "
+                                                       "empty: none are sent")
+
+
 class BudgetUpdate(ApiModel):
     daily_cap_usd: float | None = Field(None, ge=0)
     monthly_cap_usd: float | None = Field(None, ge=0)
     confirm_over_usd: float | None = Field(None, ge=0)
+    default_run_cap_usd: float | None = Field(None, ge=0)
     live_enabled: bool | None = None
     provider_mode: Literal["mock", "mixed", "live"] | None = Field(None, description="Within PROVIDER_MODE in .env")
     llm_mode: Literal["mock", "live"] | None = Field(None, description="Within LLM_MODE in .env")
@@ -608,11 +618,14 @@ class StepOut(ApiModel):
     error: str | None
     output: dict[str, Any]
     options: list[dict[str, Any]] = Field(default_factory=list, description="Checkpoint choices")
+    prompt: str | None = Field(None, description="What its take was asked for: a picture's description, a line to say")
     generation_id: uuid.UUID | None
     generation_status: str | None = None
     progress: float | None = None
     held: bool = False  # its take was stopped while its send may have gone through: money held until marked checked
     assets: list[AssetOut] = []
+    earlier: AssetOut | None = Field(None, description="The take before this one: what it replaces while it's made, then "
+                                                          "what `redo` with `earlier` brings back")
     started_at: datetime | None
     finished_at: datetime | None
 
@@ -637,12 +650,29 @@ class RunSummary(ApiModel):
 class RunOut(RunSummary):
     input: dict[str, Any]
     output: dict[str, Any]
+    output_current: bool = Field(description="False while the output is how it was before a change to the run")
+    files: dict[str, AssetOut] = Field(description="What comes with the output, by what it is: `master` (without what was "
+                                                   "burned in), `captions`, `thumbnail`")
     steps: list[StepOut]
+
+
+class RunRetry(ApiModel):
+    cap_usd: float | None = Field(None, ge=0, description="Most the run may spend in all from now on; its cap stays if unset")
 
 
 class RunRevise(ApiModel):
     input: dict[str, Any]
+    cap_usd: float | None = Field(None, ge=0, description="Most the run may spend in all from now on; its cap stays if unset")
+
+
+class StepRedo(ApiModel):
+    prompt: str | None = Field(None, max_length=20_000, description="Other words for it (a picture's description, a line "
+                                                                    "to say); the same as now if unset")
+    earlier: bool = Field(False, description="Go back to the take before this one instead: free, with all that was made "
+                                             "from it")
+    cap_usd: float | None = Field(None, ge=0, description="Most the run may spend in all from now on; its cap stays if unset")
 
 
 class CheckpointAnswer(ApiModel):
     choice: str
+    cap_usd: float | None = Field(None, ge=0, description="Most the run may spend in all from now on; its cap stays if unset")

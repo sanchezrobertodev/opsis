@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { test } from "node:test";
 import type { Asset } from "./api.ts";
 import type { CinemaDoc } from "./cinema.ts";
-import { cutOf, exportInput, placeSounds, sequence, soundFrames, toFrames } from "./cut.ts";
+import { cutOf, exportInput, placeSounds, sequence, soundFrames, speechOf, toFrames } from "./cut.ts";
 
 // Films (random ones, from a seeded generator, and a few made by hand) with the preview's plan of each. The export's
 // side, apps/server/tests/unit/test_cut_parity.py, checks it lays the same films out alike. After a deliberate change
@@ -29,7 +29,8 @@ function previewOf(c: Case) {
                                  start: e.start, trimFrom: e.trimFrom, trimBefore: toFrames(e.trimFrom) })),
     placed: placed.map((s) => s.id), // the export's sounds, in its order
     sounds,
-    export: entries.length ? exportInput("00000000-0000-0000-0000-000000000001", "Parity", c.doc, entries) : null,
+    export: entries.length ? exportInput("00000000-0000-0000-0000-000000000001", "Parity", c.doc, entries,
+                                         speechOf(cutOf(c.doc), entries, [])) : null,
   };
 }
 

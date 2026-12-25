@@ -31,6 +31,7 @@ class Style(_Strict):
     label: str
     summary: str
     prompt: str
+    lifelike: bool = Field(False, description="Could be taken for real footage")
     caption: CaptionLook = CaptionLook()
 
 
@@ -40,7 +41,8 @@ class FacelessCatalog(_Strict):
     @property
     def styles(self) -> list[Style]:
         """The library's styles with a caption look, by category then label (the library's order)."""
-        return [Style(id=s.id, label=s.label, summary=s.summary, prompt=s.prompt, caption=s.caption)
+        return [Style(id=s.id, label=s.label, summary=s.summary, prompt=s.prompt, lifelike=s.category == "photo",
+                      caption=s.caption)
                 for s in get_library().styles if s.caption]
 
     def theme(self, theme_id: str) -> Theme | None:

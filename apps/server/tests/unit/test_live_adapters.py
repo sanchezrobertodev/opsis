@@ -592,6 +592,16 @@ async def test_runpod_comfy_sends_the_rendered_workflow_and_prices_run_time(wan_
     assert dest.read_bytes() == b"mp4-bytes" and mime == "video/mp4"
 
 
+def test_a_prompt_that_starts_with_data_isnt_taken_for_a_file():
+    from studio.providers.runpod_comfy import _to_file
+
+    files: list[dict[str, str]] = []
+    assert [_to_file(p, files) for p in ("data: neon city, rain", "data:")] == ["data: neon city, rain", "data:"]
+    assert not files
+    assert _to_file("data:image/png;base64,iVBO", files) == files[0]["name"] and files[0]["name"].endswith(".png")
+    assert files[0]["data"] == "iVBO"
+
+
 @respx.mock
 async def test_runpod_comfy_failures_still_report_gpu_time(wan_core, monkeypatch):
     respx.get(f"{RP}/ep1/status/j2").respond(200, json={
@@ -642,6 +652,49 @@ async def test_runpod_comfy_gives_big_results_an_upload_slot_and_ingests_from_it
                                                                headers={"content-type": "video/mp4"})
     dest = tmp_path / "o.mp4"
     assert await wan_core.download(route(), out, dest, tmp_path) == "video/mp4" and dest.read_bytes() == b"big-mp4"
+
+
+@respx.mock
+async def test_runpod_comfy_finds_a_forgotten_jobs_result_in_its_upload_slot(wan_core, tmp_path, monkeypatch):
+    """RunPod keeps a job for 30 minutes, fal its file for a day: a computer asleep in between still gets the clip."""
+    monkeypatch.setattr(get_settings(), "fal_key", "fal-key")
+    url = "https://v3b.fal.media/files/up/late.mp4"
+    respx.post(url__startswith="https://rest.fal.ai/storage/upload/initiate").respond(200, json={
+        "upload_url": "https://v3b.fal.media/files/up/slot?signature=s", "file_url": url})
+    respx.get(ENDPOINT).respond(200, json={"workers": {"min": 0, "max": 1}})
+    respx.post(f"{RP}/ep1/run").respond(200, json={"id": "j8", "status": "IN_QUEUE"})
+    job = (await wan_core.submit(route(endpoint="t"), "t", {"prompt": "a fox"}, client_ref="c1")).job_id
+    assert all(b"signature" not in f.read_bytes() for f in wan_core.store.root.rglob("*") if f.is_file())
+    respx.get(f"{RP}/ep1/status/j8").respond(404)
+
+    file = respx.get(url).respond(404)  # it never uploaded one: still a job for a human to check
+    with pytest.raises(ProviderError, match="RunPod dashboard"):
+        await wan_core.poll(route(), job)
+    file.respond(200, content=b"late-mp4", headers={"content-type": "video/mp4"})
+    done = await wan_core.poll(route(), job)
+    assert done.status == "succeeded" and not done.usage  # its price stays the estimate
+    dest = tmp_path / "late.mp4"
+    assert await wan_core.download(route(), done.outputs[0], dest, tmp_path) == "video/mp4"
+    assert dest.read_bytes() == b"late-mp4"
+
+
+@respx.mock
+async def test_runpod_comfy_never_guesses_which_output_a_forgotten_job_left_where(wan_core, tmp_path, monkeypatch):
+    """The worker fills several slots by size, not in the template's order: a human checks such a job, as before."""
+    monkeypatch.setattr(get_settings(), "fal_key", "fal-key")
+    both = (tmp_path / "t.map.yaml").read_text() + "  - {node: '2', kind: image}\n"
+    (tmp_path / "t.map.yaml").write_text(both)
+    url = "https://v3b.fal.media/files/up/one.bin"
+    respx.post(url__startswith="https://rest.fal.ai/storage/upload/initiate").respond(200, json={
+        "upload_url": "https://v3b.fal.media/files/up/slot?signature=s", "file_url": url})
+    respx.get(ENDPOINT).respond(200, json={"workers": {"min": 0, "max": 1}})
+    respx.post(f"{RP}/ep1/run").respond(200, json={"id": "j9", "status": "IN_QUEUE"})
+    res = await wan_core.submit(route(endpoint="t"), "t", {"prompt": "a fox"}, client_ref="c1")
+    assert res.raw["upload_slots"] == 2
+    respx.get(f"{RP}/ep1/status/j9").respond(404)
+    respx.get(url).respond(200, content=b"which one?")
+    with pytest.raises(ProviderError, match="RunPod dashboard"):
+        await wan_core.poll(route(), res.job_id)
 
 
 @respx.mock
@@ -843,6 +896,33 @@ def test_route_outputs_need_the_main_file():
     out = route_outputs({"a": {"url": "https://x/a.png"}, "b": {"url": "https://x/b.glb"}}, spec)
     assert [(o.index, o.kind, o.meta) for o in out] == [(0, "image", {"projection": "equirectangular"}),
                                                         (1, "model3d", {})]
+
+
+def test_a_drafts_id_and_date_come_with_its_clip():
+    from datetime import UTC, datetime
+
+    from studio.providers.common import route_outputs
+    from studio.registry.loader import get_registry
+    from studio.registry.validate import NormalizedRequest
+    from studio.worker.tasks.generation import _draft
+
+    spec = get_registry().models["kling-4.5"]
+    fal, runway = spec.route("kling-4.5@fal").output, spec.route("kling-4.5@runway").output
+    sent, clip = datetime(2026, 12, 24, 12, tzinfo=UTC), {"url": "https://x/a.mp4"}
+
+    def kept(output, answer: dict, resolution: str = "480p") -> dict | None:
+        (out,) = route_outputs(answer, output)
+        req = NormalizedRequest("kling-4.5", "t2v", "x", None, {"resolution": resolution}, [])
+        return _draft(output.draft, out.meta.get("draft"), req, sent)
+
+    answer = {"video": clip, "draft_id": "d-1", "draft_expires_at": 1799366400000}
+    assert kept(fal, answer) == {"id": "d-1", "until": "2027-01-08T00:00:00+00:00"}
+    # Runway names no date: two weeks from when it was asked for. Nor does an odd one lose the paid clip
+    assert kept(runway, {"id": "t-1", "output": ["https://x/a.mp4"]}) == {"id": "t-1", "until": "2027-01-07T12:00:00+00:00"}
+    assert kept(fal, {**answer, "draft_expires_at": "soon"})["until"] < "2026-12-24T13:00:00"  # fal's usual hour
+    # a take in full isn't one, whatever the answer holds
+    assert kept(runway, {"id": "t-1", "output": ["https://x/a.mp4"]}, "1080p") is None
+    assert kept(fal, {"video": clip, "draft_id": None}, "1080p") is None
 
 
 def test_a_decoded_empty_answer_is_still_an_output():

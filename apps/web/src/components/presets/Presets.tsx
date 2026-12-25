@@ -3,11 +3,11 @@
 import { BookOpen, Package, Palette, Scissors, Smartphone, Sparkles, UserRound } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api, ApiError, unwrap } from "@/lib/api";
 import { cn, usd } from "@/lib/cn";
-import { type SlotAsset, useDraft } from "@/lib/draft";
+import { fillDraft, type SlotAsset, useDraft } from "@/lib/draft";
 import { useDebounced } from "@/lib/hooks";
 import {
   CATEGORY_LABEL,
@@ -18,6 +18,7 @@ import {
   useRenderPreset,
   useRenderTemplate,
   useTemplates,
+  useTemplateStart,
 } from "@/lib/presets";
 import { useCreateGeneration } from "@/lib/queries";
 import { useClonedVoices, useElements } from "@/lib/elements";
@@ -25,7 +26,7 @@ import { useEstimateRun, useStartRun } from "@/lib/runs";
 import { glyphClass } from "@/components/create/DirectorPanel";
 import { MediaSlotField } from "@/components/create/MediaSlots";
 import { quotePrice, quoteText, sameRequest, useRunQuote, useTakeQuote } from "@/components/runs/RunQuote";
-import { Button, Dialog, Segmented, Select } from "@/components/ui/controls";
+import { Button, Dialog, LoadFailed, Segmented, Select } from "@/components/ui/controls";
 import { GLASS_CARD, Lit } from "@/components/ui/Glass";
 
 const FILTERS = ["all", "guided", "camera", "effects", "look", "character", "product", "social", "edit"] as const;
@@ -63,9 +64,17 @@ export function Presets() {
   const [shelf, setShelf] = useState<Shelf>("all");
   const [chosen, setFilter] = useState<Filter>("all");
   const [open, setOpen] = useState<Preset | null>(null);
-  const [openTemplate, setOpenTemplate] = useState<Template | null>(null);
-  const { data, isLoading } = usePresets();
-  const { data: templates } = useTemplates();
+  const [chosenTemplate, setChosenTemplate] = useState<Template | null>(null);
+  const [given, setGiven] = useTemplateStart(); // opened from a file, which goes into it
+  const filledRef = useRef(false); // the open form has something filled in
+  const keepOpen = () => filledRef.current && !window.confirm("Close and drop what you filled in?");
+  const presets = usePresets();
+  const { data, isLoading } = presets;
+  const guides = useTemplates();
+  const { data: templates } = guides;
+  const failed = [presets, guides].filter((q) => q.error && !q.data);
+  const template = chosenTemplate ?? templates?.find((t) => t.id === given?.id) ?? null;
+  const closeTemplate = () => { setChosenTemplate(null); setGiven(undefined); };
   const onShelf = (data ?? []).filter((p) => shelf === "all" || (p.output_type === "image" ? "image" : "video") === shelf);
   const stories = (templates ?? []).filter((t) => shelf === "all" || t.makes === shelf);
   // only the categories this shelf has; a choice the other shelf lacks falls back to everything
@@ -95,11 +104,14 @@ export function Presets() {
         />
       </div>
 
+      {failed.length > 0 && (
+        <LoadFailed what="the templates" error={failed[0].error} retry={() => failed.map((q) => q.refetch())} className="mb-8 mt-4" />
+      )}
       {isLoading ? null : (
         <ul className="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-x-5 gap-y-7">
           {guided.map((t) => (
             <li key={`t-${t.id}`}>
-              <TemplateCard template={t} onOpen={() => setOpenTemplate(t)} />
+              <TemplateCard template={t} onOpen={() => setChosenTemplate(t)} />
             </li>
           ))}
           {items.map((p) => (
@@ -110,11 +122,14 @@ export function Presets() {
         </ul>
       )}
 
-      <Dialog open={open !== null} onClose={() => setOpen(null)} title={open?.name ?? ""} wide>
-        {open && <PresetForm key={open.id} preset={open} onDone={() => setOpen(null)} />}
+      <Dialog open={open !== null} onClose={() => setOpen(null)} title={open?.name ?? ""} wide keepOpen={keepOpen}>
+        {open && <PresetForm key={open.id} preset={open} filledRef={filledRef} onDone={() => setOpen(null)} />}
       </Dialog>
-      <Dialog open={openTemplate !== null} onClose={() => setOpenTemplate(null)} title={openTemplate?.name ?? ""} wide>
-        {openTemplate && <TemplateForm key={openTemplate.id} template={openTemplate} />}
+      <Dialog open={template !== null} onClose={closeTemplate} title={template?.name ?? ""} wide keepOpen={keepOpen}>
+        {template && (
+          <TemplateForm key={template.id} template={template} filledRef={filledRef} onDone={closeTemplate}
+                        start={given?.id === template.id ? { [given.key]: [given.asset] } : {}} />
+        )}
       </Dialog>
     </div>
   );
@@ -220,7 +235,11 @@ function useRendered<A, T>(key: string, answers: A | null, render: (answers: A) 
   return { data: current ? (q.data ?? null) : null, error: current && q.error instanceof Error ? q.error.message : null };
 }
 
-function PresetForm({ preset, onDone }: { preset: Preset; onDone: () => void }) {
+/** Whether a form's blanks hold anything but what they start with. */
+const written = (values: Record<string, string>, fields: { key: string; default?: string | null }[]) =>
+  fields.some((f) => (values[f.key] ?? "") !== (f.default ?? ""));
+
+function PresetForm({ preset, filledRef, onDone }: { preset: Preset; filledRef: RefObject<boolean>; onDone: () => void }) {
   const router = useRouter();
   const draft = useDraft();
   const renderPreset = useRenderPreset();
@@ -232,6 +251,9 @@ function PresetForm({ preset, onDone }: { preset: Preset; onDone: () => void }) 
   const [confirm, setConfirm] = useState<number | null>(null);
   const studio = preset.output_type === "image" ? "image" : "video";
   const busy = renderPreset.isPending || create.isPending;
+  useEffect(() => {
+    filledRef.current = written(values, preset.fields) || Object.values(media).some((list) => list.length);
+  });
 
   const missing = [
     ...preset.fields.filter((f) => f.required && !values[f.key]?.trim()).map((f) => f.label),
@@ -269,14 +291,14 @@ function PresetForm({ preset, onDone }: { preset: Preset; onDone: () => void }) 
   async function openInCreate() {
     try {
       const req = await rendered();
-      draft.set(studio, {
+      fillDraft(studio, {
         modelId: req.model_id,
         mode: req.mode,
         prompt: req.prompt,
         params: { ...draft[studio].params, [req.model_id]: req.params },
         media: Object.fromEntries(preset.inputs.map((i) => [i.role, media[i.role] ?? []])),
         direction: (req.direction ?? {}) as Record<string, unknown>,
-      });
+      }, `${preset.name} is in the form`);
       onDone();
       router.push(`/create/${studio}`);
     } catch (err) {
@@ -380,7 +402,7 @@ function PresetForm({ preset, onDone }: { preset: Preset; onDone: () => void }) 
 
 function TemplateCard({ template, onOpen }: { template: Template; onOpen: () => void }) {
   const needs = template.inputs.filter((i) => !i.alternative && !i.optional).map((i) => i.label.toLowerCase());
-  const either = template.inputs.filter((i) => i.alternative).map((i) => i.label.toLowerCase().replace(/^or /, ""));
+  const either = template.inputs.filter((i) => i.alternative && !i.optional).map((i) => i.label.toLowerCase().replace(/^or /, ""));
   const [live, liveProps] = useLive();
   return (
     <button type="button" onClick={onOpen} {...liveProps} className={cn(GLASS_CARD, "group block w-full pb-3 text-left outline-none")}>
@@ -402,23 +424,30 @@ function TemplateCard({ template, onOpen }: { template: Template; onOpen: () => 
 
 const ROLE_FOR_KIND = { image: "start_image", video: "input_video", audio: "input_audio" } as const;
 
-/** A guided template: answer its blanks, add its media, and it starts a run you follow on the Runs page. */
-function TemplateForm({ template }: { template: Template }) {
+/** A guided template: answer its blanks, add its media (`start` has what it's opened with), and it starts a run you follow
+ * on the Runs page. */
+function TemplateForm({ template, filledRef, start: given, onDone }: {
+  template: Template; filledRef: RefObject<boolean>; start: Record<string, SlotAsset[]>; onDone: () => void;
+}) {
   const router = useRouter();
   const renderTemplate = useRenderTemplate();
   const start = useStartRun();
   const [values, setValues] = useState<Record<string, string>>(
     () => Object.fromEntries(template.fields.map((f) => [f.key, f.default ?? ""])),
   );
-  const [media, setMedia] = useState<Record<string, SlotAsset[]>>({});
+  const [media, setMedia] = useState(given);
   const [picked, setPicked] = useState<Record<string, string>>({}); // saved characters' handles, by input key
   const [confirm, setConfirm] = useState<number | null>(null);
   const { data: characters } = useElements("character");
   const cloned = useClonedVoices(); // listed in fields that take values beyond their options (voices)
   const busy = renderTemplate.isPending || start.isPending;
+  useEffect(() => {
+    filledRef.current = written(values, template.fields) || Object.values(picked).some(Boolean)
+      || Object.entries(media).some(([key, list]) => list.some((a) => a.id !== given[key]?.[0].id));
+  });
   // a confirmation was for the old answers and media
   const changed = () => setConfirm(null);
-  const either = template.inputs.filter((i) => i.alternative);
+  const either = template.inputs.filter((i) => i.alternative && !i.optional);
   /** Set one input. Alternative inputs (a picture or a saved character), so choosing one clears the rest. */
   function choose(key: string, value: SlotAsset[] | string) {
     const others = template.inputs.find((i) => i.key === key)?.alternative
@@ -460,6 +489,7 @@ function TemplateForm({ template }: { template: Template }) {
       const body = await renderTemplate.mutateAsync({ id: template.id, ...answers });
       const started = await start.mutateAsync({ ...body, confirm_cost_usd: confirmCost ?? null });
       toast(`${template.name} started`);
+      onDone();
       router.push(`/runs/${started.id}`);
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
@@ -518,7 +548,7 @@ function TemplateForm({ template }: { template: Template }) {
                   changed();
                 }}
                 options={[
-                  { value: "", label: "Pick one" },
+                  { value: "", label: (!f.required && f.placeholder) || "Pick one" },
                   ...(f.open ? cloned.map(([id, label]) => ({ value: id, label })) : []),
                   ...f.options.map((o) => ({ value: o, label: f.option_labels[o] ?? o })),
                 ]}

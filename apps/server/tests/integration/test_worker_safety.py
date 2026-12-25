@@ -6,12 +6,15 @@ The paid side of a route timeout (parked while the job may still bill) is in tes
 from __future__ import annotations
 
 import asyncio
+import io
 import uuid
 from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
+from PIL import Image
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from studio.api.main import app as api
 from studio.db.models import Asset, Generation, GenerationAttempt
@@ -19,6 +22,7 @@ from studio.db.session import session_scope
 from studio.domain.enums import AssetKind, AssetSource, AssetStatus, GenStatus
 from studio.providers.base import PollResult
 from studio.providers.mock import MockAdapter
+from studio.worker.tasks import generation
 from studio.worker.tasks.generation import run_ingest, run_poll, run_submit
 
 
@@ -123,3 +127,39 @@ async def test_the_ingest_that_loses_the_race_still_derives_the_kept_asset(
     async with session_scope() as s:
         assert (await s.get(Generation, gen_id)).status == GenStatus.succeeded
     assert derived(in_memory_queue) == {str(kept)}
+
+
+async def test_a_take_given_one_picture_twice_is_saved(client):
+    """The same picture in two reference slots (or two keyframes of a clip): one parent, and the file is kept."""
+    buf = io.BytesIO()
+    Image.new("RGB", (512, 512), (90, 60, 160)).save(buf, "PNG")
+    up = (await client.post("/uploads", files={"file": ("a.png", buf.getvalue(), "image/png")})).json()["id"]
+    twice = [{"role": "image_references", "asset_id": up}] * 2
+    gen_id, attempt_id = await submitted(client, model_id="nano-banana-3", mode="edit", prompt="a calm sea", media=twice)
+    await run_poll(attempt_id)
+    await run_ingest(attempt_id)
+    done = (await client.get(f"/generations/{gen_id}")).json()
+    assert done["status"] == "succeeded" and len(done["assets"]) == 1
+    lineage = (await client.get(f"/assets/{done['assets'][0]['id']}/lineage")).json()
+    assert [p["parent_asset_id"] for p in lineage["parents"]] == [up]
+
+
+async def test_a_take_whose_file_couldnt_be_saved_never_passes_for_done(client, in_memory_queue, monkeypatch):
+    """A row the database refuses isn't a lost race: the take used to end "succeeded" with nothing in it."""
+    emit = generation.fsm.emit
+
+    async def refused(s, **kw):
+        if kw["type"] == "asset.created":
+            raise IntegrityError("insert", {}, Exception("refused"))
+        await emit(s, **kw)
+
+    monkeypatch.setattr(generation.fsm, "emit", refused)
+    gen_id, attempt_id = await submitted(client, model_id="nano-banana-3", mode="t2i", prompt="a calm sea")
+    await run_poll(attempt_id)
+    for _ in range(generation.MAX_INGEST_TRIES):
+        async with session_scope() as s:
+            assert (await s.get(Generation, gen_id)).status == GenStatus.ingesting  # tried again
+        await generation.gen_ingest(str(attempt_id))
+    async with session_scope() as s:
+        gen = await s.get(Generation, gen_id)
+    assert gen.status == GenStatus.failed and "could not save output" in gen.error_message

@@ -1,11 +1,11 @@
 "use client";
 
-import { Clock3, Coins, Download, FolderOpen, ImageUp, RotateCcw, Star, StepForward, Trash2, UserRoundPlus, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Clock3, Coins, Download, FolderOpen, Forward, ImageUp, RotateCcw, Star, StepForward, Trash2, UserRoundPlus, X } from "lucide-react";
+import { memo, useEffect, useState } from "react";
 import { toast } from "sonner";
-import { ApiError, type Asset, type Generation, isActive, mediaUrl, viaOf } from "@/lib/api";
+import { ApiError, type Asset, downloadUrl, type Generation, isActive, mediaUrl, viaOf } from "@/lib/api";
 import { cn, seconds, timecode, usd } from "@/lib/cn";
-import { useDraft } from "@/lib/draft";
+import { fillDraft } from "@/lib/draft";
 import { retryMedia } from "@/lib/mentions";
 import {
   useCancelGeneration,
@@ -14,14 +14,19 @@ import {
   useDeleteGeneration,
   useHealth,
   usePatchAsset,
+  useRegistry,
   useResolveUnknown,
   useRevealAsset,
+  useStartFrame,
 } from "@/lib/queries";
+import { EDIT_OPS, type StudioKind } from "@/lib/studioKinds";
 import { LikenessChecks } from "@/components/characters/Likeness";
 import { SaveAsElement } from "@/components/characters/SaveAsElement";
+import { usable, UseIn } from "@/components/library/UseIn";
 import { Button, Dialog } from "@/components/ui/controls";
 import { SelectMark } from "@/components/ui/Selection";
 import { CheckAgain } from "./CheckAgain";
+import { FinishDraft } from "./FinishDraft";
 
 const STATUS_TEXT: Record<string, string> = {
   queued: "Waiting for a worker",
@@ -65,8 +70,10 @@ function useNow(active: boolean) {
   return now;
 }
 
-export function TakeCard({
+/** One take. Memoized: progress arrives every second or so and is about one card, not every card on the page. */
+export const TakeCard = memo(function TakeCard({
   gen,
+  studio,
   takeNumber,
   modelName,
   modelFamily,
@@ -76,6 +83,8 @@ export function TakeCard({
   onToggle,
 }: {
   gen: Generation;
+  /** The studio it's shown in, whose form its prompt goes back into. */
+  studio: StudioKind;
   takeNumber: number;
   modelName: string;
   modelFamily?: string;
@@ -83,7 +92,7 @@ export function TakeCard({
   /** picking takes to delete together: the whole card toggles it (a take still rendering can't be picked) */
   selecting?: boolean;
   selected?: boolean;
-  onToggle?: () => void;
+  onToggle?: (id: string) => void;
 }) {
   const active = isActive(gen.status);
   const now = useNow(active);
@@ -108,7 +117,7 @@ export function TakeCard({
           aria-label={`Select take ${takeNumber}`}
           title={active ? "Still rendering" : gen.held ? "Its money is held: mark it checked first" : undefined}
           disabled={active || gen.held}
-          onClick={onToggle}
+          onClick={() => onToggle?.(gen.id)}
           className="absolute inset-0 z-10 flex items-start p-4 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-tungsten disabled:cursor-not-allowed"
         >
           {!active && !gen.held && <SelectMark selected={selected} />}
@@ -129,10 +138,10 @@ export function TakeCard({
       ) : (
         <Fault gen={gen} aspect={aspectOf(gen)} />
       )}
-      <TakeFooter gen={gen} takeNumber={takeNumber} modelName={modelName} modelFamily={modelFamily} prompt={prompt} assets={assets} />
+      <TakeFooter gen={gen} studio={studio} takeNumber={takeNumber} modelName={modelName} modelFamily={modelFamily} prompt={prompt} assets={assets} />
     </article>
   );
-}
+});
 
 /** In-progress take, drawn as a clapperboard slate. */
 function Slate({
@@ -324,6 +333,7 @@ function Frame({ asset, aspect, onOpen }: { asset: Asset; aspect: string; onOpen
 
 function TakeFooter({
   gen,
+  studio,
   takeNumber,
   modelName,
   modelFamily,
@@ -331,18 +341,19 @@ function TakeFooter({
   assets,
 }: {
   gen: Generation;
+  studio: StudioKind;
   takeNumber: number;
   modelName: string;
   modelFamily?: string;
   prompt: string;
   assets: Asset[];
 }) {
-  const studio = gen.output_type === "image" ? "image" : "video";
-  const setDraft = useDraft((s) => s.set);
-  const addMedia = useDraft((s) => s.addMedia);
+  const { data: registry } = useRegistry();
+  const startFrame = useStartFrame();
   const create = useCreateGeneration();
   const patch = usePatchAsset();
   const [saving, setSaving] = useState(false);
+  const [using, setUsing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const removal = useDeleteGeneration();
   const reveal = useRevealAsset();
@@ -351,6 +362,8 @@ function TakeFooter({
   const first = assets[0];
   const cost = gen.actual_cost_usd ?? gen.estimated_cost_usd;
   const duration = first?.duration_ms ? seconds(first.duration_ms) : null;
+  // a finished draft comes out the same every time
+  const once = gen.status === "succeeded" && (gen.request.media as { role: string }[] | undefined)?.some((m) => m.role === "draft");
 
   // priced like this take; pressing confirms that price, and a higher one over the threshold asks again
   function retry(confirmCost = gen.estimated_cost_usd) {
@@ -416,8 +429,7 @@ function TakeFooter({
               <IconButton
                 label="Use as start frame for a video"
                 onClick={() => {
-                  addMedia("video", "start_image", { id: first.id, kind: "image", thumb: first.thumb_url, url: first.url, title: first.title }, 1);
-                  setDraft("video", { mode: "i2v" });
+                  startFrame(first);
                   toast("Added as the start frame in Create video");
                 }}
               >
@@ -442,9 +454,13 @@ function TakeFooter({
                 <UserRoundPlus className="size-4" aria-hidden />
               </IconButton>
             )}
+            {usable(first) && (
+              <IconButton label="Use in…" onClick={() => setUsing(true)}>
+                <Forward className="size-4" aria-hidden />
+              </IconButton>
+            )}
             <a
-              href={mediaUrl(first.url)}
-              download
+              href={downloadUrl(first)}
               aria-label="Download"
               title="Download"
               className="grid size-8 place-items-center rounded-full text-muted hover:bg-raised hover:text-chalk"
@@ -458,18 +474,24 @@ function TakeFooter({
             )}
           </>
         )}
-        {!isActive(gen.status) && (
+        {!isActive(gen.status) && !once && (
           <IconButton label="Generate another take with the same settings" onClick={() => retry()} disabled={create.isPending}>
             <RotateCcw className="size-4" aria-hidden />
           </IconButton>
         )}
         <IconButton
           label="Reuse this prompt"
-          onClick={() => setDraft(studio, { prompt, modelId: viaOf(gen)?.model_id ?? gen.model_id, mode: viaOf(gen)?.mode ?? gen.mode,
-                                            // only what this studio's form shows and can clear: no lines (a Cinema
-                                            // take's), and a style only where Create image's picker is
-                                            direction: Object.fromEntries(Object.entries((gen.request.direction ?? {}) as Record<string, unknown>)
-                                              .filter(([k]) => k !== "dialogue" && (studio === "image" || k !== "style"))) })}
+          onClick={() => {
+            const modelId = viaOf(gen)?.model_id ?? gen.model_id, mode = viaOf(gen)?.mode ?? gen.mode;
+            const ops = registry?.models.find((m) => m.id === modelId)?.modes.find((m) => m.id === mode)?.ops ?? [];
+            const op = EDIT_OPS.find((o) => ops.includes(o.op))?.op;
+            fillDraft(studio, { prompt, modelId, mode, ...(studio === "edit" && op ? { op } : {}),
+                                // only what this studio's form shows and can clear: no lines (a Cinema
+                                // take's), and a style only where Create image's picker is
+                                direction: Object.fromEntries(Object.entries((gen.request.direction ?? {}) as Record<string, unknown>)
+                                  .filter(([k]) => k !== "dialogue" && (studio === "image" || k !== "style"))) },
+                      "This take's prompt is in the form");
+          }}
         >
           <span className="text-2xs">Aa</span>
         </IconButton>
@@ -514,11 +536,13 @@ function TakeFooter({
           </div>
         )}
       </dl>
+      {first && <FinishDraft asset={first} />}
       {/* one picture or clip: a badge under several would read as covering them all; each is checked in the viewer */}
       {gen.status === "succeeded" && assets.length === 1 && <LikenessChecks asset={first} mentions={gen.request.mentions} />}
       {first?.kind === "image" && (
         <SaveAsElement asset={first} prompt={prompt} open={saving} onClose={() => setSaving(false)} />
       )}
+      {first && <UseIn asset={first} open={using} onClose={() => setUsing(false)} />}
       <Dialog
         open={deleting}
         onClose={() => setDeleting(false)}

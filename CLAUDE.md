@@ -14,8 +14,22 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
 ## Stack
 - `apps/web`: Next.js 16 App Router (Turbopack, async `params`), React 19, strict TypeScript, Tailwind v4,
   TanStack Query, Zustand, sonner. UI primitives are hand-built in `src/components/ui/controls.tsx` (native
-  elements, no shadcn) to keep the grading-suite look; see the tokens in `src/app/globals.css`.
+  elements, no shadcn; `LoadFailed` for a list or page that couldn't load, never its empty text) to keep the grading-suite look; see the tokens in `src/app/globals.css`.
   Next 16 differs from older versions: read `apps/web/node_modules/next/dist/docs/` before using a new API.
+- Phones and narrow windows: under `lg` a page is one scroll (`max-lg:overflow-y-auto` on its outer grid,
+  `lg:min-h-0 lg:overflow-y-auto` on its columns), never two boxes; a grid needs `grid-cols-1` as its base, or a long
+  name widens the page; what a mouse shows by hovering also needs `pointer-coarse:opacity-100`; what drags is
+  `touch-pan-y`, or has a `touch-none` handle, so a finger can still scroll. `Dialog` draws its own title and Close.
+  `e2e/narrow.spec.ts` checks every page at 375 and 900 px.
+- Keyboard and names: a row of options is an `OptionRow` (radios with one Tab stop, where the arrow keys pick; `manual`
+  where picking acts at once, like the live switch). A `Slider` or `Select` in a `Field` is named by its label; a `Field`
+  holding several gives each `Slider` a `label`. Small text holds 4.5 to 1 on every surface (`lib/contrast.test.mts`);
+  `faint` and `fault` never go on a selected tint. `e2e/keyboard.spec.ts` checks the names and keys.
+- Speed (web): `lib/realtime.tsx` turns the server's events into what to read again. A paged list is caught up by its
+  first page (`refreshLists`; `lib/paged.ts` joins it to the older ones), and what a page would poll uses
+  `usePolling(ms)`, every 15 s while the events come. Animate one layer's `transform` and `opacity`: a gradient's angle,
+  or a moving layer inside another, draws the page again on every frame. The menu prefetches every page, so a big library
+  (three.js) loads where it's used, with `import()`. Cards in long lists are `memo`ed: pass them steady props (`useSteady`).
 - `apps/server`: one Python 3.12 package `studio` (uv) with two entrypoints: `api` (FastAPI) and `worker`
   (procrastinate). SQLAlchemy 2 (asyncpg) + Alembic on Postgres 18.
 - Local models run only on your own ComfyUI (`comfy_local`). Do not install local models unless the user asks.
@@ -23,6 +37,23 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
 - `workflows/comfy/`: ComfyUI API-format workflows + `.map.yaml` injection maps (shared by RunPod and local).
 - Storage: **local disk** (`data/media/`) behind a `Storage` interface. Provider inputs go through the InputStager,
   with results cached in `asset_provider_uploads`.
+
+## Keeping what someone typed, paid for or made (web)
+- `lib/kept.ts:useKept(key, initial)` is a form value that outlives the page: use it for long text and for anything paid
+  that a form still waits to use (Claude's shot plan, a rigging job, an object's mask, Faceless's settings). Each tab keeps
+  its own copy, also over a reload, and a new tab starts from what was set last (`tabStorage`, Create's drafts too). Its
+  setter also works after the page is gone, so an answer that comes late checks that what it's for is still there.
+- Clear a kept value (`undefined`) once it's been used. What goes into a film or a scene is used when the *saved* document
+  holds it, since a save can be refused (another tab saved first) and the page left before it's made.
+- A model id kept from another day goes through `studioKinds.ts:modelFor`: one replaced since is its successor.
+- Fill Create's form from elsewhere only with `lib/draft.ts:fillDraft(studio, patch, note)`: its toast has an Undo.
+- A dialog around a form passes `keepOpen`, so Escape or a click outside asks first. A delete that can't be undone asks with
+  `ui/Selection.tsx:Confirm` and says what goes with it; a film's shot is deleted at once, with an Undo
+  (`lib/cut.ts:restoreShot`).
+- What loads a file into a 3D view sits in a `ui/Boundary.tsx`, so a missing or damaged one says so and the rest goes on;
+  any other page that breaks shows `app/error.tsx`. While its file is on its way it's `<Loading>` (`SceneObjects.tsx`):
+  `renderScene` waits until none is left before the first frame, since renders feed paid models.
+- `domain/removal.py:in_use` says what still uses a file, so a delete keeps it: a new place that stores asset ids goes there.
 
 ## Non-negotiable rules
 - **Mock first.** `PROVIDER_MODE=mock` is the default. Never call a paid route in tests. Live calls only via
@@ -44,7 +75,9 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
   booked (`budget/reconcile.py`, which books `unknown` takes too; that bill is then the take's only charge). An
   `unknown` take with a provider job id can be asked about again ("Check again", `check-again`: one more poll).
   A cancel the provider can't confirm (its `cancel()` returns False or raises) is charged the estimate. A take whose
-  only routes left have an open circuit breaker waits for one (`route_resting`) instead of failing.
+  only routes left have an open circuit breaker waits for one (`route_resting`) instead of failing. An attempt keeps
+  the route it was sent on (`payload.route`), so a take survives an update that takes that route out of the registry.
+  A route's failure counts (`domain/health.py`) are the day's (UTC): the next day's first result starts them again.
 - **Ingest every provider output to disk immediately.** Veo deletes after 2 days, Replicate after 1 hour.
 - **Status changes go through `domain/fsm.transition()` only.** It writes the status, a `job_events` row and
   `pg_notify` in one transaction.
@@ -99,13 +132,21 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
   (`MotionPathsField`); a route transform converts them (Wan-Move: `transforms/comfy.py:wan_move_tracks`).
 - `type: points` params are clicks on an image (`[[x, y, label]]`, 0-1, label 1 = this, 0 = not this); routes turn
   them into pixels using the input's `width`/`height` on the request media (SAM: `transforms/segment.py`).
-- Enum params can carry `labels` (option -> what the user sees) for options that are ids, e.g. voices.
+- Enum params can carry `labels` (option -> what the user sees) for options that are ids, e.g. voices, and `sizes`
+  (option -> `720p`, `1080p`) when options that aren't sizes themselves set how big the output is (Kling Avatar's
+  `standard` and `pro`).
   `replaced` (retired option -> its replacement) keeps values saved before an option went working: the request uses the
   new one with a warning, and the pickers show it (ElevenLabs' Default voices, gone after 2026-12-31).
+- A run's `footage` (`recipes/common.py:Footage`; Faceless clips, vlogs, music videos) is the size its clips and talking
+  shots are filmed at; `film_at` fits it to each model and its rules, in the estimate and the plan alike. Without it a
+  model uses its own size (720p mostly) and the cut scales up to `resolution`. It reads the model's own rules only, so a
+  virtual model repeats the ones of its engines that tie a size to something (Cinema Studio on Veo).
 - Media kinds include `mask` and `mask_video` (white = the selected object), so a matte is never passed where a
   picture is expected. Outputs of `output_type: mask` models are stored with those kinds.
 - Ops for audio and selection: `tts`, `sfx`, `music`, `segment`, `track`. Edit modes that can change one object in a
-  clip carry `object_replace`; the Object swap recipe picks models by it.
+  clip carry `object_replace`; the Object swap recipe picks models by it. Modes where a clip follows one changed frame
+  of it carry `frame_edit`, with the picture in `edit_frame` and its time in the param `frame_at`. Models that put sound
+  to a clip carry `add_sound`, and the tag `keeps-speech` when the clip's own speech stays in it.
 - Enum params with `director: <list>` (e.g. `director: palettes`, `director: styles`) get their options and labels
   from the director library (`registry/director/*.yaml` and `registry/styles/`) when the registry loads.
 - `type: shots` params are multi-shot takes (`[{prompt, duration, direction?}]`, op `multi_shot`, mode `prompt: none`).
@@ -118,6 +159,12 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
 - A route's `output` can carry `meta` (stored on each asset, e.g. `{projection: equirectangular}` marks a 360
   panorama; `GET /assets?projection=equirectangular` lists them) and `extras` (more files the same job returns, each
   its own asset: Marble's panorama and collision mesh next to its splat). Mock routes copy both.
+- Drafts: `output.draft` (`{when: {resolution: "480p"}, id, until}`, or `days` when the provider gives no date) marks the
+  takes a provider can make in full later. Ingest keeps `{id, until}` on the asset (`metadata.draft`), and a mode with
+  a `draft` slot (op `finish`, `prompt: none`) sends that id, not the file. Only the route that made a draft finishes
+  it, until that date and once (`domain/generations.py:finish_of`), as the same clip comes out again. `days` also says
+  how long a route usually keeps them: a draft goes first to the one that keeps it longest, before price (Kling 4.5:
+  14 days on Runway; fal's page says that too, but its answers give an hour).
 - `kind: virtual` models (Cinema Studio) have no routes: `virtual.engines` maps each mode to `base-model/mode`, and
   `registry/virtual.py:resolve` swaps the request for the engine's before mentions, compiling, routing and pricing.
   Shared params are fitted (durations rounded, unknown values dropped with a warning); `virtual.director` params
@@ -180,6 +227,7 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
   the pictures are its references, `attributes.style = {category, summary}` (PATCH merges `attributes` by key; the
   summary is Claude's and kept only while the look is the one it described, `lib/styles.ts:claudeSummary`).
   `direction.style: "@slug"` names one: `generations.plan()` (so `/registry/estimate`) and `POST /director/compile`
+  (which takes `params` too, so a virtual model's preview is its engine's prompt)
   take it out of the compiler's direction and end the prompt with `In the style of @slug.`, so mention resolution
   phrases its look in and attaches up to two of its pictures where the mode takes references (`IMAGES_PER_KIND`). The
   stored request keeps `direction.style`; a multi-shot take names it in its last shot (a shot's own `@slug` style
@@ -291,8 +339,8 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
   sheet marked primary, then the primary one) and, for a script with no voice
   picked, their saved voice, and notes the handle in `resolved_for`. The stored input keeps all three, which
   validation accepts: a revise keeps them even once the character is renamed or deleted, and one naming another
-  character takes that one's picture and voice. The talking-photo template offers the character as the alternative
-  to a portrait.
+  character takes that one's picture and voice. The talking-photo template and the Lipsync page offer the character as
+  the alternative to a portrait, and name no voice until one is picked, so theirs speaks.
 - Web: the editor's Profile section (`Profile.tsx`; a draft fills only the empty fields and those a draft wrote, never
   what was saved or typed, `lib/profile.ts`, and nothing is kept until Save) and Make section (`QuickActions.tsx`;
   Place in a location shares `MakePanels.tsx:useReferenceShot` with the cast's group shot; like the group shot, the
@@ -305,15 +353,18 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
   `registry/templates/<id>.yaml`: `recipe`, a fixed recipe `input` whose string values may hold `{key}` blanks from
   `fields`, and `inputs` (`{key, kind, label, optional}`: media whose asset id goes into the input at `key`, or
   `kind: character`, a saved character's handle, picked from a list; `alternative: true` inputs are alternatives: the user
-  gives exactly one, and choosing one clears the others). A field with `choices: <model>.<param>` (an enum param, e.g.
-  `eleven-v4.voice_id`) is picked from that param's options and labels, filled in when the registry loads; the
-  Character vlog asks for the voice this way, and a saved character's own `voice` speaks when a run names none. The `vlog` and `music_video` recipes take `character` (a
+  gives exactly one, or at most one when they're `optional: true` too, and choosing one clears the others). A field with
+  `choices: <model>.<param>` (an enum param, e.g. `eleven-v4.voice_id`) is picked from that param's options and labels,
+  filled in when the registry loads. An input setting whose blanks were all left empty is left out, so the recipe's own
+  choice stands: the voice of the Character vlog and the Talking photo, left open, is the saved character's own. The
+  `vlog` and `music_video` recipes take `character` (a
   handle) as well as `character_image`: each frame prompt mentions `@handle`, so the character's pictures attach
   through the usual mention resolution. The character must exist and have a picture: the music video checks when it's
   priced or started (`resolve()`), the vlog in its first Claude step, which also takes their name. Rendering
   (`POST /templates/{id}/render`, `registry/presets.py:render_template`) returns a `RunCreate`; the page estimates and
-  starts it like any run. The lint checks the recipe exists, blanks match fields, and a sample input passes the
-  recipe's `Input` model and `validate()` (unknown models, wrong lipsync modes).
+  starts it like any run. The lint checks the recipe exists, blanks match fields, and two sample inputs, everything
+  answered and only what it asks for, pass the recipe's `Input` model and `validate()` (unknown models, wrong lipsync
+  modes).
 
 ## Pipelines (recipe runs)
 - `studio/pipelines/`: a recipe is a **pure planner**. `plan(input, settled_outputs)` returns every step it can
@@ -322,7 +373,8 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
   inputs are redone, finished work is kept. Editing a run (`POST /pipelines/{id}/revise`, `engine.revise_run`) reruns
   only what changed. A finished step is redone only when the run's input changed since it was planned (`_run` in its
   input) or a step it depends on was redone after it started, so a deploy that changes the registry or a catalog never
-  pays for finished work again (`_adopt_moved_plans`; `revise_run` keeps a take still rendering through a deploy too).
+  pays for finished work again (`_adopt_moved_plans`, which also keeps a step the plan now files under another key;
+  `revise_run` keeps a take still rendering through a deploy too).
   A step never starts while something upstream of it is being redone. `pipeline.advance` has a queueing lock only and
   serializes on the run row; failovers of a run's takes are re-checked against what's left of its cap at submit.
 - Generate steps are normal Generations (`group_id` = run id, `pipeline_step_id` set), capped by the run's
@@ -343,7 +395,7 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
   then lip-synced on camera or animated as a cutaway; a failed one falls back to its picture -> music -> cut ->
   captions). A narrated cut's block with `hold: true` (a lip-synced clip) is never slowed to fill its block; its last
   frame is held instead.
-- `music_video`: a song (+ an optional star's picture) -> `transcribe` (a speech-to-text model, op `transcribe`;
+- `music_video`: a song (+ an optional star: a picture or a saved character) -> `transcribe` (a speech-to-text model, op `transcribe`;
   `scribe-v2`, ElevenLabs Scribe v2 on fal, $0.008/min) -> `shots` (local op `lyric_shots`, `media/transcript.py:shots`:
   cut at the breaths nearest ~6 s, 3-10 s each) -> `plan` (Claude: a visual per section from its lyrics) -> a picture
   and a clip per shot (a failed clip shows its picture) -> `parts` (the song cut at the shots) -> `cut` (gap 0, so the
@@ -365,14 +417,54 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
   Generate-step outputs include `duration_ms`, so a recipe can size what follows (a clip as long as its narration).
 - A `PlannedJob` can name inputs that already exist (`media=((role, asset_id), ...)`), so the run estimate prices
   them at their real length. Narration is estimated from `prompt_chars`; inputs a run makes first (speech from a
-  script) are priced at a guessed length with `planned_seconds=((role, seconds), ...)`.
+  script) are priced at a guessed length with `planned_seconds=((role, seconds), ...)`; a role in both is a part of that
+  input, this long. Its `label` goes before what
+  the estimate says is wrong with it ("Shot 2: …"), so name jobs people tell apart. A length the user picked goes
+  through `fit_duration` (web: `lib/cut.ts:fitLength`), since a film or sequence can move to a model without it.
 - A recipe's `claude_calls(input)` names the Claude calls a run makes (ledger purposes); the estimate prices each at
   its typical size (`llm/pricing.py:TYPICAL_CALLS`) on the model Settings picks. That's in `estimate_usd` only while
   Claude is live (its charges count against the run cap), always in `live_estimate_usd`, and shown as `claude_usd` /
   `claude_live_usd`. A new Claude step needs its purpose in `TYPICAL_CALLS` and in its recipe's `claude_calls`.
-- Revising a run while a checkpoint waits updates that checkpoint's question in place; it keeps waiting.
+- Revising a run while a checkpoint waits updates that checkpoint's question in place, before the next advance, so an
+  answer given right after an edit is about the edit; it keeps waiting. A question about something being made again stays
+  on screen but can't be answered until the new one is in.
+- One take (or the posting texts) again (`POST /pipelines/{id}/steps/{key}/redo`, `engine.redo_step`): with the same words, with others (`prompt`;
+  `_edited` in the step's input records the plan's, and the edit holds while the plan's stay the same), or `earlier`, the
+  take before it. What a new take replaces is set aside in the step's `_was` (one back): it comes back for free when
+  asked, when the plan returns to its inputs, or when the new take fails or is stopped (the note is the step's `error`).
+  `run.output` stays the last finished version until the new one is done.
+- The finished video of an episode, a vlog or a music video (`recipes/common.py`): `burn_in` is its last step (captions,
+  and `ai_label`, small words kept in a corner; the cut before it stays clean), `finished_video` its output, and
+  `post_step` (`posting_kit`; `writer.write_post`) Claude's titles, description, caption and hashtags from the approved
+  words, optional so the video never waits for them or fails with them. Both are off in the inputs' own defaults; the
+  templates and the Faceless page turn the texts on, and the label where it could pass for real footage (the creature
+  documentary, a style that's `lifelike`). The finished page is `components/runs/Finished.tsx`.
+- `RunOut.output` is what a run that hasn't ended has made already (`Recipe.result` on its finished steps: the video is
+  there while the thumbnail question waits), else the last finished version; `output_current` is false while that's
+  the one before a change. `files` are the other assets in the output, by name (`master`, `captions`, `thumbnail`).
+- `StepSpec.soft` names the dependencies a step only waits for or is timed by: made again, they don't redo it. A clip
+  is soft on its narration while it still covers it (`recipes/common.py:timed_by`), a score on the voices, and a clip on
+  the `pictures` question. A clip's prompt follows a picture made with other words (`common.shown`).
+- What a change makes again and costs: `POST .../steps/{key}/redo/estimate` and `POST .../revise/estimate` try it in a
+  session they never commit (`no_autoflush`: a flush would lock rows and stall `pipeline.advance`) and price what
+  `engine.still_to_make` lists. Both changes check that against the run's cap (`needs_cap_usd`).
+- Recipes that film pictures they drew (Faceless motion, vlog, music video) take `review_pictures`: a `pictures` checkpoint
+  (`recipes/common.py:look_first`) once every picture and line is done, which the clips, and any score, wait for. Off in
+  the input's own default, so a run made before it isn't stopped; the Faceless page and the templates turn it on. Its
+  input holds the pictures' ids, so one drawn again is asked about again.
+- A message on the user's phone (`studio/phone.py`; `PUT /settings/phone`, kept in `users.settings`; Settings > General):
+  when a run stops (`worker/tasks/pipeline.py:advance`), `pipeline.message` posts to their ntfy topic once they haven't
+  touched it for three minutes, unless it has gone on since. It names the recipe and the question and links to the run,
+  never its title, words or error: a public topic can be read by whoever knows its name.
+- An answer's price: `GET /pipelines/{id}/checkpoints/{key}/estimate` plans the run as if it were answered and prices
+  the steps still to make (`engine.still_to_make`; what a later step decides isn't in it). Answering checks that against
+  the run's cap like a retry does (`needs_cap_usd`, and `cap_usd` raises it), since a clip that doesn't fit would
+  quietly show its picture. The assistant's `get_run` gives it as each review's `next_usd`.
 
 ## Spending
+- A run's cap is `budget_policies.default_run_cap_usd` (Settings > "Limit per run") unless it's started with its own
+  `cap_usd`. A start or a retry that needs more is refused with `needs_cap_usd`; the web asks once for all of them
+  (`lib/runs.ts:askingForRoom`) and sends it again with a cap that fits.
 - Settings shows provider balances (`GET /budget/balances`, `studio/budget/balances.py`: fal, RunPod, Runway and
   ElevenLabs report one; free reads kept for a minute; the others link to their billing pages) and where the money
   went (`GET /budget/breakdown`): ledger charges by studio feature (`studio/budget/features.py`: the run's recipe, the
@@ -399,8 +491,9 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
 ## Claude
 - `LLM_MODE=mock` (default) returns canned results and never bills; `live` needs a Claude key (Settings or
   `ANTHROPIC_API_KEY`).
-- Call Claude only through `studio/llm/client.structured()`: Pydantic structured output, refusal fallback,
-  a budget pre-check, and a `spend_ledger` charge per call (prices in `llm/pricing.py`, with a verified date).
+- Call Claude only through `studio/llm/client.structured()` (Pydantic structured output) or `studio/llm/web.read_web()`
+  (notes from the web, with their sources; see Faceless Studio): both have the refusal fallback, a budget pre-check, and a
+  `spend_ledger` charge per call (prices in `llm/pricing.py`, with a verified date).
 - Which model: Settings > General picks one for scripts and plans (`smart`) and one for prompt help (`fast`):
   `budget_policies.llm_smart_model` / `llm_fast_model`, NULL = `LLM_SMART_MODEL` / `LLM_FAST_MODEL` in `.env`. Offered:
   `pricing.CHOICES` (Opus and Sonnet 5.6, Haiku 5.5, Opus and Sonnet 5.5) plus `.env`'s. Call sites take
@@ -432,8 +525,10 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
 - The API runs on **8400**, not 8000 (other local containers publish 8000). Web reads `NEXT_PUBLIC_API_URL`.
 - The API also serves an MCP server at `/mcp` (`studio/api/mcp_tools.py`; Streamable HTTP, stateless; README "Drive
   it from Claude"). Its tools call the API's own routes in-process (`httpx.ASGITransport`), so validation, caps and
-  confirmation apply as over HTTP. Never add a tool that changes budget policies, the mode switch or keys. Tests:
-  `tests/integration/test_mcp.py` (in-process `mcp.Client`).
+  confirmation apply as over HTTP. Never add a tool that changes budget policies, the mode switch or keys. One that makes
+  something again (retry, change, redo) goes through `_change`: it only says the price until it's called with
+  `confirm_cost_usd`, a price that covers what it costs then. Tests: `tests/integration/test_mcp.py` (in-process
+  `mcp.Client`).
 - Every route checks the Host (this machine and `WEB_ORIGIN`'s host, against DNS rebinding; the integration tests add
   `test` in their conftest) and POST/PUT/PATCH/DELETE check the Origin. Bodies over 16 MB are refused, except
   multipart uploads on the file routes (`main.py:FILE_ROUTES`: `/uploads`, `/elements/import`, render frames; a new
@@ -442,11 +537,16 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
   `pnpm dev` adds `--reload`, so saving server code restarts the API and drops requests in flight (`/health`
   reports `reloads_on_change`). For a long live run, start it without `--reload` or don't edit `apps/server/src`
   meanwhile; `smoke_live.py` retries dropped requests either way. Generations aren't affected: the worker runs them.
+- Pictures are stored upright (`media/derive.py:upright`: a photo's EXIF turn is applied on upload, so every provider
+  gets it the way it looks) and clips are measured as they play (`ffmpeg.probe` counts a phone's rotation).
 - Media is served by the API at `/media/{key}` with Range support; files live under `data/media/`. Files are served
   sandboxed (`Content-Security-Policy: sandbox`, `nosniff`) only from the caller's own folder (checked on the resolved
-  path). Uploads keep a media extension (anything else is stored as `.bin`), refuse SVG and playlists or file lists
+  path). `?download=<name>` sends one to be saved under that name (`lib/api.ts:downloadUrl`): a link's own `download`
+  is ignored across ports. Uploads keep a media extension (anything else is stored as `.bin`), refuse SVG and playlists or file lists
   (`hls`, `dash`, `concat`: ffmpeg would read the files they name), and are refused by `Content-Length` before the
-  body is read.
+  body is read. A clip or recording that doesn't say how long it is gets measured (`ffmpeg.measured_ms`) or refused: prices
+  and length limits count on it. One added before that has no length and is refused as an input
+  (`generations.resolve_media_kinds`) until it's uploaded again.
 
 ## Backups and schema checks
 - `scripts/schedule_tasks.ps1` registers two Windows scheduled tasks (`-Remove` takes them away): the database
@@ -454,7 +554,9 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
 - Backups (`studio/ops/backups.py`) run `pg_dump -Fc` inside the Postgres container (Docker must be up), keep 14
   days in `data/backups/`, and are only kept once `pg_restore --list` reads them. Restores never drop anything:
   `--check` uses a scratch database; `--replace --yes` (API and worker stopped) restores into a new database and
-  swaps it in, keeping the old one as `studio_before_restore_<time>`.
+  swaps it in, keeping the old one as `studio_before_restore_<time>`. It leaves a comment on the restored database, and
+  the worker's next start (`maintenance.stop_restored_work`) stops the takes that waited and the runs that were going
+  when it was dumped, so nothing made since is paid for twice.
 - **Media is not in the database.** `data/media/` (every asset) needs its own copy, e.g.
   `robocopy data\media <drive>:\opsis-media /MIR` to an external drive; a restored database pointing at missing files
   shows broken assets.
@@ -552,7 +654,8 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
   `comfy_local` route (YAML merge `<<: *wan_core`) for your own ComfyUI.
   Results go to a fal storage upload slot the adapter makes per output at submit (`uploads`, kept a day, where RunPod
   keeps an inline result 30 minutes; `WAN_CORE_INLINE_MB`, 0 from the next image, 5 MB up to 0.4.0) and are ingested
-  from its link; any whose upload fails (up to 20 MB), or all without `FAL_KEY`, come back inline as base64.
+  from its link; any whose upload fails (up to 20 MB), or all without `FAL_KEY`, come back inline as base64. The links are
+  parked with the job (ResultStore), so a job RunPod has forgotten is still found at fal.
 
 - `elevenlabs`: Eleven v4 TTS (with word timings), sound effects, music and the voice changer (speech to speech,
   `eleven-voice-changer`, op `voice_change`, $0.12/min) (`ELEVENLABS_API_KEY`). The API is synchronous, so submit
@@ -580,8 +683,22 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
   are the catalog's styles with a caption look (see Styles). Channels (`channels` table) keep a series' theme,
   style, notes and episode defaults; episodes are `faceless` runs whose input names the channel
   (`GET /pipelines?channel_id=`).
+- Written from sources: `research` (look the topic up) and `links` (up to 5 public pages or PDFs; no topic needed) on an
+  episode add a `research` step before the script (`writer.research`, the `fast` model). `llm/web.py:read_web` is the one
+  call with Claude's web tools, search (4 at most, $0.01 each) and fetch (the user's links only). They're called directly,
+  and the answer has no JSON shape, since the API's citations need both; a paused turn is sent back to go on. A link may be
+  a PDF, which the API doesn't cut to size, so with links the budget check wants room for a full context. It returns
+  facts marked [n], the sources those citations name, and the links that couldn't be opened; notes without a source are an
+  error. They go into the script's prompt as material, never instructions; the run page shows them beside the script, and
+  the posting texts' description lists the sources.
+- A channel remembers its episodes (`faceless/series.py`): topic ideas, scripts and songs are told what happened in the
+  last 20 (the plan step's `summary`, else how their words start), and the plan gets the last world and the recurring
+  people and places of the last 5, so they look the same when they come back. Runs that failed or were canceled before
+  they had a video, and an earlier go at the same topic, don't count. The steps read it when they run (never in a step's
+  input), so a new episode redoes nothing in the others.
 - Assembly is `media/assemble.py` (Ken Burns stills, clips fitted to their narration, ducked music, -14 LUFS) and
-  captions `media/captions.py` (cues from word timings, SRT + ASS burned in with libass). ffmpeg 5's scheduler
+  captions `media/captions.py` (cues from word timings, SRT + ASS burned in with libass; on tall videos they stay clear
+  of what Reels, Shorts and TikTok draw over them: 35% from the bottom, 10% at the sides). ffmpeg 5's scheduler
   deadlocks on concat -> asplit -> sidechaincompress in one graph, so the voice track is rendered to a WAV first.
 - The Kids song mode is Faceless `format: song` (offered for the Kids theme): Claude writes lyrics in sections, each
   with a picture (`writer.write_song`; or your own lyrics, a section per paragraph, `[Chorus]` names one), Eleven Music
@@ -609,7 +726,10 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
   from its latest narrations' word timings; 150 a minute until there are some) after the cut's pauses
   (`writer.target_words`), and is shortened once when it comes out over. The script's `pace` lets the review show the
   length. `max_seconds` holds the clips and the cut until every narration is voiced; past it, a `length` checkpoint
-  shows the exact length (`assemble.timeline`) before any clip is paid for.
+  shows the exact length (`assemble.timeline`) before any clip is paid for. Up to a tenth over (`writer.OVER_BY`) goes on.
+- An episode can open without narration (`open_seconds`; not songs): the plan gives an `opening` shot (`OpenedPlan`),
+  block 0 (`still[b00]`, `clip[b00]`), shown for exactly that long. A `narrated_cut` block without a `voice` plays for
+  its `seconds` in silence, its own sound kept; the script's words, the length and the captions count it.
 - Object swap selects with SAM 3 on fal (`sam-3-image` clicks -> mask, `sam-3-video` tracks it); `media/swap.py`
   composites the edit over the original through the thresholded, grown and feathered matte.
 - Face swap (`face_swap` recipe; "Face swap a picture" and "Face swap a video" templates; consent required): a picture
@@ -620,6 +740,46 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
 - The registry holder notices edited YAML in every process (stamps checked at most once a second), so the worker
   never misses a model the API accepts; a broken file keeps the last good registry.
 
+## Posting to YouTube
+- The user's channel is connected in Settings > YouTube with a Google client of their own (`youtube_client_id` and
+  `youtube_client_secret`, two more `keys.KEYS`). `studio/youtube.py` is all that talks to Google: the sign-in, the pieces
+  of a file, what YouTube says of it. The refresh token sits encrypted in `provider_keys` under a name that isn't in
+  `keys.KEYS`, so no route shows or takes it; the channel's name is in `users.settings["youtube"]`. Google sends the browser
+  back to `/settings/youtube` on `WEB_ORIGIN`, with a `state` only this studio can have made. A new `SCOPES` entry asks
+  everyone to connect again.
+- A post is a `posts` row (`domain/posts.py`: uploading -> processing -> posted, failed, canceled or unknown), moved on by
+  `post.advance` a stretch at a time and woken by the reaper. **A video is never sent twice:** the address YouTube gives for
+  the file is saved before any of it goes there, and after a lost connection the address is asked how much arrived. When all
+  of it may have arrived and the address can't say (it's gone, or the permission is), the post is `unknown` and only the
+  user posts it again; so is one that was on its way when a restored backup was made.
+- Only `live` posts for real; in mock and mixed a post is a stand-in (`mock`) that never contacts Google. A request names
+  the channel its form showed (null for a stand-in) and is refused when it would go anywhere else by now. Nothing posts by
+  itself: each post is a click in `PostToYouTube` (run results and the library's viewer), filled in from the run's `post`
+  step, with "made for kids" always asked and the AI label on. There's no MCP tool for it.
+- **Where viewers leave** (`domain/viewers.py`, `components/youtube/Viewers.tsx` on the run's page): `post.viewers` looks
+  each hour for a channel not asked for a day and saves YouTube Analytics' totals and retention curve on the post
+  (`viewers`, `viewers_at`; `viewers_note` says why it couldn't be asked). `viewers.shots` lays the curve over the cut's
+  shots, from what its assembly noted: `metadata.starts` and its lineage (`block_NN`, `narration_NN`, a film's `items`), so
+  an assembly that stops noting them loses this. The curve reads one video a request, and comes two or three days late. A
+  stand-in post gets made-up numbers. `POST /youtube/posts/{id}/lesson` asks Claude for one lesson (`faceless.lesson`),
+  which joins the channel's notes only when the user keeps it.
+- YouTube's rules for apps bind it: disconnecting revokes the permission and deletes the posts with their numbers;
+  whatever is stored from its API is refreshed or deleted within 30 days (`viewers.KEPT`), and anything else that's stored
+  from it has to be too. Figures worked out from its numbers are simple arithmetic on them alone and marked as Opsis's own,
+  and the numbers go to Claude only at the user's click, which says so.
+
+## Library
+- `GET /assets?q=` finds files whose name, prompt, uploaded file name, tags or saved character's name (for a picture of
+  one) hold every word. The page keeps what it shows in its address: `/library?show=<filter>&q=<words>&asset=<id>`; link
+  to a file with `?asset=`.
+- Anything that picks a file uses `components/library/LibraryPicker.tsx` (`LibraryPicker` the dialog, `LibraryList` its
+  inside: search, `kinds`, `tag`, `upload`), and anything that sends files `useUploads` (one after another, with progress;
+  a model gets its picture drawn).
+- "Use in…" (`library/UseIn.tsx`; the file viewer, take cards and run results) lists where a picture, clip or sound can go
+  next: studios, whose kept form it fills (`useDraft`, or `useKept` for Object swap and Lipsync), every template with an
+  input of its kind (`lib/presets.ts:useTemplateStart` opens it with the file in place), and films, which are saved with
+  it (`lib/cinema.ts:useAddToFilm`). A studio that starts taking files gets its line there.
+
 ## Cinema Studio (projects)
 - A film is a `projects` row (`kind: cinema`) whose JSONB `document` is `studio/cinema/document.py:CinemaDocument`
   (script, cast slugs, settings, scenes of shots with short stable ids). Saves send the `version` they started from
@@ -628,27 +788,56 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
 - Runs never write the document. `cinema_frames` (hero frames: grids up to 3 x 3, opening or closing frames,
   split into calls the image model can make) and `cinema_takes` (takes, chained from the previous shot's last frame
   where a shot continues, and ending on the shot's picked closing frame `end_asset_id` with the model's start+end mode) make generations tagged `project_id` + `shot_key`
+  (a closing frame is drawn from the frame its take opens on, `start_asset_id` or `continue_from_asset_id`, as the
+  image model's first reference picture)
   (`GET /projects/{id}/takes`); the editor picks them into the document.
 - The cut is `document.cut`: picture items (shots, whose picked takes play trimmed as the shot says, and title
-  cards) in order, and audio clips on dialogue, music and SFX tracks; with no items, picked takes play in story
-  order. Timing is in whole frames at 24 fps on both sides: `media/timeline.py:plan` and `web/src/lib/cut.ts`
+  cards) in order, words over them (`texts`, at a time of the film or tied to a shot), and audio clips on dialogue, music
+  and SFX tracks; with no items, picked takes play in story order. Timing is in whole frames at 24 fps on both sides: `media/timeline.py:plan` and `web/src/lib/cut.ts`
   (fades overlap like `xfade`), so the Remotion preview (`CutPreview.tsx`, `TransitionSeries`) and the
-  `cinema_export` file have the same length and order (`web/src/lib/cut.parity.json`: the preview's plan of 83 films,
+  `cinema_export` file have the same length and order (`web/src/lib/cut.parity.json`: the preview's plan of 86 films,
   kept by `cut.parity.test.mts`, which `tests/unit/test_cut_parity.py` checks the export against; after a deliberate
   change to the preview, `UPDATE_CUT_PARITY=1 pnpm --filter @opsis/web test`). The export renders each item to its frame count, joins
   them, then mixes the tracks (dialogue to a WAV first so the music can duck under it). Dialogue tied to a shot
-  (`shot_id`) follows the shot; `GET /projects/{id}/dialogue` finds each shot's speech (what its picked take was
-  lip-synced to, else the shot's joined lines). Remotion's license is free for individuals and small companies.
+  (`shot_id`) follows the shot; `GET /projects/{id}/dialogue` finds each shot's speech (what its picked take, or the one
+  it was made from, was lip-synced to, else the shot's joined lines; `mixed` when sounds were added around it, so it's
+  heard in the take and is no track of its own). Remotion's license is free for individuals and small companies.
+- How the cut looks is worked out twice, once per side, and must stay the same: transitions (`timeline.XFADE` and
+  `CutPreview.tsx:presentationOf`), words (`captions.texts_ass` / `film_look` and `Words`: sizes and margins) and colour.
+  A `grade` on a shot and one on the film (four sliders, -1 to 1) make one matrix (`web/src/lib/grade.ts`), drawn with
+  `feColorMatrix` and exported as a LUT (`timeline.write_cube`); `matchGrade` sets a shot's sliders to look like another.
+- A film's subtitles (`cut.subtitles`: off, burn, file) are what its speech says (`cinema/subtitles.py`: each recording's
+  word times, or a shot's own lines spread over it, up only while heard; `POST /projects/{id}/subtitles` for the
+  preview). Burned in, the export is that film with the clean one and the `.srt` beside it (`files.master`,
+  `files.captions`).
 - More takes from a take: `cinema_scene` films a scene's shots in one multi-shot call and `split_shots` cuts it back
   into a take per shot; `cinema_extend` continues a take from its last frame (`after`) or draws a frame from a moment
   earlier and animates it into the take's first frame (`before`, needs a start+end-frame mode), then `join_takes`;
-  `cinema_edit` changes the whole take with an Edit Video model; an `object_swap` run given `project_id` + `shot_key`
+  `cinema_edit` changes a take with an Edit Video model: all of it, or one moment (`start_s`, `end_s`: `cut_part` cuts
+  it out, only that is sent and paid for, and `join_part` puts it back on the same frames, `media/swap.py`, with the
+  rest and the sound as they were); with `frame_at` it first has that frame redrawn, stops for you to look at it, and
+  the take follows it. With an `add_sound` model it adds sound. An `object_swap` run given `project_id` + `shot_key`
   makes a region edit. Clips made by a local step carry `metadata.project_id/shot_key/made_by/parent_asset_id`, which
-  is how the takes list finds them and shows what each was made from.
+  is how the takes list finds them and shows what each was made from. The film's header lists its runs that are
+  rendering or waiting for an answer, which is given there (`RunDetail.tsx:RunAsks`).
+- `cinema_finish` makes drafts (Kling 4.5 at 480p) in full, each a new take of its shot, and says lines lip-synced onto
+  a draft over the finished clip again (shots with other lines over one draft share the clip it became). The shot's panel
+  and the cut offer it for the drafts that are picked (`FinishDrafts.tsx`, `lib/drafts.ts:inFull`) and then put the
+  finished takes in their places. A size the film's model doesn't make is filmed at the nearest one it does
+  (`recipes/common.py:fit_size`, `lib/studioKinds.ts:fitSize`).
+- A shot's frames and take can be any picture or clip of yours: "From library" on its three lists, or "Clip from library"
+  in the cut, which adds a shot for it (`lib/cinema.ts:addOwn`). The takes list knows only what the film made, so the
+  editor lists the rest itself: `lib/cut.ts:withPicks` puts a stand-in take ahead of the shot's own. The export has the
+  film's shape (`aspect_ratio`, as in the preview), not the first clip's: other shapes get bars (`timeline.film_size`).
+- The storyboard plays as a film before it's filmed (`StoryboardPlayer.tsx`, in the browser only): `cut.ts:sequence` with
+  `unfilmed` gives every shot in story order, a shot without a take as its picked opening frame, the picture it goes on
+  from or its description on a card (`standIn`), as long as it will be filmed, with its lines as captions. The Cut tab
+  and this share `FilmPlayer.tsx`. A film's or a sequence's lengths come from `queries.ts:useLengths`: Cinema Studio takes
+  any and its engine rounds it (Veo films 4, 6 or 8 s), so there they're the engine's.
 - Storyboard: cards drag with dnd-kit (pointer on the card, keyboard on its handle; `lib/cinema.ts:moveShot`), and
   shots duplicate and split there too (a filmed shot's take is shared: the parts' trims meet at the split). Cost
   badges come from one `cinema_takes` estimate split by shot (`PlannedJob.key` -> `RunEstimateOut.by_key`) and from
-  `GET /projects/{id}/spend` (charged costs per `shot_key`).
+  `GET /projects/{id}/spend` (charged costs per `shot_key`; a step on the way to a take counts for its run's shot).
 - `POST /projects/{id}/plan` asks Claude (Opus) for scenes and shots in the director's vocabulary; unknown ids are
   dropped and nothing is saved until the editor applies the proposal.
 - Keeping faces the same: the plan also proposes people who recur but aren't in the cast (`characters`: handle, name,
@@ -678,6 +867,9 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
   models use their own voices. `cinema_scene` refuses voiced lines its multi-shot mode can't take, under
   `characters`. A voice sample is a ready recording of 2-30 s (`elements.py:_check_sample`); a cloned voice keeps its
   first 2-15 s recording as its sample, and a character whose voice is a saved voice uses that sample.
+- A line can name its own voice (`voice_id`, picked under it in the storyboard; cleared when Film settings change the
+  voice model, whose voices are its own). `TakeShot.take_asset_id` says a shot's lines over a take there already is and
+  films nothing: the take's "Lines" action (`Storyboard.tsx:linesRun`), a new take lip-synced from it.
 - A voice model with a clone mode (op `tts`, a required `audio_references` slot: Qwen3-TTS's `clone`,
   `cinema.py:clone_mode`) speaks a line whose speaker has a sample and no voice id for it from that recording
   (`_speech`), so a sample-only speaker isn't refused. Film settings mark each voice and lip-sync choice free (this

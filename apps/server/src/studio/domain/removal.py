@@ -1,6 +1,7 @@
 """Removing what a user made: hidden from the studio and its files taken off disk. Spending records stay (they hang
 off the generation's attempts, which are kept), and files that something still uses are kept, so removing a take never
-breaks it: a saved character, a project (a film, a 3D scene), a take still rendering or a run still going.
+breaks it: a saved character (its pictures, voice sample and trained files), a project (a film, a 3D scene), a take
+still rendering, a run still going or a video on its way to YouTube.
 
 Races with a save that adds a reference: a delete locks the assets FOR UPDATE before checking, and every writer that
 takes an asset in (project saves, characters' pictures, takes' media, run inputs) checks it FOR SHARE. So the delete
@@ -26,11 +27,13 @@ from studio.db.models import (
     Generation,
     PipelineRun,
     PipelineStep,
+    Post,
     Project,
     RunStatus,
 )
 from studio.db.session import session_scope
 from studio.domain.enums import ACTIVE_STATUSES
+from studio.domain.posts import GOING
 from studio.storage.local import get_storage
 
 log = logging.getLogger(__name__)
@@ -51,6 +54,9 @@ async def in_use(session: AsyncSession, user_id: uuid.UUID, asset_ids: list[uuid
         Element.cover_asset_id.in_(asset_ids), Element.user_id == user_id, Element.deleted_at.is_(None)))
     for aid, name in [*pictures, *covers]:
         used.setdefault(aid, f"the character {name}")
+    for sent in await session.execute(select(Post.asset_id, Post.cover_asset_id).where(
+            Post.user_id == user_id, Post.status.in_(GOING))):
+        used |= {aid: "a video on its way to YouTube" for aid in sent if aid in asset_ids and aid not in used}
     # project documents, requests and run inputs name assets by id in many places: match the text
     wanted = {str(a): a for a in asset_ids}
 
@@ -60,6 +66,10 @@ async def in_use(session: AsyncSession, user_id: uuid.UUID, asset_ids: list[uuid
     docs = await session.execute(select(Project.kind, Project.title, Project.document.cast(Text)).where(
         Project.user_id == user_id, Project.deleted_at.is_(None), mentions(Project.document)))
     texts = [(f"{PROJECT_NOUN.get(kind, 'the project')} {title}", text) for kind, title, text in docs]
+    # a character's voice sample and its trained identities' files
+    files = await session.execute(select(Element.name, Element.voice.cast(Text), Element.lora.cast(Text)).where(
+        Element.user_id == user_id, Element.deleted_at.is_(None), or_(mentions(Element.voice), mentions(Element.lora))))
+    texts += [(f"the character {name}", voice + lora) for name, voice, lora in files]
     # a take reads its inputs when it's submitted; a run reads its input and earlier steps' outputs as it goes
     rendering = await session.execute(select(Generation.request.cast(Text)).where(
         Generation.user_id == user_id, Generation.status.in_(ACTIVE_STATUSES), mentions(Generation.request)))

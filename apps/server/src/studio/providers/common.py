@@ -143,6 +143,8 @@ def route_outputs(result: Any, spec: OutputSpec) -> list[ProviderOutput]:
         return []
     for o in main:
         o.meta = {**spec.meta, **o.meta}
+    if spec.draft and (found := dig(result, spec.draft.id)):  # ingest keeps it only if the take is a draft
+        main[0].meta["draft"] = {"id": str(found), "until": dig(result, spec.draft.until or "-")}
     out = list(main)
     for extra in spec.extras:
         for o in extract_outputs(result, extra.path, extra.kind):

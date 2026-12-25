@@ -65,6 +65,14 @@ def engine_id(spec: ModelSpec, params: dict[str, Any]) -> str | None:
     return str(chosen) if chosen else (v.engines[0].id if v.engines else None)
 
 
+def _seconds(value: Any) -> float | None:
+    """A length given as a number, or as text that is one; None for anything else ("auto")."""
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
 def _fit(base: ModelSpec, mode_id: str, params: dict[str, Any], given: set[str],
          studio: ModelSpec | None = None) -> tuple[dict[str, Any], list[str]]:
     """`params` chosen for another model, as `base` takes them, and what had to change among the `given` ones.
@@ -80,9 +88,9 @@ def _fit(base: ModelSpec, mode_id: str, params: dict[str, Any], given: set[str],
             if asked and (studio is None or (ours is not None and value != getattr(ours, "default", None))):
                 warnings.append(f"{base.name} doesn't take {label}; left out")
             continue
-        if name == "duration" and value is not None:
-            fitted = fit_duration(base, mode_id, float(value))
-            if asked and fitted is not None and float(fitted) != float(value):
+        if name == "duration" and (seconds := _seconds(value)) is not None:
+            fitted = fit_duration(base, mode_id, seconds)
+            if asked and fitted is not None and float(fitted) != seconds:
                 warnings.append(f"{base.name} makes {fitted} s clips, not {value} s")
             out[name] = fitted if fitted is not None else value
         elif isinstance(theirs, EnumParam) and not (theirs.open or theirs.comfy_choices) and value not in theirs.options:

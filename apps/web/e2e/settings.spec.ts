@@ -59,3 +59,29 @@ test("Settings: a long charge label doesn't widen the page", async ({ page }) =>
     expect(overflow, `at ${width} px`).toBe(0);
   }
 });
+
+test("Settings: messages on the phone are saved with a test, and stopped", async ({ page }) => {
+  let url = ""; // answered here, so the test never posts anywhere
+  await page.route("**/settings/phone", async (route) => {
+    if (route.request().resourceType() === "document") return route.fallback();
+    if (route.request().method() === "PUT") url = route.request().postDataJSON().url;
+    return url.includes("typo")
+      ? route.fulfill({ status: 422, json: { detail: "that address didn't take a message (it answered 404)" } })
+      : route.fulfill({ json: { url } });
+  });
+  await page.goto("/settings");
+  const phone = page.getByRole("region", { name: "Messages on your phone" });
+  const address = phone.getByLabel("Address of your ntfy topic");
+  await expect(phone.getByRole("button", { name: "Send a test" })).toBeDisabled();
+  await address.fill("https://ntfy.sh/typo");
+  await phone.getByRole("button", { name: "Save and send a test" }).click();
+  await expect(page.getByText("that address didn't take a message (it answered 404)")).toBeVisible();
+  await expect(address).toHaveValue("https://ntfy.sh/typo"); // kept, to be put right
+  await phone.getByRole("button", { name: "Make one up" }).click();
+  await expect(address).toHaveValue(/^https:\/\/ntfy\.sh\/opsis-[0-9a-v]{12}$/);
+  await phone.getByRole("button", { name: "Save and send a test" }).click();
+  await expect(page.getByText("A test message is on its way to your phone")).toBeVisible();
+  await expect(phone.getByRole("button", { name: "Send a test" })).toBeEnabled();
+  await phone.getByRole("button", { name: "Stop the messages" }).click();
+  await expect(address).toHaveValue("");
+});

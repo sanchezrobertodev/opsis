@@ -2,6 +2,9 @@ id: song-and-music-video
 name: Song and music video
 summary: Describe a song and get it written, sung and made into a music video that follows its lyrics, with captions.
 recipe: music_video
+inputs:
+  - {key: character_image, kind: image, label: "A clear picture of who stars in it", alternative: true, optional: true}
+  - {key: character, kind: character, label: Or one of your saved characters, alternative: true, optional: true}
 fields:
   - key: brief
     label: What the song is about
@@ -17,10 +20,18 @@ fields:
     placeholder: golden-hour road trip, film grain, sea glimpses
     required: false
     max_chars: 500
+  - key: size
+    label: Clip size
+    default: "720p"
+    options: ["720p", "1080p"]
+    option_labels: {"720p": "720p, scaled up to 1080p", "1080p": "1080p: sharper, up to half as much again"}
 input:
   brief: "{brief}"
   style: "{style}"
   idea: "{idea}"
   minutes: 1.5
+  review_pictures: true
+  footage: "{size}"
   aspect_ratio: "9:16"
-tags: [music, lyrics, vertical]
+  posting_kit: true
+tags: [music, lyrics, character, vertical]

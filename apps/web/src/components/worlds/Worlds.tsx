@@ -15,7 +15,7 @@ import { uploadFile, useAssets, useGeneration, useRemove } from "@/lib/queries";
 import { canvasPicture, saveThumbnail } from "@/lib/thumbs";
 import { useFilmWorld, useWorldParts } from "@/lib/worlds";
 import { QuickGenerate, useModelsFor } from "@/components/create/QuickGenerate";
-import { Button, Dialog, Field } from "@/components/ui/controls";
+import { Button, Dialog, Field, LoadFailed } from "@/components/ui/controls";
 import { ConfirmDelete, reportRemoval, SelectButton, SelectionBar, SelectMark, useSelection } from "@/components/ui/Selection";
 import type { ViewerHandle } from "./Viewers";
 import { ZoomButton } from "@/components/ui/PictureViewer";
@@ -68,8 +68,8 @@ export function Worlds() {
   }
 
   return (
-    <div className="grid h-full min-h-0 grid-cols-1 lg:grid-cols-[340px_minmax(0,1fr)]">
-      <aside className="flex min-h-0 flex-col gap-6 overflow-y-auto border-b border-line-soft p-5 scrollbar-quiet lg:border-b-0 lg:border-r">
+    <div className="grid h-full min-h-0 grid-cols-1 max-lg:overflow-y-auto lg:grid-cols-[340px_minmax(0,1fr)]">
+      <aside className="flex flex-col gap-6 border-b border-line-soft p-5 scrollbar-quiet lg:min-h-0 lg:overflow-y-auto lg:border-b-0 lg:border-r">
         <section className="flex flex-col gap-4" aria-label="Make">
           <p className="text-2xs leading-relaxed text-faint">
             A place from a description or pictures of it: a 360 panorama to look around in
@@ -87,9 +87,9 @@ export function Worlds() {
         ) : (
           <div><SelectButton onClick={selection.start} /></div>
         ))}
-        <Shelf title="Worlds" icon={Globe2} items={worlds.data?.items ?? []} loading={worlds.isLoading} open={open}
+        <Shelf title="Worlds" icon={Globe2} query={worlds} open={open}
                kind="world" onOpen={setOpen} empty="Worlds you make, or upload to the Library as .spz or .ply, appear here." selection={selection} />
-        <Shelf title="Panoramas" icon={Orbit} items={panos.data?.items ?? []} loading={panos.isLoading} open={open}
+        <Shelf title="Panoramas" icon={Orbit} query={panos} open={open}
                kind="pano" onOpen={setOpen} empty="Your 360 panoramas appear here." selection={selection} />
         <ConfirmDelete open={confirming} count={picked.length} noun={["world or panorama", "worlds and panoramas"]}
                        pending={removal.isPending} onConfirm={removePicked} onClose={() => setConfirming(false)}>
@@ -98,7 +98,7 @@ export function Worlds() {
         </ConfirmDelete>
       </aside>
 
-      <main className="flex min-h-0 flex-col">
+      <main className="flex flex-col lg:min-h-0">
         {open ? <Stage key={open.asset.id} open={open} onWorldFrom={worldModel ? worldFrom : undefined} /> : (
           <div className="grid flex-1 place-items-center p-8">
             <div className="flex max-w-md flex-col items-start gap-3 text-sm text-muted">
@@ -134,14 +134,17 @@ function Pending({ id, onSettled }: { id: string; onSettled: (genId: string, mad
   );
 }
 
-function Shelf({ title, icon: Icon, items, loading, open, kind, onOpen, empty, selection }: {
-  title: string; icon: typeof Globe2; items: Asset[]; loading: boolean; open: Open | null; kind: Open["kind"];
+function Shelf({ title, icon: Icon, query, open, kind, onOpen, empty, selection }: {
+  title: string; icon: typeof Globe2; query: ReturnType<typeof useAssets>; open: Open | null; kind: Open["kind"];
   onOpen: (o: Open) => void; empty: string; selection: ReturnType<typeof useSelection>;
 }) {
+  const items = query.data?.items ?? [];
   return (
     <section className="flex flex-col gap-2" aria-label={title}>
       <h2 className="text-xs text-muted">{title}</h2>
-      {!loading && !items.length && <p className="text-2xs text-faint">{empty}</p>}
+      {query.error && !query.data
+        ? <LoadFailed what={`your ${title.toLowerCase()}`} error={query.error} retry={query.refetch} className="mt-0" />
+        : !query.isLoading && !items.length && <p className="text-2xs text-faint">{empty}</p>}
       <ul className="grid grid-cols-2 gap-2">
         {items.map((a) => (
           <li key={a.id}>
@@ -175,6 +178,10 @@ function Stage({ open, onWorldFrom }: { open: Open; onWorldFrom?: (pano: Asset) 
   const [grabbing, setGrabbing] = useState(false);
   const [ready, setReady] = useState(false); // the viewer is drawing, so there's a view to grab
   const [naming, setNaming] = useState(false);
+  const top = useRef<HTMLDivElement>(null);
+  // in a narrow window the page is one scroll, and the viewer comes after the shelf it was opened from (in braces:
+  // newer browsers return a promise here, which React would call as the cleanup)
+  useEffect(() => { top.current?.scrollIntoView(); }, []);
   const name = open.asset.title || (open.kind === "world" ? "World" : "Panorama");
   const url = mediaUrl(open.asset.url) ?? open.asset.url;
   const pano = open.kind === "pano" ? open.asset : parts?.pano ?? null;
@@ -224,7 +231,7 @@ function Stage({ open, onWorldFrom }: { open: Open; onWorldFrom?: (pano: Asset) 
 
   return (
     <>
-      <div className="flex flex-wrap items-center gap-2 border-b border-line-soft px-4 py-2.5">
+      <div ref={top} className="flex flex-wrap items-center gap-2 border-b border-line-soft px-4 py-2.5">
         <h1 className="type-title mr-auto min-w-0 truncate text-lg">{name}</h1>
         <Button size="sm" onClick={() => void grab()} disabled={grabbing || !ready}>
           {grabbing ? <LoaderCircle className="size-4 animate-spin" aria-hidden /> : <Camera className="size-4" aria-hidden />} Grab this view
@@ -240,7 +247,7 @@ function Stage({ open, onWorldFrom }: { open: Open; onWorldFrom?: (pano: Asset) 
           </Button>
         )}
       </div>
-      <div className="relative min-h-0 flex-1 bg-black">
+      <div className="relative bg-black max-lg:h-[60dvh] lg:min-h-0 lg:flex-1">
         {open.kind === "world"
           ? <WorldViewer url={url} handleRef={handle} onReady={onReady} />
           : <PanoViewer url={url} handleRef={handle} onReady={onReady} />}

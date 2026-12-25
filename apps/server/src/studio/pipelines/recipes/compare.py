@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from studio.db.models import StepKind
 from studio.director.compiler import ShotDirection
-from studio.director.elements import style_slug, unknown_styles
+from studio.director.elements import mentions, style_slug, unknown_styles
 from studio.director.library import get_library
 from studio.pipelines.recipe import PlannedJob, Recipe, Settled, StepSpec, ok
 from studio.pipelines.recipes.common import mention_refs, mode_for
@@ -66,7 +66,10 @@ class CompareRecipe(Recipe):
             return entry.mode if spec.mode(entry.mode) else None
         roles = {x["role"] for x in inp.media}
         if inp.ops:
-            # same job, and every required input is on hand
+            # same job, and every required input is on hand (an @mention brings its character's pictures)
+            elements = spec.elements or {}
+            if mentions(inp.prompt) and elements.get("strategy") == "refs_native":
+                roles.add(elements.get("ref_role", "image_references"))
             fits = [m for m in spec.modes if set(m.ops) & set(inp.ops)
                     and all(s.role in roles for s in m.medias if s.required)]
             return fits[0].id if fits else None
@@ -120,11 +123,13 @@ class CompareRecipe(Recipe):
         for e in inp.entries:
             mode = self._mode(inp, reg, e)
             assert mode is not None
-            roles = [m["role"] for m in self._media(inp, reg, e, mode)]
-            # a saved style's pictures attach where the mode takes references, priced like pictures of yours
-            roles += mention_refs(reg.models[e.model_id], mode, style=(take_direction(inp, e) or {}).get("style"),
-                                  have=roles)
-            out.append(PlannedJob(e.model_id, mode, e.params, tuple(roles), prompt_chars=len(inp.prompt)))
+            media = [(m["role"], m["asset_id"]) for m in self._media(inp, reg, e, mode)]
+            roles = [r for r, _ in media]
+            # mentions' and a saved style's pictures attach where the mode takes references, priced like yours
+            roles += mention_refs(reg.models[e.model_id], mode, characters=len(mentions(inp.prompt)),
+                                  style=(take_direction(inp, e) or {}).get("style"), have=roles)
+            out.append(PlannedJob(e.model_id, mode, e.params, tuple(roles), prompt_chars=len(inp.prompt),
+                                  media=tuple(media)))
         return out
 
     def plan(self, inp: CompareInput, settled: Settled, reg: Registry) -> list[StepSpec]:

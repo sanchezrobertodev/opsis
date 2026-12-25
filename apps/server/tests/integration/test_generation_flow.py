@@ -20,7 +20,7 @@ from studio.api.main import app as api
 from studio.budget import guard
 from studio.config import get_settings
 from studio.db.base import uuid7
-from studio.db.models import Asset, Generation, GenerationAttempt, JobEvent, SpendLedger
+from studio.db.models import Asset, Element, Generation, GenerationAttempt, JobEvent, SpendLedger
 from studio.db.session import session_scope
 from studio.domain.enums import AttemptStatus, GenStatus
 from studio.storage.local import get_storage
@@ -103,6 +103,34 @@ async def test_text_to_video_end_to_end(client, in_memory_queue):
     assert "generation.ingesting" in types
 
 
+async def test_a_draft_is_finished_as_the_same_clip_in_full(client):
+    out = await create(client, model_id="kling-4.5", mode="t2v", prompt="an otter juggles pebbles",
+                       params={"duration": 4, "resolution": "480p", "aspect_ratio": "9:16"})
+    assert (await drive(uuid.UUID(out["id"]))).status == GenStatus.succeeded
+    (clip,) = (await client.get(f"/generations/{out['id']}")).json()["assets"]
+    draft = clip["metadata"]["draft"]
+    days = datetime.fromisoformat(draft["until"]) - datetime.now(UTC)
+    assert draft["id"].startswith("mock-") and timedelta(days=13) < days <= timedelta(days=14)
+
+    ask = {"model_id": "kling-4.5", "mode": "finish", "media": [{"role": "draft", "asset_id": clip["id"]}]}
+    out = await create(client, **ask)
+    assert out["routing"]["live_reference"]["estimate_usd"] == pytest.approx(0.984, abs=0.01)  # its 4 s at 1080p
+    gen = await drive(uuid.UUID(out["id"]))
+    assert gen.status == GenStatus.succeeded, gen.error_message
+    (full,) = (await client.get(f"/generations/{out['id']}")).json()["assets"]
+    assert full["duration_ms"] == clip["duration_ms"] == 4000
+    assert full["width"] / full["height"] == pytest.approx(9 / 16, abs=0.01) and full["height"] > clip["height"]
+    # it's found by the draft's words, and it isn't a draft itself
+    assert full["title"] == clip["title"] and full["metadata"]["prompt"] == "an otter juggles pebbles"
+    assert "draft" not in full["metadata"]
+    r = await client.post("/generations", json={**ask, "media": [{"role": "draft", "asset_id": full["id"]}]})
+    assert r.status_code == 422 and "only a draft made by Kling 4.5 Preview can be finished" in r.text
+    # an ordinary clip to anything else
+    tool = await create(client, model_id="video-tools", mode="reverse", media=[{"role": "input_video", "asset_id": clip["id"]}])
+    async with session_scope() as s:
+        assert "draft" not in (await s.get(Generation, uuid.UUID(tool["id"]))).request["media"][0]
+
+
 async def test_idempotency_key_returns_same_generation(client, in_memory_queue):
     body = {"model_id": "nano-banana-3", "mode": "t2i", "prompt": "idem"}
     a = await client.post("/generations", json=body, headers={"Idempotency-Key": "k-1"})
@@ -180,6 +208,32 @@ async def test_multi_image_output_and_library_listing(client):
     page = (await client.get("/assets", params={"kind": "image", "source": "generation"})).json()
     ours = [a for a in page["items"] if a["generation_id"] == out["id"]]
     assert sorted(a["output_index"] for a in ours) == [0, 1]
+
+
+async def test_the_library_is_searched_by_name_prompt_file_and_tag(client):
+    out = await create(client, model_id="nano-banana-3", mode="t2i", prompt="A quokka over the harbour, 50% fog")
+    await drive(uuid.UUID(out["id"]))
+    made = (await client.get("/assets")).json()["items"][0]
+    buf = io.BytesIO()
+    Image.new("RGB", (64, 64), (200, 80, 40)).save(buf, "PNG")
+    sent = (await client.post("/uploads", files={"file": ("IMG_2041.png", buf.getvalue(), "image/png")})).json()
+    await client.patch(f"/assets/{sent['id']}", json={"title": "Lighthouse at dawn", "tags": ["scotland"]})
+
+    async def found(q: str) -> list[str]:
+        r = await client.get("/assets", params={"q": q})
+        assert r.status_code == 200, r.text
+        return [a["id"] for a in r.json()["items"]]
+
+    assert await found("harbour QUOKKA") == [made["id"]]  # its words, in any order and case
+    assert await found("quokka lighthouse") == []  # all of them
+    assert await found("lighthouse dawn") == await found("scotland") == await found("img_2041") == [sent["id"]]
+    assert await found("quokka 50%") == [made["id"]] and await found("quokka 5%g") == []  # not a wildcard
+    assert {made["id"], sent["id"]} <= set(await found("  "))
+    keeper = (await client.post("/elements", json={"kind": "character", "name": "Ottoline", "images": [
+        {"asset_id": sent["id"]}]})).json()
+    assert await found("ottoline scotland") == [sent["id"]]  # a saved character's pictures, by their name
+    await client.delete(f"/elements/{keeper['id']}")
+    assert await found("ottoline") == []
 
 
 async def test_budget_reserve_caps_and_settle(db):
@@ -331,6 +385,29 @@ async def test_deleting_a_take_removes_its_files_and_keeps_what_others_use(clien
     r = await client.delete(f"/generations/{out['id']}")
     assert r.status_code == 200 and r.json() == {"files_removed": 1, "kept": []}
     assert not storage.path_for(used.storage_key).exists()
+
+
+async def test_a_characters_voice_sample_and_trained_files_are_kept_too(client):
+    out = await create(client, model_id="nano-banana-3", mode="t2i", prompt="files", params={"num_images": 4})
+    await drive(uuid.UUID(out["id"]))
+    async with session_scope() as s:
+        sample, low, high, _ = (await s.execute(select(Asset.id).where(Asset.generation_id == uuid.UUID(out["id"]))
+                                                .order_by(Asset.output_index))).scalars().all()
+    r = await client.post("/elements", json={"kind": "character", "name": "Iris Holm"})
+    assert r.status_code == 201, r.text
+    character = r.json()["id"]
+    async with session_scope() as s:
+        row = await s.get(Element, uuid.UUID(character))
+        row.voice = {"model_id": "eleven-v4", "params": {}, "sample_asset_id": str(sample)}
+        row.lora = {"flux-3-klein": {"base": "flux-3-klein", "trigger": "irisz", "low": str(low), "high": str(high)}}
+
+    for used in (sample, low, high):
+        r = await client.delete(f"/assets/{used}")
+        assert r.status_code == 409 and "character Iris Holm uses this" in r.text
+    r = await client.delete(f"/generations/{out['id']}")
+    assert r.json() == {"files_removed": 1, "kept": ["the character Iris Holm"]}
+    assert (await client.delete(f"/elements/{character}")).status_code == 204
+    assert (await client.delete(f"/generations/{out['id']}")).json() == {"files_removed": 3, "kept": []}
 
 
 async def test_a_take_whose_last_file_is_deleted_leaves_history(client):

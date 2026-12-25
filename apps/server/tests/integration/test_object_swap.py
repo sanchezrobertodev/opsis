@@ -15,6 +15,7 @@ from studio.api.main import app as api
 from studio.db.models import Asset, AssetLineage, Generation
 from studio.db.session import session_scope
 from studio.media.ffmpeg import probe
+from studio.registry.loader import get_registry
 from studio.storage.local import get_storage
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -213,3 +214,15 @@ async def test_live_tracking_masks_are_stored_as_a_matte_clip(client, in_memory_
     assert matte.kind.value == "mask_video" and (matte.width, matte.height) == (w, h)
     info = await probe(get_storage().path_for(matte.storage_key))
     assert info.duration_ms == pytest.approx(24 / video["fps"] * 1000, abs=60)
+
+
+async def test_a_swap_that_names_a_replaced_model_finishes_on_its_successor(client, in_memory_queue, monkeypatch):
+    """Its steps were filed under the successor's id and looked for under the old one: the run never ended."""
+    monkeypatch.setattr(get_registry().models["kling-4-flash"], "replaces", ["kling-old"])
+    video, mask = await selected_object(client, in_memory_queue)
+    run = await start(client, "object_swap", video_asset_id=video["id"], mask_asset_id=mask["id"], frame_index=24,
+                      points=CLICK, prompt="a red kite", models=[{"model_id": "kling-old"}])
+    await drain(in_memory_queue)
+    done = await get(client, run["id"])
+    assert done["status"] == "succeeded", done["error"]
+    assert done["output"]["asset_id"]

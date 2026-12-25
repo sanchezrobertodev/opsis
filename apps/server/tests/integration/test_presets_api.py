@@ -68,7 +68,7 @@ async def test_template_renders_a_run_that_starts(client):
     assert r.status_code == 200, r.text
     run = r.json()
     assert run["recipe"] == "faceless" and run["input"]["topic"] == "why the sky is blue"
-    assert run["input"]["theme"] == "education" and run["input"]["notes"] == ""
+    assert run["input"]["theme"] == "education" and "notes" not in run["input"]  # left empty: the recipe's own
 
     started = await client.post("/pipelines", json=run)
     assert started.status_code == 201, started.text

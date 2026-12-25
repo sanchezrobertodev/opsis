@@ -6,13 +6,15 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { ApiError, api, type MediaSlot, unwrap } from "@/lib/api";
 import { cn, usd } from "@/lib/cn";
+import { fitLength } from "@/lib/cut";
 import type { SlotAsset } from "@/lib/draft";
 import { useDebounced } from "@/lib/hooks";
-import { useModel, useRegistry } from "@/lib/queries";
+import { useLengths, useModel, useRegistry } from "@/lib/queries";
 import { type RunCreate, useEstimateRun, useStartRun } from "@/lib/runs";
 import { type Direction, DirectorPanel, mentionSlugs } from "@/components/create/DirectorPanel";
 import { MediaSlotField } from "@/components/create/MediaSlots";
 import { defaultModel, ModelPicker } from "@/components/create/ModelPicker";
+import { defaultsFor, isVisible, ParamField } from "@/components/create/ParamField";
 import { useClaudeCost } from "@/components/llm/ClaudeCost";
 import { Button, Segmented, Select, Slider, Switch } from "@/components/ui/controls";
 
@@ -20,6 +22,8 @@ type Shot = { id: number; prompt: string; duration: number | null };
 
 const START_SLOT: MediaSlot = { role: "start_image", kinds: ["image"], label: "Start frame for shot 1", max: 1, min: 0, required: false, auto: false };
 const MAX_SHOTS = 12;
+/** Settings each shot has for itself, and ones that make no sense shared (a seed, a drawing on one frame). */
+const PER_SHOT = new Set(["shots", "paths", "points", "sections", "seed"]);
 let nextId = 3;
 
 /** Ways to start: short stories whose shots chain well from one frame to the next. */
@@ -78,20 +82,22 @@ export function Sequence() {
   const [confirm, setConfirm] = useState<number | null>(null);
   const startRun = useStartRun();
 
+  // the model's shape, size and sound, for every shot; kept per model, so each starts at its own defaults
+  const [chosen, setChosen] = useState<Record<string, Record<string, unknown>>>({});
   const durationParam = detail?.parameters.find((p) => p.name === "duration");
-  const durations: number[] =
-    durationParam?.type === "enum"
-      ? durationParam.options.map(Number)
-      : durationParam?.type === "int"
-        ? Array.from({ length: durationParam.max - durationParam.min + 1 }, (_, i) => durationParam.min + i)
-        : [];
+  const durations = useLengths(model, chosen[detail?.id ?? ""]);
   const durationLabels = (durationParam?.type === "enum" ? durationParam.labels ?? {} : {}) as Record<string, string>;
   // an unset length is the model's own default; show it as real seconds
-  const fallback = Number(durationParam?.default ?? durations[0] ?? 5);
-  const secondsOf = (s: Shot) => s.duration ?? fallback;
+  const fallback = fitLength(durations, Number(durationParam?.default ?? durations[0] ?? 5));
+  const secondsOf = (s: Shot) => (s.duration === null ? fallback : fitLength(durations, s.duration));
   const total = shots.reduce((sum, s) => sum + secondsOf(s), 0);
   const enhanceMode = detail?.modes.find((m) => m.ops.includes("i2v"))?.id;
   const [enhancing, setEnhancing] = useState<number | null>(null);
+  const filming = detail?.modes.filter((m) => m.ops.includes("t2v") || m.ops.includes("i2v")).map((m) => m.id) ?? [];
+  const settings = (detail?.parameters ?? []).filter((p) => p.name !== "duration" && p.group !== "advanced" && !PER_SHOT.has(p.type)
+    && (!p.modes || p.modes.some((id) => filming.includes(id))));
+  const values: Record<string, unknown> = { ...defaultsFor(settings), ...(detail ? chosen[detail.id] : {}) };
+  const shown = settings.filter((p) => isVisible(p, values));
   const hasDirection = (direction.camera_moves?.length ?? 0) > 0 ||
     Object.entries(direction).some(([k, v]) => k !== "camera_moves" && Boolean(v));
 
@@ -102,6 +108,7 @@ export function Sequence() {
         input: {
           model_id: model,
           shots: shots.map((s) => ({ prompt: s.prompt.trim(), duration: s.duration })),
+          params: Object.fromEntries(shown.map((p) => [p.name, values[p.name]])),
           start_image_asset_id: start[0]?.id ?? null,
           direction: hasDirection ? direction : null,
           assemble,
@@ -172,8 +179,8 @@ export function Sequence() {
   const empty = shots.every((s) => !s.prompt.trim());
 
   return (
-    <div className="grid h-full grid-cols-1 lg:grid-cols-[minmax(0,1fr)_360px]">
-      <div className="min-h-0 overflow-y-auto p-6 scrollbar-quiet">
+    <div className="grid h-full grid-cols-1 max-lg:overflow-y-auto lg:grid-cols-[minmax(0,1fr)_360px]">
+      <div className="p-6 scrollbar-quiet lg:min-h-0 lg:overflow-y-auto">
         <div className="mb-5 max-w-2xl">
           <div className="mb-1.5 flex items-baseline justify-between text-2xs text-faint">
             <span>{assemble ? "The joined video" : "The takes"}</span>
@@ -244,6 +251,7 @@ export function Sequence() {
                   value={shot.prompt}
                   onChange={(e) => patch(shot.id, { prompt: e.target.value })}
                   rows={3}
+                  readOnly={enhancing === shot.id} // the answer replaces what's here
                   aria-label={`Shot ${i + 1} prompt`}
                   placeholder={i === 0 ? "How it opens: who, where, what happens." : "What happens next."}
                   className="w-full resize-y rounded-[var(--radius-control)] border border-line-soft bg-bay px-3 py-2 text-sm leading-relaxed text-chalk outline-none placeholder:text-faint focus:border-tungsten/60"
@@ -286,7 +294,7 @@ export function Sequence() {
         )}
       </div>
 
-      <aside className="flex min-h-0 flex-col gap-5 overflow-y-auto border-t border-line-soft p-5 scrollbar-quiet lg:border-t-0 lg:border-l">
+      <aside className="flex flex-col gap-5 border-t border-line-soft p-5 scrollbar-quiet lg:min-h-0 lg:overflow-y-auto lg:border-t-0 lg:border-l">
         <ModelPicker models={models} value={model} onChange={setModelId} />
         <MediaSlotField
           slot={START_SLOT}
@@ -294,6 +302,10 @@ export function Sequence() {
           onAdd={(a) => setStart([a])}
           onRemove={() => setStart([])}
         />
+        {detail && shown.map((p) => (
+          <ParamField key={p.name} param={p} value={values[p.name]}
+                      onChange={(v) => setChosen((all) => ({ ...all, [detail.id]: { ...all[detail.id], [p.name]: v } }))} />
+        ))}
         <DirectorPanel direction={direction} onChange={setDirection} stills={false}
                        cast={mentionSlugs(shots.map((s) => s.prompt).join(" "))} />
         <label className="flex items-center justify-between gap-4 text-sm">

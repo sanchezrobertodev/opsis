@@ -117,6 +117,8 @@ class MockAdapter(ProviderAdapter):
         outputs = [ProviderOutput(index=i, kind=kind, ref=job_id, meta=dict(route.output.meta)) for i in range(count)]
         outputs += [ProviderOutput(index=count + i, kind=x.kind, ref=job_id, meta=dict(x.meta))
                     for i, x in enumerate(route.output.extras)]
+        if route.output.draft:
+            outputs[0].meta["draft"] = {"id": job_id, "until": None}
         if kind == "audio" and _speaks(st["endpoint"]):
             # text to speech: time the words as if read aloud, like the real API's alignment
             outputs[0].meta = {"alignment": {"words": estimate_words(strip_tags(payload.get("prompt", "")))}}
@@ -131,6 +133,9 @@ class MockAdapter(ProviderAdapter):
     async def download(self, route: Route, output: ProviderOutput, dest: Path, workdir: Path) -> str:
         st = self._load(output.ref or "")
         p = st["payload"]
+        if "draft" in p:  # finishing one: its own clip again, in full
+            drafted = self._state_path(p["draft"])
+            p = {**(self._load(p["draft"])["payload"] if drafted.exists() else {}), "resolution": "1080p"}
         model_id, _, mode = st["endpoint"].removeprefix("mock/").partition("/")
         prompt = strip_tags(p.get("prompt", ""))
         seed = p.get("seed")

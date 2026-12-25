@@ -2,8 +2,9 @@
 
 import { useState } from "react";
 import { toast } from "sonner";
+import { cn } from "@/lib/cn";
 import { type Run, type Step, useAnswerCheckpoint, useReviseRun } from "@/lib/runs";
-import { quoteText, useRunQuote } from "@/components/runs/RunQuote";
+import { quotePrice, quoteText, useAnswerQuote, useRunQuote } from "@/components/runs/RunQuote";
 import { Button } from "@/components/ui/controls";
 
 const WORDS_PER_MINUTE = 150;
@@ -32,6 +33,7 @@ export function ScriptReview({ run, step }: { run: Run; step: Step }) {
   const revised = { ...run.input, script: text.trim(), title: title.trim() || null };
   // past the length checkpoint the narration and pictures exist: saving pays for them again
   const quote = useRunQuote(over && dirty && words >= 5 ? { recipe: run.recipe, input: revised } : null);
+  const next = useAnswerQuote(run, step, over); // the clips, unless it stops at the pictures first
 
   function save() {
     revise.mutate({ id: run.id, input: revised }, {
@@ -87,7 +89,7 @@ export function ScriptReview({ run, step }: { run: Run; step: Step }) {
             disabled={dirty || answer.isPending}
             title={dirty ? "Save your changes first" : undefined}
           >
-            {over ? "Make it anyway" : "Use this script"}
+            {over ? `Make it anyway${next.count ? ` · ${quotePrice(next)}` : ""}` : "Use this script"}
           </Button>
         </div>
       </div>
@@ -96,36 +98,59 @@ export function ScriptReview({ run, step }: { run: Run; step: Step }) {
 }
 
 /** The narrator's measured pace and the pauses the cut adds (the script step's `pace`). */
-type Pace = { wpm: number; block_s: number; gap_s: number; tail_s: number };
+type Pace = { wpm: number; block_s: number; gap_s: number; tail_s: number; open_s?: number };
 
 /** How long an episode of this many words runs, like the server's `writer.episode_seconds`. */
 function runtime(words: number, pace: Pace): number {
   const speech = (words / pace.wpm) * 60;
-  return speech + pace.gap_s * (Math.max(1, Math.ceil(speech / pace.block_s)) - 1) + pace.tail_s;
+  return (pace.open_s ?? 0) + speech + pace.gap_s * (Math.max(1, Math.ceil(speech / pace.block_s)) - 1) + pace.tail_s;
 }
 
 function duration(seconds: number): string {
   return seconds < 120 ? `${Math.round(seconds)} s` : `${(seconds / 60).toFixed(1)} min`;
 }
 
-type PlanBlock = { narration: string; visual: string; motion?: string };
+type Shown = { visual: string; motion?: string };
+type Written = {
+  title?: string;
+  summary?: string;
+  world?: string;
+  opening?: Shown;
+  blocks?: ({ narration: string } & Shown)[];
+  shots?: ({ line?: string } & Shown)[];
+  song?: { sections: { name: string; lines: string[]; picture: string }[] };
+};
 
-/** What Claude planned: each block's narration and what the viewer sees during it. */
-export function PlanBlocks({ step }: { step: Step }) {
-  const blocks = (step.output.blocks ?? []) as PlanBlock[];
-  if (!blocks.length) return null;
+/** What Claude wrote, part by part: an episode's blocks, a vlog's or music video's shots, a song's sections. Each
+ * with the words heard and what's seen meanwhile. Open while a question asks about it. */
+export function WrittenParts({ step, open }: { step: Step; open: boolean }) {
+  const out = step.output as Written;
+  const seen = (s: Shown) => (s.motion ? `${s.visual} Motion: ${s.motion}` : s.visual);
+  const parts = out.blocks?.map((b) => ({ words: b.narration, seen: seen(b) }))
+    ?? out.shots?.map((s) => ({ words: s.line, seen: seen(s) }))
+    ?? out.song?.sections.map((s) => ({ words: [`[${s.name}]`, ...s.lines].join("\n"), seen: s.picture }))
+    ?? [];
+  if (!parts.length) return null;
+  const about = out.title || out.summary || out.world;
   return (
-    <details className="mt-2 pl-6 text-xs">
-      <summary className="cursor-pointer text-muted hover:text-chalk">
-        {blocks.length} blocks{step.output.world ? `: ${String(step.output.world)}` : ""}
+    <details open={open} className={cn("mt-2 pl-6", open ? "text-sm leading-relaxed" : "text-xs")}>
+      <summary className="cursor-pointer text-xs text-muted hover:text-chalk">
+        {parts.length} {out.blocks ? "blocks" : out.shots ? "shots" : "sections"}{about ? `: ${about}` : ""}
       </summary>
       <ol className="mt-2 flex flex-col gap-2">
-        {blocks.map((b, i) => (
+        {out.opening && (
+          <li className="grid grid-cols-[2rem_1fr] gap-x-2">
+            <span className="tabular text-faint">00</span>
+            <span className="text-faint">Before the narration: {seen(out.opening)}</span>
+          </li>
+        )}
+        {parts.map((p, i) => (
           <li key={i} className="grid grid-cols-[2rem_1fr] gap-x-2">
             <span className="tabular text-faint">{String(i + 1).padStart(2, "0")}</span>
-            <span className="text-chalk">{b.narration}</span>
-            <span />
-            <span className="text-faint">{b.visual}</span>
+            <span>
+              {p.words && <span className="block whitespace-pre-line text-chalk">{p.words}</span>}
+              <span className="block text-faint">{p.seen}</span>
+            </span>
           </li>
         ))}
       </ol>

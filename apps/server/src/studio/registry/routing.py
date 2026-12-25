@@ -14,7 +14,7 @@ from typing import Any, Literal
 from studio.registry.loader import MOCK_PROVIDER, Registry
 from studio.registry.pricing import CostEstimate, estimate, eta_seconds
 from studio.registry.schema import ModelSpec, Route
-from studio.registry.validate import NormalizedRequest
+from studio.registry.validate import NormalizedRequest, applies
 
 ProviderMode = Literal["mock", "mixed", "live"]
 
@@ -81,6 +81,9 @@ class Candidate:
 
 
 def _constraint_violation(route: Route, req: NormalizedRequest) -> str | None:
+    made_on = next((m.draft["route_id"] for m in req.media if m.draft), route.id)
+    if made_on != route.id and route.provider != MOCK_PROVIDER:
+        return f"the draft was made on {made_on}, which alone can finish it"
     for name, rule in route.constraints.items():
         if name == "prompt":  # counted in UTF-16 units, as Runway counts them
             chars = len((req.prompt or "").encode("utf-16-le")) // 2
@@ -218,7 +221,9 @@ def candidates(
     def sort_key(c: Candidate) -> tuple:
         h = env.health.get(c.route.id) or RouteHealth()
         usd = float(c.estimate.usd) if c.estimate else float("inf")
-        return (not c.eligible, usd, h.failure_rate, h.p50_latency_ms or 10**9)
+        draft = c.route.output.draft  # made to be finished later, so how long it's kept counts before a cent's difference
+        kept = draft.days if draft and applies(draft, {**req.params, "mode": req.mode}) else 0
+        return (not c.eligible, -kept, usd, h.failure_rate, h.p50_latency_ms or 10**9)
 
     out.sort(key=sort_key)
     if policy.startswith("pinned:"):
@@ -236,6 +241,7 @@ def cheapest_live_estimate(cands: list[Candidate]) -> Candidate | None:
     # estimate is None when the route lacks the requested mode, so this keeps only comparable routes; a free local
     # route that can't run here (no model files), an endpoint of yours without them, or a free one whose runner is down,
     # isn't a price this machine would pay
+    today = datetime.now(UTC).date()
     live = [c for c in cands if c.route.provider != MOCK_PROVIDER and c.estimate is not None and c.route.enabled
-            and c.reachable and (c.provider_kind != "local" or c.eligible)]
+            and not c.route.retired(today) and c.reachable and (c.provider_kind != "local" or c.eligible)]
     return min(live, key=lambda c: c.estimate.usd) if live else None

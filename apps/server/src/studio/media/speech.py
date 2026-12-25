@@ -16,6 +16,7 @@ Word = dict[str, Any]
 
 CHARS_PER_SECOND = 14.5  # about 155 words a minute, a calm narration pace
 PAUSES = {".": 0.35, "!": 0.35, "?": 0.35, ";": 0.25, ":": 0.2, ",": 0.15}
+LINE_GAP_S = 0.35  # between two lines joined into one dialogue track
 
 
 def words_from_characters(chars: list[str], starts: list[float], ends: list[float]) -> list[Word]:
@@ -67,7 +68,7 @@ def join_graph(count: int, gap: float) -> str:
     return ";".join(parts)
 
 
-async def join_speech(paths: list[Path], dest: Path, *, gap: float = 0.35, pad_to: float | None = None) -> None:
+async def join_speech(paths: list[Path], dest: Path, *, gap: float = LINE_GAP_S, pad_to: float | None = None) -> None:
     """One dialogue track from several spoken lines, in order, with a short pause between speakers; `pad_to` adds
     silence at the end up to that many seconds (a longer track is kept whole)."""
     pad = f"apad=whole_dur={pad_to:.3f}" if pad_to else None

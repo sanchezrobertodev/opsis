@@ -16,6 +16,7 @@ MediaRole = Literal[
     "start_image",
     "end_image",
     "middle_images",  # keyframes between the start and end frames, in order (Kling 4.0)
+    "edit_frame",  # a frame of `input_video`, changed: the whole clip follows it (op frame_edit)
     "image_references",
     "video_references",
     "audio_references",
@@ -31,6 +32,7 @@ MediaRole = Literal[
     "training_data",  # a zip of pictures a trainer learns from (LoRA training)
     "lora",  # LoRA weights
     "input_model",  # a 3D model (GLB) a tool works on (rigging)
+    "draft",  # a draft this model made, to finish in full: what's sent is its id there, not the file (DraftSpec)
 ]
 # mask / mask_video: black-and-white mattes (white = the selected object), kept apart from ordinary media
 # model3d: a GLB; splat: a Gaussian-splat world (SPZ or PLY)
@@ -38,7 +40,7 @@ MediaRole = Literal[
 # subtitle: a transcript (words with timings, JSON), made by speech-to-text models
 MediaKind = Literal["image", "video", "audio", "mask", "mask_video", "model3d", "splat", "lora", "archive", "subtitle"]
 OpTag = Literal[
-    "t2v", "i2v", "flf2v", "multi_ref", "multi_shot", "extend", "instruction_edit", "restyle", "reframe",
+    "t2v", "i2v", "flf2v", "multi_ref", "multi_shot", "finish", "extend", "instruction_edit", "frame_edit", "restyle", "reframe",
     "upscale", "interpolate", "bg_remove", "motion_transfer", "object_replace", "lipsync", "avatar",
     "t2i", "i2i", "relight", "add_sound", "trim", "retime", "reverse", "loop", "stabilize",
     "tts", "sfx", "music", "song", "segment", "track", "transcribe", "voice_change", "dub", "person_swap",
@@ -76,6 +78,8 @@ class EnumParam(_ParamBase):
     open: bool = False
     # retired option -> the one used instead, so values saved before it went keep working
     replaced: dict[str, str] = {}
+    # option -> the size it films at, when the options that set it are names ("pro": "1080p")
+    sizes: dict[str, str] = {}
     # "Node.input": the form lists what your ComfyUI offers for that node input (its LoRA files); takes any value
     comfy_choices: str | None = Field(default=None, pattern=r"^\w+\.\w+$")
 
@@ -307,6 +311,17 @@ class ExtraOutput(_Strict):
     meta: dict[str, Scalar] = {}
 
 
+class DraftSpec(_Strict):
+    """Takes the provider makes cheaply first and can finish later as the same clip in full (Kling 4.5 at 480p): which
+    ones they are, and where its answer keeps what finishes them. The file remembers it (`metadata.draft`) for a mode
+    with a `draft` slot."""
+
+    when: dict[str, Scalar | list[Scalar]]  # the params that make one, e.g. {resolution: "480p"}
+    id: str  # dotted path to its id in the answer
+    until: str | None = None  # dotted path to when it runs out (Unix ms); without one, `days` after it was sent
+    days: float = 14  # how long it's usually kept: a draft goes first to the route that keeps it longest
+
+
 class OutputSpec(_Strict):
     path: str = "output"  # dotted; "a.url | b.url" tries each in turn (Meshy: the rigged GLB when there is one)
     kind: MediaKind = "video"
@@ -320,6 +335,7 @@ class OutputSpec(_Strict):
     empty_ok: bool = False  # a decoded answer may be empty and still be the result (a transcript of silence)
     # the endpoint returns `path` though its published schema doesn't list it (seen live); the drift check skips it
     unpublished: bool = False
+    draft: DraftSpec | None = None
 
 
 class Route(_Strict):
@@ -526,7 +542,8 @@ class TemplateInput(_Strict):
     key: str = Field(pattern=r"^[a-z][a-z0-9_]*$")
     kind: Literal["image", "video", "audio", "character"]
     label: str
-    # one of a template's alternatives (a picture or a saved character): the user gives exactly one of them
+    # one of a template's alternatives (a picture or a saved character): the user gives exactly one of them, or at
+    # most one when they're optional too
     alternative: bool = False
     # may be left out (a saved creature to star, or none)
     optional: bool = False

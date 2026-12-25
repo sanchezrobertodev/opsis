@@ -5,6 +5,7 @@ import uuid
 from collections.abc import Sequence
 from datetime import datetime
 from decimal import Decimal
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import ValidationError
@@ -19,9 +20,11 @@ from studio.api.schemas import (
     RunCreate,
     RunEstimateOut,
     RunOut,
+    RunRetry,
     RunRevise,
     RunSummary,
     StepOut,
+    StepRedo,
     ValidationProblem,
 )
 from studio.api.serializers import asset_out
@@ -49,13 +52,19 @@ from studio.domain.generations import (
 from studio.llm import pricing
 from studio.pipelines.engine import (
     Effects,
+    ToMake,
     cancel_run,
+    dropped_steps,
+    earlier_take,
     emit_run,
+    redo_step,
     resolve_checkpoint,
     retry_run,
     revise_run,
     run_spent,
     runs_spent,
+    settled_outputs,
+    still_to_make,
 )
 from studio.pipelines.recipe import PlannedJob, Recipe, asked_model
 from studio.pipelines.recipes import RECIPES, get_recipe
@@ -109,10 +118,15 @@ async def _priced(session: AsyncSession, user: User, jobs: list[PlannedJob], sav
     live_by_key: dict[str, Decimal] = {}
     for job in jobs:
         known = await resolve_media_kinds(session, user.id, [{"role": r, "asset_id": a} for r, a in job.media])             if job.media else None
-        usd, live_usd = await quick_estimate(session, asked_model(reg, saved, job.model_id), job.mode, job.params,
-                                             list(job.roles), reg,
-                                             prompt="x" * job.prompt_chars if job.prompt_chars else "planned",
-                                             known=known, seconds=dict(job.planned_seconds))
+        try:
+            usd, live_usd = await quick_estimate(session, asked_model(reg, saved, job.model_id), job.mode, job.params,
+                                                 list(job.roles), reg,
+                                                 prompt="x" * job.prompt_chars if job.prompt_chars else "planned",
+                                                 known=known, seconds=dict(job.planned_seconds))
+        except GenerationRequestError as exc:
+            if job.label:  # one of many: say which
+                raise GenerationRequestError([f"{job.label}: {e}" for e in exc.errors]) from None
+            raise
         total += usd
         if job.key is not None:
             by_key[job.key] = by_key.get(job.key, Decimal("0")) + usd
@@ -147,7 +161,7 @@ async def start_run(body: RunCreate, session: AsyncSession = Depends(get_session
     estimate = Decimal(str(est.estimate_usd))
     if estimate > Decimal(str(est.cap_usd)):
         raise GenerationRequestError([f"this run is estimated at ${estimate:.2f}, over its ${est.cap_usd:.2f} cap; "
-                                      "raise the cap to start it"])
+                                      "raise the cap to start it"], needs_cap_usd=estimate)
     policy = await guard.get_policy(session, user.id)
     if guard.needs_confirmation(estimate, policy.confirm_over_usd, body.confirm_cost_usd):
         raise ConfirmationRequired(estimate, f"recipe:{recipe.id}", policy.confirm_over_usd)
@@ -165,7 +179,8 @@ async def start_run(body: RunCreate, session: AsyncSession = Depends(get_session
 async def list_runs(limit: int = Query(30, ge=1, le=100), recipe: str | None = None,
                     channel_id: uuid.UUID | None = Query(None, description="Faceless episodes of one channel"),
                     project_id: uuid.UUID | None = Query(None, description="Runs for one Cinema project"),
-                    status: RunStatus | None = Query(None, description="Only runs in this status, e.g. running"),
+                    status: list[RunStatus] | None = Query(None, description="Only runs in these statuses, e.g. "
+                                                                             "running and waiting"),
                     before: datetime | None = Query(None, description="The next page: runs made before the last one "
                                                                       "shown (its created_at, with before_id its id)"),
                     before_id: uuid.UUID | None = None,
@@ -179,7 +194,7 @@ async def list_runs(limit: int = Query(30, ge=1, le=100), recipe: str | None = N
     if project_id:
         q = q.where(PipelineRun.input["project_id"].astext == str(project_id))
     if status:
-        q = q.where(PipelineRun.status == status)
+        q = q.where(PipelineRun.status.in_(status))
     if before:
         q = q.where(or_(PipelineRun.created_at < before, and_(PipelineRun.created_at == before, PipelineRun.id < before_id))
                     if before_id else PipelineRun.created_at < before)
@@ -192,7 +207,7 @@ async def list_runs(limit: int = Query(30, ge=1, le=100), recipe: str | None = N
         .where(PipelineStep.run_id.in_([r.id for r in runs])).group_by(PipelineStep.run_id))).all()}
     outputs = await _assets(session, user.id, [r.output.get("asset_id") for r in runs])
     spent = await runs_spent(session, [r.id for r in runs])
-    return [_summary(r, outputs, counts.get(r.id, (0, 0)), spent[r.id]) for r in runs]
+    return [_summary(r, outputs.get(r.output.get("asset_id") or ""), counts.get(r.id, (0, 0)), spent[r.id]) for r in runs]
 
 
 async def _assets(session: AsyncSession, user_id: uuid.UUID, ids: list[str | None]) -> dict[str, Asset]:
@@ -203,9 +218,8 @@ async def _assets(session: AsyncSession, user_id: uuid.UUID, ids: list[str | Non
         Asset.id.in_(wanted), Asset.user_id == user_id, Asset.deleted_at.is_(None)))).scalars()}
 
 
-def _summary(run: PipelineRun, assets: dict[str, Asset], counts: tuple[int, int], spent: Decimal) -> RunSummary:
+def _summary(run: PipelineRun, out: Asset | None, counts: tuple[int, int], spent: Decimal) -> RunSummary:
     recipe = get_recipe(run.recipe)
-    out = assets.get(run.output.get("asset_id") or "")
     return RunSummary(
         id=run.id, recipe=run.recipe, recipe_name=recipe.name if recipe else run.recipe, title=run.title,
         status=run.status.value, error=run.error,
@@ -224,14 +238,29 @@ def _is_uuid(value: str) -> bool:
     return True
 
 
+def _made(run: PipelineRun, steps: Sequence[PipelineStep]) -> dict[str, Any] | None:
+    """What a run that hasn't ended has made already: its video is there to watch while it still asks about the thumbnail."""
+    recipe = get_recipe(run.recipe)
+    if recipe is None or run.status in (RunStatus.succeeded, RunStatus.failed):
+        return None
+    try:
+        inp = recipe.Input.model_validate(run.input)
+    except ValidationError:  # saved by a version whose settings have changed since
+        return None
+    return recipe.result(inp, settled_outputs({st.key: st for st in steps}))
+
+
 async def run_out(session: AsyncSession, run: PipelineRun) -> RunOut:
     steps = (await session.execute(select(PipelineStep).where(PipelineStep.run_id == run.id)
                                    .order_by(PipelineStep.sort, PipelineStep.created_at))).scalars().all()
     gens = {g.id: g for g in (await session.execute(select(Generation).where(
         Generation.id.in_([s.generation_id for s in steps if s.generation_id])))).scalars()} if steps else {}
-    ids: list[str | None] = [run.output.get("asset_id")]
+    made = _made(run, steps)
+    output = made or run.output
+    files = {k.removesuffix("_asset_id"): v for k, v in output.items() if k.endswith("_asset_id") and v != output.get("asset_id")}
+    ids: list[str | None] = [output.get("asset_id"), *files.values()]
     for st in steps:
-        ids += [st.output.get("asset_id"), *st.output.get("asset_ids", [])]
+        ids += [st.output.get("asset_id"), *st.output.get("asset_ids", []), earlier_take(st).get("asset_id")]
         if st.kind == StepKind.checkpoint:  # pick options are asset ids; approve options are plain words
             ids += [v for o in st.input.get("options", []) if _is_uuid(v := str(o.get("value")))]
     assets = await _assets(session, run.user_id, ids)
@@ -247,17 +276,21 @@ async def run_out(session: AsyncSession, run: PipelineRun) -> RunOut:
             # a take held (unknown, or stopped while it was being sent) says why: its step can't show it
             error=st.error or (gen.error_message if gen and (gen.status == GenStatus.unknown or gen.id in held)
                                else None),
-            output=st.output, options=options, generation_id=st.generation_id,
+            output=st.output, options=options, prompt=st.input.get("prompt") or None, generation_id=st.generation_id,
             generation_status=gen.status.value if gen else None, progress=gen.progress if gen else None,
             held=bool(gen and gen.id in held),
             assets=[asset_out(assets[i]) for i in mine if i in assets],
+            earlier=asset_out(was) if (was := assets.get(earlier_take(st).get("asset_id") or "")) else None,
             started_at=st.started_at, finished_at=st.finished_at,
         )
 
     visible = [st for st in steps if st.status != StepStatus.skipped]
     done = sum(st.status == StepStatus.succeeded for st in visible)
-    base = _summary(run, assets, (done, len(visible)), await run_spent(session, run))
-    return RunOut(**base.model_dump(), input=run.input, output=run.output, steps=[step_out(st) for st in visible])
+    base = _summary(run, assets.get(output.get("asset_id") or ""), (done, len(visible)), await run_spent(session, run))
+    return RunOut(**base.model_dump(), input=run.input, output=output, steps=[step_out(st) for st in visible],
+                  # until a change has made a new one, what there is is the version before it
+                  output_current=run.status == RunStatus.succeeded or output.get("asset_id") != run.output.get("asset_id"),
+                  files={k: asset_out(assets[v]) for k, v in files.items() if v in assets})
 
 
 async def _owned(session: AsyncSession, user: User, run_id: uuid.UUID, lock: bool = False) -> PipelineRun:
@@ -289,49 +322,114 @@ async def cancel(run_id: uuid.UUID, session: AsyncSession = Depends(get_session)
 @router.get("/{run_id}/retry/estimate", response_model=RunEstimateOut, responses={422: {"model": ValidationProblem}})
 async def retry_estimate(run_id: uuid.UUID, session: AsyncSession = Depends(get_session),
                          user: User = Depends(current_user)) -> RunEstimateOut:
-    """What a retry makes: the takes of the failed and canceled steps, and of those that never started. Steps the
-    plan adds once those finish aren't known yet; they start only within the run's cap."""
-    run = await _owned(session, user, run_id)
-    steps = (await session.execute(select(PipelineStep).where(
-        PipelineStep.run_id == run.id, PipelineStep.kind == StepKind.generate,
-        PipelineStep.status.in_([StepStatus.failed, StepStatus.canceled, StepStatus.pending]))
-        .order_by(PipelineStep.sort))).scalars().all()
-    reg = get_registry()
-    jobs = []
-    for st in steps:
-        media = [(m["role"], str(m["asset_id"])) for m in st.input.get("media") or []]
+    """What a retry makes: the takes and Claude's writing of the failed and canceled steps, and of those that never
+    started, less those an edit took out. Steps the plan adds once those finish aren't known yet; they start only within
+    the run's cap."""
+    return await _retry_estimate(session, user, await _owned(session, user, run_id))
+
+
+async def _retry_estimate(session: AsyncSession, user: User, run: PipelineRun) -> RunEstimateOut:
+    steps = (await session.execute(select(PipelineStep).where(PipelineStep.run_id == run.id)
+                                   .order_by(PipelineStep.sort))).scalars().all()
+    dropped = dropped_steps(run, list(steps))
+    return await _steps_estimate(session, user, run, [(st.key, st.kind, st.input) for st in steps if st.key not in dropped
+                                                      and st.status in (StepStatus.failed, StepStatus.canceled, StepStatus.pending)])
+
+
+async def _steps_estimate(session: AsyncSession, user: User, run: PipelineRun, steps: list[ToMake],
+                          lengths: dict[str, float] | None = None) -> RunEstimateOut:
+    """What those steps' takes and Claude's writing cost. `lengths`: the inputs that don't exist yet, and the seconds
+    each will run."""
+    reg, lengths = get_registry(), lengths or {}
+    jobs, claude = [], []
+    for key, kind, inp in steps:
+        if kind == StepKind.llm:
+            claude.append(".".join(inp["op"].rsplit("_", 1)))  # faceless_script -> its ledger purpose
+        if kind != StepKind.generate:
+            continue
+        media = [(m["role"], str(m["asset_id"])) for m in inp.get("media") or []]
         roles = tuple(r for r, _ in media)
-        prompt = st.input.get("prompt") or ""
-        if spec := reg.model(st.input["model_id"]):
+        prompt = inp.get("prompt") or ""
+        if spec := reg.model(inp["model_id"]):
             # @mentions attach their pictures when the take is made, so price them like the recipes' jobs() do
-            roles += mention_refs(spec, st.input["mode"], characters=len(mentions(prompt)),
-                                  style=(st.input.get("direction") or {}).get("style"), have=roles)
-        jobs.append(PlannedJob(st.input["model_id"], st.input["mode"], st.input.get("params") or {}, roles,
-                               prompt_chars=len(prompt), media=tuple(media)))
+            roles += mention_refs(spec, inp["mode"], characters=len(mentions(prompt)),
+                                  style=(inp.get("direction") or {}).get("style"), have=roles)
+        jobs.append(PlannedJob(inp["model_id"], inp["mode"], inp.get("params") or {}, roles, prompt_chars=len(prompt),
+                               media=tuple(m for m in media if m[1] not in lengths),
+                               planned_seconds=tuple((r, lengths[a]) for r, a in media if a in lengths), key=key))
     policy = await guard.get_policy(session, user.id)
     cap = run.cap_usd if run.cap_usd is not None else policy.default_run_cap_usd
-    return await _priced(session, user, jobs, json.dumps(run.input), reg, cap)
+    return await _priced(session, user, jobs, json.dumps(run.input), reg, cap, claude)
 
 
-@router.post("/{run_id}/retry", response_model=RunOut)
-async def retry(run_id: uuid.UUID, session: AsyncSession = Depends(get_session),
+async def _check_room(session: AsyncSession, user: User, run: PipelineRun, est: RunEstimateOut) -> None:
+    """Stop here when what's next doesn't fit in the run's cap: it would only fail there, or lose its clips."""
+    if not est.estimate_usd:
+        return
+    spent = await run_spent(session, run)
+    needs = spent + Decimal(str(est.estimate_usd))
+    if est.claude_usd:  # a Claude step starts only when its longest answer fits, well over the typical one priced
+        needs += pricing.longest_cost((await modes.current(session, user.id)).claude("smart"))
+    if needs > Decimal(str(est.cap_usd)):
+        raise GenerationRequestError([f"this run spent ${spent:.2f} and needs about ${needs:.2f} in all, over its "
+                                      f"${est.cap_usd:.2f} cap; raise the cap to go on"], needs_cap_usd=needs)
+
+
+@router.post("/{run_id}/retry", response_model=RunOut, responses={422: {"model": ValidationProblem}})
+async def retry(run_id: uuid.UUID, body: RunRetry | None = None, session: AsyncSession = Depends(get_session),
                 user: User = Depends(current_user)) -> RunOut:
     """Try the failed steps again. Finished steps are kept, so only what failed is redone (and paid for)."""
     run = await _owned(session, user, run_id, lock=True)
     if run.status not in (RunStatus.failed, RunStatus.canceled):
         raise HTTPException(409, "only failed or canceled runs can be retried")
+    if body and body.cap_usd is not None:
+        run.cap_usd = Decimal(str(body.cap_usd))
+    try:
+        est = await _retry_estimate(session, user, run)
+    except GenerationRequestError:  # a step that can't be priced says why itself when it starts
+        est = None
+    if est:
+        await _check_room(session, user, run, est)
     await retry_run(session, run)
     await session.commit()
     await defer_advance(run.id)
     return await run_out(session, run)
 
 
+async def _next_estimate(session: AsyncSession, user: User, run: PipelineRun) -> RunEstimateOut:
+    return await _steps_estimate(session, user, run, *await still_to_make(session, run))
+
+
+async def _next_must_fit(session: AsyncSession, user: User, run: PipelineRun) -> None:
+    try:
+        est = await _next_estimate(session, user, run)
+    except Exception:  # a run that can't be planned or priced any more says why itself when it goes on
+        return
+    await _check_room(session, user, run, est)
+
+
+@router.post("/{run_id}/revise/estimate", response_model=RunEstimateOut, responses={422: {"model": ValidationProblem}})
+async def revise_estimate(run_id: uuid.UUID, body: RunRevise, session: AsyncSession = Depends(get_session),
+                          user: User = Depends(current_user)) -> RunEstimateOut:
+    """What a run would make again with that input, without changing it."""
+    run = await _owned(session, user, run_id)
+    with session.no_autoflush:  # changed in this session only: a write would hold rows the run's next step needs
+        await _revise(session, user, run, body)
+        return await _next_estimate(session, user, run)
+
+
 @router.post("/{run_id}/revise", response_model=RunOut, responses={422: {"model": ValidationProblem}})
 async def revise(run_id: uuid.UUID, body: RunRevise, session: AsyncSession = Depends(get_session),
                  user: User = Depends(current_user)) -> RunOut:
-    """Change a run's input (e.g. rewrite shot 3). Steps whose inputs are unchanged keep their results;
-    only the changed ones, and whatever depends on them, run again."""
+    """Change a run's input (e.g. rewrite shot 3). Steps whose inputs are unchanged keep their results; only the changed
+    ones, and whatever depends on them, run again. A finished run keeps its result until there's a new one. Refused
+    (`needs_cap_usd`) when what it makes again doesn't fit in the run's cap."""
     run = await _owned(session, user, run_id, lock=True)
+    await _revise(session, user, run, body)
+    return await _go_on(session, user, run, body.cap_usd)
+
+
+async def _revise(session: AsyncSession, user: User, run: PipelineRun, body: RunRevise) -> None:
     recipe = _recipe(run.recipe)
     try:
         inp = recipe.Input.model_validate(body.input)
@@ -344,22 +442,82 @@ async def revise(run_id: uuid.UUID, body: RunRevise, session: AsyncSession = Dep
     if run.status == RunStatus.canceled:
         raise HTTPException(409, "a canceled run can't be revised; start a new one")
     await revise_run(session, run, inp.model_dump(mode="json"))
+
+
+async def _go_on(session: AsyncSession, user: User, run: PipelineRun, cap_usd: float | None) -> RunOut:
+    """Start what a change to the run makes, if it fits in its cap."""
+    if cap_usd is not None:
+        run.cap_usd = Decimal(str(cap_usd))
+    await _next_must_fit(session, user, run)
+    await emit_run(session, run)
     await session.commit()
     await defer_advance(run.id)
     return await run_out(session, run)
 
 
-@router.post("/{run_id}/checkpoints/{key}", response_model=RunOut)
+@router.post("/{run_id}/steps/{key}/redo/estimate", response_model=RunEstimateOut,
+             responses={422: {"model": ValidationProblem}})
+async def redo_estimate(run_id: uuid.UUID, key: str, body: StepRedo, session: AsyncSession = Depends(get_session),
+                        user: User = Depends(current_user)) -> RunEstimateOut:
+    """What making that take again costs, with whatever is made from it (`by_key`), without starting it."""
+    run = await _owned(session, user, run_id)
+    with session.no_autoflush:  # changed in this session only: a write would hold rows the run's next step needs
+        await _redo(session, run, key, body)
+        return await _next_estimate(session, user, run)
+
+
+@router.post("/{run_id}/steps/{key}/redo", response_model=RunOut, responses={422: {"model": ValidationProblem}})
+async def redo(run_id: uuid.UUID, key: str, body: StepRedo, session: AsyncSession = Depends(get_session),
+               user: User = Depends(current_user)) -> RunOut:
+    """Make one finished take of a run (a picture, a clip, a line) again, or go back to the one before it. What was made
+    from it is made again too, and the rest is kept. If the new take fails, the one there was stays. Refused
+    (`needs_cap_usd`) when it doesn't fit in the run's cap."""
+    run = await _owned(session, user, run_id, lock=True)
+    await _redo(session, run, key, body)
+    return await _go_on(session, user, run, body.cap_usd)
+
+
+async def _redo(session: AsyncSession, run: PipelineRun, key: str, body: StepRedo) -> None:
+    try:
+        await redo_step(session, run, key, prompt=body.prompt, earlier=body.earlier)
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@router.get("/{run_id}/checkpoints/{key}/estimate", response_model=RunEstimateOut,
+            responses={422: {"model": ValidationProblem}})
+async def answer_estimate(run_id: uuid.UUID, key: str, session: AsyncSession = Depends(get_session),
+                          user: User = Depends(current_user)) -> RunEstimateOut:
+    """What the run makes once this waiting question is answered (with its first option). Steps that only a later one
+    decides aren't known yet."""
+    run = await _owned(session, user, run_id)
+    step = (await session.execute(select(PipelineStep).where(PipelineStep.run_id == run.id, PipelineStep.key == key,
+                                                             PipelineStep.status == StepStatus.waiting))).scalar_one_or_none()
+    if step is None:
+        raise HTTPException(404, f"no question {key!r} waiting in this run")
+    with session.no_autoflush:  # answered in this session only: a write would hold rows the run's next step needs
+        step.status = StepStatus.succeeded
+        step.output = {"choice": str((step.input.get("options") or [{}])[0].get("value", "approve"))}
+        return await _next_estimate(session, user, run)
+
+
+@router.post("/{run_id}/checkpoints/{key}", response_model=RunOut, responses={422: {"model": ValidationProblem}})
 async def answer_checkpoint(run_id: uuid.UUID, key: str, body: CheckpointAnswer,
                             session: AsyncSession = Depends(get_session),
                             user: User = Depends(current_user)) -> RunOut:
+    """Answer a run's waiting question. Refused (`needs_cap_usd`) when what comes next doesn't fit in the run's cap."""
     run = await _owned(session, user, run_id, lock=True)
+    if body.cap_usd is not None:
+        run.cap_usd = Decimal(str(body.cap_usd))
     try:
         await resolve_checkpoint(session, run, key, body.choice)
     except LookupError as exc:
         raise HTTPException(404, str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
+    await _next_must_fit(session, user, run)
     await session.commit()
     await defer_advance(run.id)
     return await run_out(session, run)

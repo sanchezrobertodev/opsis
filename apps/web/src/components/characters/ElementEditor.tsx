@@ -23,6 +23,7 @@ import { useAsset } from "@/lib/queries";
 import { MediaSlotField } from "@/components/create/MediaSlots";
 import { VOICE_MODEL, VoicePicker } from "@/components/voice/VoicePicker";
 import { Button, Dialog, Segmented } from "@/components/ui/controls";
+import { Confirm } from "@/components/ui/Selection";
 import { CAST_SIZE, CastMembers, useGroupShot } from "./Casts";
 import { IdentityPanel } from "./IdentityPanel";
 import { LooksSection } from "./Looks";
@@ -82,6 +83,7 @@ function ElementForm({ existing, newKind, onDone, changedRef }: {
   const [pending, setPending] = useState<SlotAsset[]>([]);
   const [drawIt, setDrawIt] = useState(true);
   const [drawWith, setDrawWith] = useState(PORTRAIT_MODEL);
+  const [deleting, setDeleting] = useState(false);
   const [panel, setPanel] = useState<{ open: "sheet" | "more" | "look" | "style" | QuickAction; count?: number } | null>(null);
   const portrait = useDrawPortrait();
   const cast = kind === "cast";
@@ -147,7 +149,7 @@ function ElementForm({ existing, newKind, onDone, changedRef }: {
   }
 
   return (
-    <div className="grid gap-6 md:grid-cols-[1fr_1.2fr]">
+    <div className="grid grid-cols-1 gap-6 md:grid-cols-[1fr_1.2fr]">
       <div className="space-y-4">
         <label className="flex flex-col gap-1.5 text-xs text-muted">
           Name
@@ -317,14 +319,22 @@ function ElementForm({ existing, newKind, onDone, changedRef }: {
             type="button"
             size="sm"
             tone="danger"
-            onClick={() => remove.mutate(existing.id, {
-              onSuccess: () => { toast(`Deleted ${existing.name}`); onDone(); },
-              onError: (err) => toast.error(err instanceof Error ? err.message : "Couldn't delete it"),
-            })}
+            onClick={() => setDeleting(true)}
           >
             <Trash2 className="size-4" aria-hidden />
             Delete
           </Button>
+        )}
+        {existing && (
+          <Confirm open={deleting} onClose={() => setDeleting(false)} title={`Delete ${existing.name}?`} action="Delete it"
+                   disabled={remove.isPending} onConfirm={() => remove.mutate(existing.id, {
+                     onSuccess: () => { toast(`Deleted ${existing.name}`); onDone(); },
+                     onError: (err) => toast.error(err instanceof Error ? err.message : "Couldn't delete it"),
+                   })}>
+            {existing.handle} stops working in prompts and films, and this can&rsquo;t be undone.
+            {Object.keys(existing.lora ?? {}).length > 0 && " Its trained identity goes with it; training it again is a new charge."}
+            {cast ? " Its characters stay." : " Its pictures stay in your library."}
+          </Confirm>
         )}
         <Button type="button" tone="primary" className="ml-auto" onClick={() => void save()}
                 disabled={!name.trim() || create.isPending || patch.isPending || (cast && !castSized)}

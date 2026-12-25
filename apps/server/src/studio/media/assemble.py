@@ -33,8 +33,8 @@ KEN_BURNS = ("in", "out", "left", "right")
 class Block:
     visual: Path
     kind: Literal["image", "video"]
-    narration: Path
-    seconds: float  # how long the narration runs
+    narration: Path | None  # None: picture and sound only (an opening before the narration starts)
+    seconds: float  # how long the narration runs, or the picture without one
     hold: bool = False  # a clip in sync with its narration (lip-synced): never slowed, its last frame held instead
 
 
@@ -167,7 +167,8 @@ async def assemble_episode(blocks: list[Block], dest: Path, workdir: Path, *, si
     # ffmpeg 5's filter scheduler, so the mix reads the file twice instead.
     inputs, chains = [], []
     for i, (block, seconds) in enumerate(zip(blocks, tl.durations, strict=True)):
-        inputs += ["-i", str(block.narration)]
+        inputs += (["-i", str(block.narration)] if block.narration else
+                   ["-f", "lavfi", "-t", f"{seconds:.3f}", "-i", "anullsrc=r=48000:cl=stereo"])
         chains.append(f"[{i}:a]aformat=sample_rates=48000:channel_layouts=stereo,apad=whole_dur={seconds:.3f},"
                       f"atrim=0:{seconds:.3f}[n{i}]")
     chains.append(f"{''.join(f'[n{i}]' for i in range(len(blocks)))}concat=n={len(blocks)}:v=0:a=1[voice]")
