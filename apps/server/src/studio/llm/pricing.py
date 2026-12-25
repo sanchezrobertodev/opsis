@@ -73,12 +73,12 @@ def ceiling(model: str, *, input_tokens: int, max_tokens: int) -> Decimal:
 
 # A typical call per ledger purpose, for the price shown by the buttons that make one and for run estimates: (which
 # model setting, input tokens, output tokens with thinking). From the averages of 18 live calls on Opus 5.5 and Sonnet
-# 5.5 (2026-10), with room for longer episodes, so the web says "about". `faceless.research` is a guess until it's been
-# used: its searches' results count once at the cache's 1.25x and again, at its read price, in each turn after.
+# 5.5 (2026-10), with room for longer episodes, so the web says "about". `faceless.research` is one live call of 2026-12-25
+# ($0.165): its searches' results count once at the cache's 1.25x and again, at its read price, in each turn after.
 TYPICAL_CALLS = {
     "enhance": ("fast", 1_200, 600),  # the model's prompt guide and one prompt; one rewritten prompt
     "faceless.topics": ("fast", 600, 1_000),  # a theme and notes; a handful of ideas
-    "faceless.research": ("fast", 34_000, 2_500),  # what three searches find, or a few pages; notes with their sources
+    "faceless.research": ("fast", 57_000, 2_500),  # what three searches and a page say; notes with their sources
     "faceless.script": ("smart", 1_000, 2_000),  # a brief; a few minutes of narration
     "faceless.song": ("smart", 1_500, 1_500),  # a brief; a song's lyrics in sections
     "faceless.plan": ("smart", 2_500, 2_500),  # the script; a picture prompt per spoken beat
