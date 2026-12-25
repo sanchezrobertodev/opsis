@@ -50,10 +50,17 @@ test("The arrow keys never switch the studio to billed routes; Enter does", asyn
     await route.fulfill({ json: { ...real, provider_modes: ["mock", "mixed", "live"], llm_modes: ["mock", "live"] } });
   });
   await page.goto("/settings");
-  await page.getByRole("radiogroup", { name: "Generation mode" }).getByRole("radio", { name: "Mock" }).focus();
+  const modes = page.getByRole("radiogroup", { name: "Generation mode" });
+  await modes.getByRole("radio", { name: "Mock" }).focus();
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("ArrowRight");
-  await expect(page.getByRole("radiogroup", { name: "Generation mode" }).getByRole("radio", { name: "Live" })).toBeFocused();
+  await expect(modes.getByRole("radio", { name: "Live" })).toBeFocused();
+  await page.keyboard.press("Shift+Tab"); // out of the row, not back to Mock
+  await expect(modes.locator(":focus")).toHaveCount(0);
+  await page.keyboard.press("Tab"); // and in again at what's picked
+  await expect(modes.getByRole("radio", { name: "Mock" })).toBeFocused();
+  await page.keyboard.press("ArrowLeft"); // round to the last one
+  await expect(modes.getByRole("radio", { name: "Live" })).toBeFocused();
   await page.waitForTimeout(300);
   expect(asked).toEqual([]);
   await page.keyboard.press("Enter");
