@@ -25,8 +25,8 @@ class Episode(NamedTuple):
 
 async def earlier(session: AsyncSession, user_id: uuid.UUID, channel_id: str, run: PipelineRun | None = None) -> list[Episode]:
     """A channel's latest episodes that have their words, oldest first; for `run`, those before it. One that failed or was
-    canceled before it had a video doesn't count, nor does an earlier go at the same topic: that's this episode, made
-    again."""
+    canceled before it had a video doesn't count, nor does an earlier go at the same topic (or links, without one): that's
+    this episode, made again."""
     asked = [PipelineRun.user_id == user_id, PipelineRun.recipe == "faceless",
              PipelineRun.input["channel_id"].astext == channel_id,
              or_(PipelineRun.status.not_in([RunStatus.failed, RunStatus.canceled]),
@@ -35,6 +35,8 @@ async def earlier(session: AsyncSession, user_id: uuid.UUID, channel_id: str, ru
         asked.append(PipelineRun.created_at < run.created_at)
         if topic := run.input.get("topic"):
             asked.append(PipelineRun.input["topic"].astext.is_distinct_from(topic))
+        elif links := run.input.get("links"):
+            asked.append(PipelineRun.input["links"].is_distinct_from(links))
     runs = (await session.execute(select(PipelineRun).where(*asked).order_by(PipelineRun.created_at.desc())
                                   .limit(TOLD))).scalars().all()
     steps = {(st.run_id, st.key): st.output for st in (await session.execute(select(PipelineStep).where(

@@ -173,10 +173,13 @@ def finished_video(settled: Settled, burned: bool) -> dict[str, Any] | None:
             "captions_asset_id": final.get("subtitle_asset_id")} if cut and final else None
 
 
-def post_step(wanted: bool, title: str, script: str, after: tuple[str, ...]) -> list[StepSpec]:
-    """Claude's texts to post the video with, from its script or lyrics. The video is finished without them if they fail."""
-    return [StepSpec("post", StepKind.llm, "Posting texts", {"op": "video_post", "title": title, "script": script},
-                     after, optional=True)] if wanted else []
+def post_step(wanted: bool, title: str, script: str, after: tuple[str, ...],
+              sources: Sequence[dict[str, Any]] = ()) -> list[StepSpec]:
+    """Claude's texts to post the video with, from its script or lyrics; the `sources` it was written from are listed in the
+    description. The video is finished without them if they fail."""
+    return [StepSpec("post", StepKind.llm, "Posting texts", {
+        "op": "video_post", "title": title, "script": script, **({"sources": sources} if sources else {})},
+        after, optional=True)] if wanted else []
 
 
 def shown(picture: dict[str, Any], planned: str, visual: str) -> str:

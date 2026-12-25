@@ -16,6 +16,7 @@ import {
   useRetryRun,
   useRun,
 } from "@/lib/runs";
+import { Research } from "@/components/faceless/Research";
 import { ScriptReview, WrittenParts } from "@/components/faceless/ScriptReview";
 import { CheckAgain } from "@/components/takes/CheckAgain";
 import { Button, LoadFailed } from "@/components/ui/controls";
@@ -234,9 +235,8 @@ function StepRow({ run, step }: { run: Run; step: Step }) {
   const running = step.status === "running" && step.kind === "generate";
   // unknown while it runs, or stopped (the run canceled) while its send may have gone through
   const held = (running && step.generation_status === "unknown") || step.held;
-  // a question about what this step wrote is waiting (an episode's opens in its own editor)
-  const asked = run.recipe !== "faceless" && run.steps.some(
-    (s) => s.kind === "checkpoint" && s.status === "waiting" && s.depends_on.includes(step.key));
+  // a question about what this step wrote is waiting
+  const asked = run.steps.some((s) => s.kind === "checkpoint" && s.status === "waiting" && s.depends_on.includes(step.key));
   return (
     <li className="rounded-[var(--radius-panel)] bg-panel p-3">
       <div className="flex items-center gap-3">
@@ -287,7 +287,10 @@ function StepRow({ run, step }: { run: Run; step: Step }) {
           {canRedo(run, step) && <Redo run={run} step={step} />}
         </div>
       )}
-      {step.kind === "llm" && step.status === "succeeded" && <WrittenParts step={step} open={asked} />}
+      {step.kind === "llm" && step.status === "succeeded" && (
+        step.key === "research" ? <Research step={step} open={asked} />
+          : <WrittenParts step={step} open={asked && run.recipe !== "faceless"} /> // an episode's opens in its own editor
+      )}
       {step.kind === "checkpoint" && step.status === "waiting" && !(step.options ?? []).some((o) => o.asset) && (
         run.recipe === "faceless" && (step.key === "review" || step.key === "length") ? (
           <ScriptReview run={run} step={step} />

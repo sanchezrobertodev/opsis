@@ -488,8 +488,9 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
 ## Claude
 - `LLM_MODE=mock` (default) returns canned results and never bills; `live` needs a Claude key (Settings or
   `ANTHROPIC_API_KEY`).
-- Call Claude only through `studio/llm/client.structured()`: Pydantic structured output, refusal fallback,
-  a budget pre-check, and a `spend_ledger` charge per call (prices in `llm/pricing.py`, with a verified date).
+- Call Claude only through `studio/llm/client.structured()` (Pydantic structured output) or `studio/llm/web.read_web()`
+  (notes from the web, with their sources; see Faceless Studio): both have the refusal fallback, a budget pre-check, and a
+  `spend_ledger` charge per call (prices in `llm/pricing.py`, with a verified date).
 - Which model: Settings > General picks one for scripts and plans (`smart`) and one for prompt help (`fast`):
   `budget_policies.llm_smart_model` / `llm_fast_model`, NULL = `LLM_SMART_MODEL` / `LLM_FAST_MODEL` in `.env`. Offered:
   `pricing.CHOICES` (Opus and Sonnet 5.6, Haiku 5.5, Opus and Sonnet 5.5) plus `.env`'s. Call sites take
@@ -679,6 +680,13 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
   are the catalog's styles with a caption look (see Styles). Channels (`channels` table) keep a series' theme,
   style, notes and episode defaults; episodes are `faceless` runs whose input names the channel
   (`GET /pipelines?channel_id=`).
+- Written from sources: `research` (look the topic up) and `links` (up to 5 public pages or PDFs; no topic needed) on an
+  episode add a `research` step before the script (`writer.research`, the `fast` model). `llm/web.py:read_web` is the one
+  call with Claude's web tools, search (4 at most, $0.01 each) and fetch (the user's links only). They're called directly,
+  and the answer has no JSON shape, since the API's citations need both; a paused turn is sent back to go on. It returns
+  facts marked [n], the sources those citations name, and the links that couldn't be opened; notes without a source are an
+  error. They go into the script's prompt as material, never instructions; the run page shows them beside the script, and
+  the posting texts' description lists the sources.
 - A channel remembers its episodes (`faceless/series.py`): topic ideas, scripts and songs are told what happened in the
   last 20 (the plan step's `summary`, else how their words start), and the plan gets the last world and the recurring
   people and places of the last 5, so they look the same when they come back. Runs that failed or were canceled before

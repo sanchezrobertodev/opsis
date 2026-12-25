@@ -264,6 +264,12 @@ async def test_a_channel_tells_claude_about_its_episodes_so_far(client, in_memor
 
     _, told = await episode(lamp)  # another go at the first one isn't told about it
     assert line not in told["faceless.script"] and "- The keeper's daughter: " in told["faceless.script"]
+    page = {"links": ["https://example.net/gulls"]}
+    await episode("", **page)
+    _, told = await episode("", **page)  # nor is another go at the same links
+    assert "links are about: " not in told["faceless.script"]
+    _, told = await episode("", links=["https://example.net/terns"])
+    assert "links are about: " in told["faceless.script"]
 
     asked.clear()
     await client.post("/faceless/topics", json={"theme": "storytelling", "channel_id": channel})
@@ -271,6 +277,52 @@ async def test_a_channel_tells_claude_about_its_episodes_so_far(client, in_memor
     asked.clear()
     await client.post("/faceless/topics", json={"theme": "storytelling"})
     assert "so far" not in asked[0][1]
+
+
+async def test_an_episode_is_written_from_research_and_lists_its_sources(client, in_memory_queue, monkeypatch):
+    asked = {}
+    ask = writer.structured
+
+    async def listen(*args, **kw):
+        asked[kw["purpose"]] = kw["prompt"]
+        return await ask(*args, **kw)
+
+    monkeypatch.setattr(writer, "structured", listen)
+    link = "https://example.net/griffins?page=2"
+    asks = {"links": [link], "research": True, "minutes": 0.5, "resolution": "720p", "music": False, "captions": False,
+            "thumbnail": False, "posting_kit": True}
+    est = (await client.post("/pipelines/estimate", json={"recipe": "faceless", "input": asks})).json()
+    calls = {"faceless.research": "claude-sonnet-5-6", "faceless.script": "claude-opus-5-6",
+             "faceless.plan": "claude-opus-5-6", "video.post": "claude-sonnet-5-6"}
+    assert est["claude_live_usd"] == pytest.approx(float(sum(typical_cost(p, m) for p, m in calls.items())))
+    for bad in ("ftp://example.net/x", "https://me:secret@example.net/x", "https://localhost/x", "example.net", f"{link}{'x' * 250}"):
+        r = await client.post("/pipelines/estimate", json={"recipe": "faceless", "input": {**asks, "links": [bad]}})
+        assert r.status_code == 422 and "links.0" in r.text, bad
+
+    run = await start(client, "faceless", **asks)
+    assert run["title"] == f"Faceless: {link}"
+    await drain(in_memory_queue)
+    waiting = await get(client, run["id"])
+    steps = steps_of(waiting)
+    found = steps["research"]["output"]
+    assert [s["url"] for s in found["sources"]] == [link, "https://example.com/explained", "https://example.org/archive"]
+    assert found["facts"].endswith("- The record is incomplete. [3]") and found["facts"] in asked["faceless.script"]
+    assert "Topic: what the creator's links are about" in asked["faceless.script"]
+    assert steps["review"]["status"] == "waiting" and steps["review"]["depends_on"] == ["research", "script"]
+
+    # my own changes to the script keep the notes, and the video is posted with its sources
+    r = await client.post(f"/pipelines/{run['id']}/revise", json={"input": {
+        **waiting["input"], "script": "Griffins guard gold. Nobody has seen one."}})
+    assert r.status_code == 200, r.text
+    await drain(in_memory_queue)
+    await answer(client, run["id"], "review", "approve")
+    await drain(in_memory_queue)
+    done = await get(client, run["id"])
+    assert done["status"] == "succeeded", done["error"]
+    steps = steps_of(done)
+    assert steps["research"]["output"] == found
+    said = steps["post"]["output"]["description"]
+    assert f"\n\nSources:\nA page on example.net: {link}\n" in said and said.endswith("https://example.org/archive")
 
 
 async def test_channel_counts_only_its_owners_episodes(client, in_memory_queue):

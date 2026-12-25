@@ -32,12 +32,22 @@ test("Faceless: suggested topic, edited script, approval, finished captioned epi
   await expect(label).not.toBeChecked();
   await page.getByRole("switch", { name: "Thumbnail" }).click();
   await page.getByRole("switch", { name: "Music" }).click();
+  const links = page.getByRole("textbox", { name: "Links to write it from" });
+  await links.fill("example.net/lamps");
+  await expect(page.getByText("Not the link of a public web page: example.net/lamps")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Make the episode" })).toBeDisabled();
+  await links.fill("https://example.net/lamps");
+  await page.getByRole("switch", { name: "Research it on the web first" }).click();
+  await expect(page.getByText(/Made with .*\(research, script and plan;/)).toBeVisible();
   await expect(page.getByText(/free on mock routes/)).toBeVisible();
   await page.getByRole("button", { name: "Make the episode" }).click();
 
   await expect(page).toHaveURL(/\/runs\//);
   const script = page.getByLabel("Script");
   await expect(script).toBeVisible();
+  const read = page.getByRole("listitem").filter({ hasText: "What it’s written from: 3 sources" });
+  await expect(read.getByRole("link", { name: "A page on example.net" })).toHaveAttribute("href", "https://example.net/lamps");
+  await expect(read.getByText("- The record is incomplete. [3]")).toBeVisible(); // to check the script against
   await script.fill("The keeper climbed the stairs. She lit the lamp one last time. Then the ships came home.");
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByRole("button", { name: "Save changes" })).toBeHidden();
@@ -57,6 +67,7 @@ test("Faceless: suggested topic, edited script, approval, finished captioned epi
   await expect(page).toHaveTitle(/^Shared \S.*\.mp4, video\/mp4$/);
   const post = page.getByRole("region", { name: "Post it" });
   await expect(post.getByRole("button", { name: /^Copy #?\S/ })).toHaveCount(5); // three titles, a description, a caption
+  await expect(post.getByText(/Sources:\nA page on example\.net: https:\/\/example\.net\/lamps/)).toBeVisible();
   await post.getByRole("button", { name: "Write Posting texts again" }).click();
   await page.getByRole("dialog").getByRole("button", { name: /^Write again · \$/ }).click();
   await expect(page.getByRole("dialog")).toBeHidden();

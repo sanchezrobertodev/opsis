@@ -42,6 +42,8 @@ const FORMAT_HINT = {
 } as const;
 const SONG_THEMES = ["kids"]; // the themes with a song mode
 const OPEN_SECONDS = 3;
+const MAX_LINKS = 5; // pipelines/recipes/faceless.py:FacelessInput.links, as is what a link looks like
+const WEB_LINK = /^(?=.{1,250}$)https?:\/\/[^\s/?#@]+\.[^\s/?#@]+([/?#]\S*)?$/;
 const THEME = "storytelling"; // what a new page starts on
 const STYLE = "watercolor-chronicle";
 const UNCHANGED: Partial<EpisodeSettings> = {};
@@ -63,6 +65,7 @@ export function Faceless() {
   const setWriteOwn = (v: boolean) => setOwn(v ? "1" : "");
   const { data: characters } = useElements("character");
   const [topic, setTopic] = useKept("faceless.topic");
+  const [linkText, setLinkText] = useKept("faceless.links");
   const [script, setScript] = useKept("faceless.script");
   const [title, setTitle] = useKept("faceless.title");
   const [edited, setEdited] = useKept<Partial<EpisodeSettings>>("faceless.settings", UNCHANGED);
@@ -111,7 +114,12 @@ export function Faceless() {
   const footage = film ? footageSizes(film) : { sizes: [], own: null };
   const filmed = footage.sizes.find((size) => size === s?.footage) ?? footage.own;
 
-  const ready = s && themeInfo && (writeOwn ? script.trim().length > 20 : topic.trim().length > 2);
+  const links = useMemo(() => (writeOwn ? [] : linkText.split(/\s+/).filter(Boolean)), [writeOwn, linkText]);
+  const notALink = links.find((l) => !WEB_LINK.test(l));
+  const linkProblem = notALink ? `Not the link of a public web page: ${notALink}`
+    : links.length > MAX_LINKS ? `Claude reads up to ${MAX_LINKS} links.` : null;
+  const ready = s && themeInfo && !linkProblem
+    && (writeOwn ? script.trim().length > 20 : topic.trim().length > 2 || links.length > 0);
   const body: RunCreate | null = useMemo(() => {
     if (!ready || !s) return null;
     const voice = { ...s.voice, tier, ...(voiceTouched && voiceId ? { voice_id: voiceId } : {}) };
@@ -120,11 +128,12 @@ export function Faceless() {
       input: {
         ...s, voice, theme, style, channel_id: channelId || null,
         topic: writeOwn ? "" : topic.trim(),
+        links,
         script: writeOwn ? script.trim() : null,
         title: title.trim() || null,
       },
     };
-  }, [ready, s, tier, voiceTouched, voiceId, theme, style, channelId, writeOwn, topic, script, title]);
+  }, [ready, s, tier, voiceTouched, voiceId, theme, style, channelId, writeOwn, topic, links, script, title]);
   const estimate = useEstimateRun(useDebounced(body, 400));
   // Claude's share of the price shown below: of the live price while the estimate is free
   const writing = !estimate.data ? 0
@@ -133,7 +142,9 @@ export function Faceless() {
     ? ((estimate.error.body as { errors?: string[] })?.errors ?? [estimate.error.message]).join(" ")
     : null;
   // what Claude writes: the script unless it's yours, then its picture plan; a song's lyrics come with their pictures
+  const reads = !writeOwn && (Boolean(s?.research) || links.length > 0);
   const claudeSteps = [
+    ...(reads ? ["faceless.research"] : []),
     ...(s?.format === "song" ? (writeOwn ? [] : ["faceless.song"]) : writeOwn ? ["faceless.plan"] : ["faceless.script", "faceless.plan"]),
     ...(s?.posting_kit ? ["video.post"] : []),
   ];
@@ -144,6 +155,7 @@ export function Faceless() {
     try {
       const run = await startRun.mutateAsync({ ...body, confirm_cost_usd: confirmCost ?? null });
       setTopic("");
+      setLinkText("");
       setScript("");
       setTitle("");
       router.push(`/runs/${run.id}`);
@@ -168,7 +180,7 @@ export function Faceless() {
                           Math.max(1, Math.ceil((minutes * WORDS_PER_MINUTE * 6) / 14.5 / BLOCK_SECONDS[s.format])));
   const modelName = (id: string) => modelFor(registry?.models ?? [], id)?.name ?? id;
   const madeWith = [
-    claudeSteps.length > 0 && `${claude.name} (${song ? "lyrics" : writeOwn ? "plan" : "script and plan"}${claude.price ? `; ${claude.price}` : ""})`,
+    claudeSteps.length > 0 && `${claude.name} (${reads ? "research, " : ""}${song ? "lyrics" : writeOwn ? "plan" : "script and plan"}${claude.price ? `; ${claude.price}` : ""})`,
     !song && `${modelName(s.voice_model)} (voice)`,
     `${modelName(s.image_model)} (pictures)`,
     s.format === "motion" && `${modelName(s.video_model)} (clips)`,
@@ -229,6 +241,21 @@ export function Faceless() {
             ) : (
               <>
                 <TopicPicker theme={theme} channelId={channelId} topic={topic} onTopic={setTopic} notes={s.notes} />
+                <Field label="Write it from links"
+                       hint={`Articles or PDFs anyone can open, one per line, up to ${MAX_LINKS}. A long PDF costs more to read. With a link, the topic can stay empty.`}>
+                  <textarea
+                    value={linkText}
+                    onChange={(e) => setLinkText(e.target.value)}
+                    rows={2}
+                    aria-label="Links to write it from"
+                    aria-invalid={Boolean(linkProblem)}
+                    placeholder="https://…"
+                    spellCheck={false}
+                    className="resize-y rounded-[var(--radius-control)] border border-line-soft bg-bay px-3 py-2 text-sm leading-relaxed outline-none placeholder:text-faint focus:border-tungsten/60"
+                  />
+                </Field>
+                <Toggle label="Research it on the web first" checked={s.research} onChange={(v) => patch({ research: v })}
+                        hint="Claude searches, notes the facts with their sources, and writes only from those. You see them beside the script, and the posting texts list the sources." />
                 <Field label="Notes for the writer" hint="Standing guidance: who it's for, the tone, what to leave out. A channel keeps them for every episode.">
                   <textarea
                     value={s.notes}
@@ -376,10 +403,10 @@ export function Faceless() {
         <div className="mt-auto space-y-3">
           <p className="text-2xs leading-relaxed text-faint">Made with {madeWith}.</p>
           <p className="text-xs leading-relaxed text-muted">
-            {problem ? (
-              <span className="text-fault">{problem}</span>
+            {linkProblem ?? problem ? (
+              <span className="text-fault">{linkProblem ?? problem}</span>
             ) : !body ? (
-              writeOwn ? "Paste a script to see the cost." : "Give it a topic to see the cost."
+              writeOwn ? "Paste a script to see the cost." : "Give it a topic or a link to see the cost."
             ) : estimate.data ? (
               <>
                 About {minutes.toFixed(1)} min in {blocks} {song ? "sections" : "blocks"}, {estimate.data.generations} takes

@@ -14,7 +14,7 @@ from collections.abc import Callable, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from decimal import Decimal
-from typing import Any
+from typing import Any, NamedTuple
 
 import anthropic
 from pydantic import BaseModel, ValidationError
@@ -97,7 +97,7 @@ async def model_for(session: AsyncSession, user_id: uuid.UUID, tier: str) -> str
     return (await modes.current(session, user_id)).claude(tier)
 
 
-async def _check_budget(session: AsyncSession, user_id: uuid.UUID, ceiling: Decimal) -> None:
+async def check_budget(session: AsyncSession, user_id: uuid.UUID, ceiling: Decimal) -> None:
     s = await summary(session, user_id)
     if not s.live_enabled:
         raise BudgetBlocked("live generation is switched off in settings")
@@ -140,7 +140,7 @@ async def structured[T: BaseModel](
     if await is_mock(session, user_id):
         return LLMResult(output=mock(), model=f"{model} (mock)", mock=True)
 
-    client = get_client()
+    get_client()  # a missing key is said first
     content: str | list[dict[str, Any]] = prompt
     picture_tokens = 0
     if images:
@@ -149,20 +149,39 @@ async def structured[T: BaseModel](
         blocks, picture_tokens = await image_blocks(session, user_id, images)
         content = [*blocks, {"type": "text", "text": prompt}]
         system = f"{system}\n\n{IMAGE_NOTE}"
-    await _check_budget(session, user_id, pricing.ceiling(
+    await check_budget(session, user_id, pricing.ceiling(
         model, input_tokens=input_ceiling(system, prompt) + picture_tokens, max_tokens=max_tokens))
+    # not parse: it validates the JSON before returning, so a cut-off answer raised before its charge was booked
+    answer = await send(session, user_id, purpose=purpose, model=model, max_tokens=max_tokens, system=system,
+                        messages=[{"role": "user", "content": content}],
+                        output_config={"effort": effort, "format": {"type": "json_schema",
+                                                                    "schema": anthropic.transform_schema(output)}})
+    if answer.response.stop_reason == "schema_enforcement_failed":  # its text is to be thrown away, even if it parses
+        raise LLMError(WRONG_SHAPE, retryable=True)
+    for block in reversed(answer.response.content):  # last first: a fallback's answer comes after what the first model wrote
+        if block.type == "text":
+            try:
+                parsed = output.model_validate_json(block.text)
+            except ValidationError:
+                continue
+            return LLMResult(output=parsed, model=answer.response.model, mock=False, cost_usd=answer.cost_usd,
+                             usage=answer.usage)
+    raise LLMError(WRONG_SHAPE, retryable=True)
+
+
+class Answer(NamedTuple):
+    response: Any
+    cost_usd: Decimal
+    usage: dict[str, Any]
+
+
+async def send(session: AsyncSession, user_id: uuid.UUID, *, purpose: str, model: str, **request: Any) -> Answer:
+    """One request to Claude: what it cost is booked first (an answer that's then no use was billed too), then one it
+    declined or didn't finish is an error. The caller has checked the budget, and commits the ledger row."""
+    client = get_client()
     try:
-        # create, not parse: parse validates the JSON before returning, so a cut-off answer raised before its
-        # charge was booked; here the charge is booked first and the answer checked after
         response = await client.beta.messages.create(
-            model=model,
-            max_tokens=max_tokens,
-            system=system,
-            messages=[{"role": "user", "content": content}],
-            output_config={"effort": effort,
-                           "format": {"type": "json_schema", "schema": anthropic.transform_schema(output)}},
-            **({} if model in NO_FALLBACK else {"betas": [FALLBACK_BETA], "fallbacks": "default"}),
-        )
+            model=model, **request, **({} if model in NO_FALLBACK else {"betas": [FALLBACK_BETA], "fallbacks": "default"}))
     except anthropic.AuthenticationError as exc:
         raise LLMUnavailable("Anthropic rejected the Claude key (Settings > Providers).") from exc
     except anthropic.PermissionDeniedError as exc:
@@ -178,18 +197,20 @@ async def structured[T: BaseModel](
         raise LLMError("Couldn't reach Claude. Check the connection and try again.", retryable=True) from exc
 
     u = response.usage
+    searches = getattr(getattr(u, "server_tool_use", None), "web_search_requests", None) or 0
     usage = {
         "input_tokens": u.input_tokens, "output_tokens": u.output_tokens,
         "cache_read_input_tokens": u.cache_read_input_tokens or 0,
         "cache_creation_input_tokens": u.cache_creation_input_tokens or 0,
+        **({"web_searches": searches} if searches else {}),
     }
     # after a refusal fallback, top-level usage is only the attempt that answered; `iterations` has each attempt, on the
-    # model that ran it (a declined one is the model asked for), so all of them are booked
+    # model that ran it (a declined one is the model asked for), and each turn between searches, so all of them are booked
     hops = getattr(u, "iterations", None) or [u]
     charge = sum((pricing.cost(getattr(h, "model", None) or (response.model if h is u else model),
                                input_tokens=h.input_tokens, output_tokens=h.output_tokens,
                                cache_read=h.cache_read_input_tokens or 0, cache_write=h.cache_creation_input_tokens or 0)
-                  for h in hops), Decimal(0))
+                  for h in hops), searches * pricing.SEARCH_USD)
     fell_back = response.model != model
     session.add(SpendLedger(
         user_id=user_id, entry_type=LedgerEntry.charge, amount_usd=charge, provider="anthropic",
@@ -204,13 +225,4 @@ async def structured[T: BaseModel](
         raise LLMError(f"Claude declined this request{f' ({category})' if category else ''}. Try rewording it.")
     if response.stop_reason == "max_tokens":
         raise LLMError("Claude ran out of room before finishing. Try a shorter prompt.")
-    if response.stop_reason == "schema_enforcement_failed":  # its text is to be thrown away, even if it parses
-        raise LLMError(WRONG_SHAPE, retryable=True)
-    for block in reversed(response.content):  # last first: a fallback's answer comes after what the first model wrote
-        if block.type == "text":
-            try:
-                parsed = output.model_validate_json(block.text)
-            except ValidationError:
-                continue
-            return LLMResult(output=parsed, model=response.model, mock=False, cost_usd=charge, usage=usage)
-    raise LLMError(WRONG_SHAPE, retryable=True)
+    return Answer(response, charge, usage)

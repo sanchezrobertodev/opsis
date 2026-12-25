@@ -34,6 +34,8 @@ export type EpisodeSettings = {
   ai_label: string;
   /** Claude also writes what to post it with. */
   posting_kit: boolean;
+  /** Claude looks the topic up on the web first, and writes from what it finds. */
+  research: boolean;
   thumbnail: boolean;
   review_script: boolean;
   /** Motion: stops once the pictures are drawn, before any clip is paid for. */
@@ -47,6 +49,9 @@ export type EpisodeSettings = {
   /** Stops before the clips once the voiced narration runs longer than this many seconds. */
   max_seconds: number | null;
 };
+
+/** What Claude read before it wrote (the `research` step): facts with the [numbers] of their sources. */
+export type Research = { facts: string; sources: { title: string; url: string; quote: string }[]; unread: string[] };
 
 export type CaptionLook = {
   font: string;

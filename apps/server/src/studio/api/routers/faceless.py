@@ -26,8 +26,8 @@ from studio.pipelines.recipes.faceless import FacelessInput
 
 router = APIRouter(prefix="/faceless", tags=["faceless"])
 
-# Episode fields a channel may preset; the topic, script and title belong to each episode.
-DEFAULT_FIELDS = sorted(set(FacelessInput.model_fields) - {"topic", "script", "title", "channel_id", "theme", "style"})
+# Episode fields a channel may preset; the topic, links, script and title belong to each episode.
+DEFAULT_FIELDS = sorted(set(FacelessInput.model_fields) - {"topic", "links", "script", "title", "channel_id", "theme", "style"})
 
 
 class ThemeOut(BaseModel):
