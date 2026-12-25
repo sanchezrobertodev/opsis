@@ -149,7 +149,7 @@ function ElementForm({ existing, newKind, onDone, changedRef }: {
   }
 
   return (
-    <div className="grid gap-6 md:grid-cols-[1fr_1.2fr]">
+    <div className="grid grid-cols-1 gap-6 md:grid-cols-[1fr_1.2fr]">
       <div className="space-y-4">
         <label className="flex flex-col gap-1.5 text-xs text-muted">
           Name

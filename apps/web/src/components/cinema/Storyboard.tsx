@@ -157,6 +157,16 @@ export function Storyboard({ projectId, doc, update, takes, launch, busy }: {
   projectId: string; doc: CinemaDoc; update: Update; takes: Take[]; launch: Launch; busy: boolean;
 }) {
   const [selected, setSelected] = useState<string | null>(null);
+  // the shot's (or the film's) panel is open; it only counts under lg, where it's a drawer over the storyboard
+  const [panel, setPanel] = useState(false);
+  const back = useRef<HTMLButtonElement>(null); // hidden from lg up, where it can't take the focus
+  const opener = useRef<Element | null>(null);
+  const show = (id: string | null) => {
+    if (!panel) opener.current = document.activeElement;
+    setSelected(id);
+    setPanel(true);
+  };
+  useEffect(() => { if (panel) back.current?.focus(); }, [panel]);
   const shots = allShots(doc);
   const current = shots.find((x) => x.shot.id === selected);
   const { data: filmModel } = useModel(doc.settings.model_id);
@@ -212,12 +222,12 @@ export function Storyboard({ projectId, doc, update, takes, launch, busy }: {
   const addShot = (sceneId: string) => {
     const shot = newShot();
     update((d) => ({ ...d, scenes: d.scenes.map((sc) => (sc.id === sceneId ? { ...sc, shots: [...sc.shots, shot] } : sc)) }));
-    setSelected(shot.id);
+    show(shot.id);
   };
   const addScene = () => {
     const shot = newShot();
     update((d) => ({ ...d, scenes: [...d.scenes, { id: newId("c"), heading: "", summary: "", shots: [shot] }] }));
-    setSelected(shot.id);
+    show(shot.id);
   };
 
   const undos = useRef<(string | number)[]>([]); // offered while the storyboard is here to take the shot back
@@ -231,9 +241,10 @@ export function Storyboard({ projectId, doc, update, takes, launch, busy }: {
     gone.current.push({ id, before });
     update((d) => ({ ...d, scenes: d.scenes.map((sc) => ({ ...sc, shots: sc.shots.filter((s) => s.id !== id) })) }));
     setSelected(null);
+    setPanel(false);
     undos.current.push(toast(`Shot ${n} deleted`, { duration: 10_000, action: { label: "Undo", onClick: () => {
       update((d) => restoreShot(d, before, id));
-      setSelected(id);
+      show(id);
     } } }));
   };
 
@@ -291,11 +302,11 @@ export function Storyboard({ projectId, doc, update, takes, launch, busy }: {
   const noFramesCost = frameCost.sum(noFrames.map((x) => x.shot.id));
   const unfilmedCost = filmCost.sum(unfilmed.map((x) => x.shot.id));
   const models = <ModelsLine image={imageModel?.name} film={filmModel?.name} doc={doc}
-                             live={Boolean(noFramesCost?.live || unfilmedCost?.live)} onChange={() => setSelected(null)} />;
+                             live={Boolean(noFramesCost?.live || unfilmedCost?.live)} onChange={() => show(null)} />;
 
   return (
-    <div className="grid h-full grid-cols-1 lg:grid-cols-[minmax(0,1fr)_380px]">
-      <div className="min-h-0 overflow-y-auto p-6 scrollbar-quiet">
+    <div className="grid h-full grid-cols-1 max-lg:overflow-y-auto lg:grid-cols-[minmax(0,1fr)_380px]">
+      <div className="p-6 scrollbar-quiet lg:min-h-0 lg:overflow-y-auto">
         <div className="mb-5 flex flex-wrap items-center gap-2">
           <Button size="sm" disabled={!noFrames.length || starting}
                   onClick={() => { const ids = noFrames.map((x) => x.shot.id); void send("image", ids, () => framesFor(ids)); }}>
@@ -312,7 +323,7 @@ export function Storyboard({ projectId, doc, update, takes, launch, busy }: {
             Film {unfilmed.length} unfilmed shot{unfilmed.length === 1 ? "" : "s"}{priced(unfilmedCost)}
           </Button>
           {busy && <span className="flex items-center gap-1.5 text-2xs text-tungsten"><LoaderCircle className="size-3 animate-spin" aria-hidden />Rendering</span>}
-          <Button size="sm" tone="ghost" className="ml-auto" onClick={() => setSelected(null)} aria-pressed={selected === null}>
+          <Button size="sm" tone="ghost" className="ml-auto" onClick={() => show(null)} aria-pressed={selected === null}>
             Film settings
           </Button>
           <div className="basis-full">{models}</div>
@@ -355,7 +366,7 @@ export function Storyboard({ projectId, doc, update, takes, launch, busy }: {
               <SceneShots sceneId={scene.id} ids={scene.shots.map((s) => s.id)} highlight={Boolean(dragging) && overScene === scene.id}>
                 {scene.shots.map((shot) => (
                   <SortableShot key={shot.id} {...face(shot, shots.find((x) => x.shot.id === shot.id)?.index ?? 0)}
-                                selected={selected === shot.id} onSelect={() => setSelected(shot.id)} />
+                                selected={selected === shot.id} onSelect={() => show(shot.id)} />
                 ))}
                 <li>
                   <button type="button" onClick={() => addShot(scene.id)}
@@ -377,7 +388,18 @@ export function Storyboard({ projectId, doc, update, takes, launch, busy }: {
           Add a scene
         </Button>
       </div>
-      <aside className="min-h-0 overflow-y-auto border-t border-line-soft p-5 scrollbar-quiet lg:border-t-0 lg:border-l">
+      <aside className={cn("overflow-y-auto border-l border-line-soft p-5 scrollbar-quiet lg:min-h-0",
+                           "max-lg:absolute max-lg:inset-y-0 max-lg:right-0 max-lg:z-30 max-lg:w-[400px] max-lg:max-w-full max-lg:bg-bay max-lg:shadow-2xl",
+                           !panel && "max-lg:hidden")}>
+        <div className="sticky -top-5 z-20 -mx-5 -mt-5 mb-4 border-b border-line-soft bg-bay px-2 py-2 lg:hidden">
+          <Button ref={back} size="sm" tone="ghost" onClick={() => {
+            setPanel(false);
+            if (opener.current instanceof HTMLElement) opener.current.focus({ preventScroll: true });
+          }}>
+            <ArrowLeft className="size-4" aria-hidden />
+            Back to the storyboard
+          </Button>
+        </div>
         {current ? (
           <ShotInspector key={current.shot.id} projectId={projectId} launch={launch} doc={doc} number={current.index}
                          scene={current.scene} shot={current.shot}
@@ -387,7 +409,7 @@ export function Storyboard({ projectId, doc, update, takes, launch, busy }: {
                          sending={starting} endFrames={endFrames} problem={filmCost.problem}
                          frameCost={frameCost.one(current.shot.id)} endCost={endCost.one(current.shot.id)}
                          filmCost={filmCost.one(current.shot.id)} models={models}
-                         onRemove={() => removeShot(current.shot.id, current.index)} onAdded={setSelected}
+                         onRemove={() => removeShot(current.shot.id, current.index)} onAdded={show}
                          take={current.shot.take_asset_id ? assets.get(current.shot.take_asset_id) : undefined}
                          drafts={<FinishDrafts projectId={projectId} shots={[current.shot]} takes={takes} update={update} launch={launch} />} />
         ) : (
@@ -397,7 +419,7 @@ export function Storyboard({ projectId, doc, update, takes, launch, busy }: {
       {playing && shots.length > 0 && (
         <StoryboardPlayer projectId={projectId} doc={doc} assets={assets} lengths={lengths} lengthOf={lengthOf}
                           onLength={(id, duration) => patchShot(id, { duration })}
-                          onEdit={(id) => { setPlaying(false); setSelected(id); }} onClose={() => setPlaying(false)} />
+                          onEdit={(id) => { setPlaying(false); show(id); }} onClose={() => setPlaying(false)} />
       )}
     </div>
   );
@@ -467,7 +489,8 @@ function ShotFace({ shot, n, pic, takes, spent, estimate, lengths, selected }: F
   );
 }
 
-/** A shot card that can be dragged: by the whole card with a pointer, or by its handle with the keyboard. */
+/** A shot card that can be dragged: by the whole card with a mouse, or by its handle with the keyboard or a finger
+ * (which scrolls the page anywhere else). */
 function SortableShot({ selected, onSelect, ...face }: FaceProps & { selected: boolean; onSelect: () => void }) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } =
     useSortable({ id: face.shot.id });
@@ -475,7 +498,8 @@ function SortableShot({ selected, onSelect, ...face }: FaceProps & { selected: b
   return (
     <li ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition }}
         className={cn("group relative", isDragging && "opacity-40")}>
-      <button type="button" onClick={onSelect} onPointerDown={onPointerDown} aria-pressed={selected} className="block w-full">
+      <button type="button" onClick={onSelect} aria-pressed={selected} className="block w-full"
+              onPointerDown={(e) => { if (e.pointerType !== "touch") onPointerDown?.(e); }}>
         <ShotFace {...face} selected={selected} />
       </button>
       {face.pic?.kind === "image" && (
@@ -483,7 +507,7 @@ function SortableShot({ selected, onSelect, ...face }: FaceProps & { selected: b
       )}
       <button type="button" ref={setActivatorNodeRef} {...attributes} {...listeners}
               aria-label={`Move shot ${String(face.n).padStart(2, "0")}`}
-              className="absolute bottom-[3.6rem] right-1.5 grid size-6 cursor-grab place-items-center rounded-full bg-black/60 text-chalk opacity-0 focus-visible:opacity-100 group-hover:opacity-100 active:cursor-grabbing">
+              className="absolute bottom-[3.6rem] right-1.5 grid size-6 cursor-grab place-items-center rounded-full bg-black/60 text-chalk opacity-0 touch-none focus-visible:opacity-100 group-hover:opacity-100 active:cursor-grabbing pointer-coarse:size-9 pointer-coarse:opacity-100">
         <GripVertical className="size-3.5" aria-hidden />
       </button>
     </li>

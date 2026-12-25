@@ -68,8 +68,8 @@ export function Worlds() {
   }
 
   return (
-    <div className="grid h-full min-h-0 grid-cols-1 lg:grid-cols-[340px_minmax(0,1fr)]">
-      <aside className="flex min-h-0 flex-col gap-6 overflow-y-auto border-b border-line-soft p-5 scrollbar-quiet lg:border-b-0 lg:border-r">
+    <div className="grid h-full min-h-0 grid-cols-1 max-lg:overflow-y-auto lg:grid-cols-[340px_minmax(0,1fr)]">
+      <aside className="flex flex-col gap-6 border-b border-line-soft p-5 scrollbar-quiet lg:min-h-0 lg:overflow-y-auto lg:border-b-0 lg:border-r">
         <section className="flex flex-col gap-4" aria-label="Make">
           <p className="text-2xs leading-relaxed text-faint">
             A place from a description or pictures of it: a 360 panorama to look around in
@@ -98,7 +98,7 @@ export function Worlds() {
         </ConfirmDelete>
       </aside>
 
-      <main className="flex min-h-0 flex-col">
+      <main className="flex flex-col lg:min-h-0">
         {open ? <Stage key={open.asset.id} open={open} onWorldFrom={worldModel ? worldFrom : undefined} /> : (
           <div className="grid flex-1 place-items-center p-8">
             <div className="flex max-w-md flex-col items-start gap-3 text-sm text-muted">
@@ -178,6 +178,10 @@ function Stage({ open, onWorldFrom }: { open: Open; onWorldFrom?: (pano: Asset) 
   const [grabbing, setGrabbing] = useState(false);
   const [ready, setReady] = useState(false); // the viewer is drawing, so there's a view to grab
   const [naming, setNaming] = useState(false);
+  const top = useRef<HTMLDivElement>(null);
+  // in a narrow window the page is one scroll, and the viewer comes after the shelf it was opened from (in braces:
+  // newer browsers return a promise here, which React would call as the cleanup)
+  useEffect(() => { top.current?.scrollIntoView(); }, []);
   const name = open.asset.title || (open.kind === "world" ? "World" : "Panorama");
   const url = mediaUrl(open.asset.url) ?? open.asset.url;
   const pano = open.kind === "pano" ? open.asset : parts?.pano ?? null;
@@ -227,7 +231,7 @@ function Stage({ open, onWorldFrom }: { open: Open; onWorldFrom?: (pano: Asset) 
 
   return (
     <>
-      <div className="flex flex-wrap items-center gap-2 border-b border-line-soft px-4 py-2.5">
+      <div ref={top} className="flex flex-wrap items-center gap-2 border-b border-line-soft px-4 py-2.5">
         <h1 className="type-title mr-auto min-w-0 truncate text-lg">{name}</h1>
         <Button size="sm" onClick={() => void grab()} disabled={grabbing || !ready}>
           {grabbing ? <LoaderCircle className="size-4 animate-spin" aria-hidden /> : <Camera className="size-4" aria-hidden />} Grab this view
@@ -243,7 +247,7 @@ function Stage({ open, onWorldFrom }: { open: Open; onWorldFrom?: (pano: Asset) 
           </Button>
         )}
       </div>
-      <div className="relative min-h-0 flex-1 bg-black">
+      <div className="relative bg-black max-lg:h-[60dvh] lg:min-h-0 lg:flex-1">
         {open.kind === "world"
           ? <WorldViewer url={url} handleRef={handle} onReady={onReady} />
           : <PanoViewer url={url} handleRef={handle} onReady={onReady} />}

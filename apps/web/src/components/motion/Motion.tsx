@@ -45,8 +45,8 @@ export function Motion() {
   }
 
   return (
-    <div className="grid h-full grid-cols-1 lg:grid-cols-[1fr_320px]">
-      <div className="min-h-0 overflow-y-auto p-6 scrollbar-quiet">
+    <div className="grid h-full grid-cols-1 max-lg:overflow-y-auto lg:grid-cols-[1fr_320px]">
+      <div className="p-6 scrollbar-quiet lg:min-h-0 lg:overflow-y-auto">
         <input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
@@ -60,7 +60,7 @@ export function Motion() {
           return (
             <section key={c.id} className="mb-8">
               <h2 className="type-title mb-3 text-[15px]">{c.label}</h2>
-              <ul className="grid grid-cols-[repeat(auto-fill,minmax(190px,1fr))] gap-3">
+              <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(190px,calc(50%-6px)),1fr))] gap-3">
                 {inCategory.map((m) => {
                   const used = stack.filter((p) => p.move.id === m.id).length;
                   return (
@@ -88,7 +88,8 @@ export function Motion() {
         })}
       </div>
 
-      <aside className="flex min-h-0 flex-col gap-4 border-t border-line-soft p-5 lg:border-t-0 lg:border-l">
+      {/* in a narrow window it opens the page, and what's picked stays in view under the moves */}
+      <aside className="flex flex-col gap-4 border-line-soft p-5 scrollbar-quiet max-lg:order-first max-lg:border-b lg:min-h-0 lg:overflow-y-auto lg:border-l">
         <div>
           <h2 className="type-title text-base">Your shot</h2>
           <p className="mt-1 text-xs leading-relaxed text-muted">
@@ -139,11 +140,20 @@ export function Motion() {
             className="h-9 rounded-[var(--radius-control)] border border-line-soft bg-bay px-3 text-sm text-chalk outline-none placeholder:text-faint focus:border-tungsten/60"
           />
         </label>
-        <Button tone="primary" onClick={shoot} disabled={stack.length === 0} className="mt-auto">
+        <Button tone="primary" onClick={shoot} disabled={stack.length === 0} className="mt-auto max-lg:hidden">
           Shoot this in Create video
           <ArrowRight className="size-4" aria-hidden />
         </Button>
       </aside>
+      {stack.length > 0 && (
+        <div className="sticky bottom-0 flex items-center gap-3 border-t border-line-soft bg-bay px-5 py-3 lg:hidden">
+          <span className="min-w-0 flex-1 truncate text-xs text-chalk">{stack.map((p) => p.move.label).join(", ")}</span>
+          <Button size="sm" tone="primary" onClick={shoot}>
+            Shoot this
+            <ArrowRight className="size-4" aria-hidden />
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

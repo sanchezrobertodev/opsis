@@ -46,7 +46,7 @@ export function GeneralSettings() {
           </p>
         </div>
         {budget && (
-          <div className="grid items-start gap-4 lg:grid-cols-2">
+          <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
             <div className="space-y-2 rounded-[var(--radius-panel)] bg-panel p-4">
               <p className="text-sm">Generation</p>
               <Segmented
@@ -406,12 +406,12 @@ function WhereItWent() {
     <section className="space-y-4" aria-label="Where it went">
       <div className="flex flex-wrap items-baseline justify-between gap-4">
         <h2 className="type-title text-xl">Where it went</h2>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <Button size="sm" tone="ghost" onClick={() => void checkBills()} disabled={checking}>
             {checking ? <LoaderCircle className="size-4 animate-spin" aria-hidden /> : <RefreshCw className="size-4" aria-hidden />}
             Check against bills
           </Button>
-          <div className="w-72">
+          <div className="w-72 max-w-full">
             <Segmented label="Period" value={period} options={["today", "month", "all"] as const}
                        render={(p) => PERIOD_LABEL[p]} onChange={setPeriod} />
           </div>
@@ -425,7 +425,7 @@ function WhereItWent() {
           {usd(data.checked_usd ?? 0)} checked against fal and RunPod bills, {usd(data.estimated_usd ?? 0)} still the
           studio&rsquo;s estimate<span className="text-faint">*</span>; the rest the provider reported as it ran.
         </p>
-        <div className="grid items-start gap-6 lg:grid-cols-2">
+        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
           <SpendTable title="By feature" groups={data.features} total={data.total_usd} />
           <SpendTable title="By model" groups={data.models} total={data.total_usd} />
         </div>

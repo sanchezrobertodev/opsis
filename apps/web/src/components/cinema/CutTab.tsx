@@ -107,8 +107,8 @@ export function CutTab({ projectId, title, doc, update, takes, launch }: {
   };
 
   return (
-    <div className="grid h-full grid-cols-1 lg:grid-cols-[minmax(0,1fr)_380px]">
-      <div className="flex min-h-0 flex-col gap-4 overflow-y-auto p-6 scrollbar-quiet">
+    <div className="grid h-full grid-cols-1 max-lg:overflow-y-auto lg:grid-cols-[minmax(0,1fr)_380px]">
+      <div className="flex flex-col gap-4 p-6 scrollbar-quiet lg:min-h-0 lg:overflow-y-auto">
         <FilmPlayer ref={player} doc={doc} film={film} />
         <div className="flex flex-wrap items-center gap-3 text-2xs text-faint">
           <span className="tabular text-xs text-chalk" aria-label="Film length">{timecode(frames / FPS)}</span>
@@ -137,7 +137,7 @@ export function CutTab({ projectId, title, doc, update, takes, launch }: {
         }} onSound={setAdding} onDialogue={addDialogueTracks} dialogueReady={speech.length} />
       </div>
 
-      <aside className="flex min-h-0 flex-col gap-5 overflow-y-auto border-t border-line-soft p-5 scrollbar-quiet lg:border-t-0 lg:border-l">
+      <aside className="flex flex-col gap-5 border-t border-line-soft p-5 scrollbar-quiet lg:min-h-0 lg:overflow-y-auto lg:border-t-0 lg:border-l">
         {picked >= 0 ? (
           <ItemEditor entry={entries[picked]} index={picked} entries={entries}
                       onMove={(to) => { move(picked, to); }}

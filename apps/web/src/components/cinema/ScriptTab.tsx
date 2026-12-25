@@ -100,8 +100,8 @@ export function ScriptTab({ projectId, doc, saved, update, onPlanned, launch }: 
   const shotCount = proposal?.scenes.reduce((n, s) => n + s.shots.length, 0) ?? 0;
 
   return (
-    <div className="grid h-full grid-cols-1 lg:grid-cols-[minmax(0,1fr)_360px]">
-      <div className="min-h-0 overflow-y-auto p-6 scrollbar-quiet">
+    <div className="grid h-full grid-cols-1 max-lg:overflow-y-auto lg:grid-cols-[minmax(0,1fr)_360px]">
+      <div className="p-6 scrollbar-quiet lg:min-h-0 lg:overflow-y-auto">
         <div className="flex max-w-3xl flex-col gap-5">
           <Field label="Logline" htmlFor="logline">
             <input id="logline" value={doc.logline} maxLength={600} onChange={(e) => update((d) => ({ ...d, logline: e.target.value }))}
@@ -115,7 +115,7 @@ export function ScriptTab({ projectId, doc, saved, update, onPlanned, launch }: 
           </Field>
         </div>
       </div>
-      <aside className="flex min-h-0 flex-col gap-5 overflow-y-auto border-t border-line-soft p-5 scrollbar-quiet lg:border-t-0 lg:border-l">
+      <aside className="flex flex-col gap-5 border-t border-line-soft p-5 scrollbar-quiet lg:min-h-0 lg:overflow-y-auto lg:border-t-0 lg:border-l">
         <Field label="Cast" hint={`Saved characters, places and props, up to ${MAX_CAST}. Claude writes them into shots as @mentions.`}>
           {elements?.length ? (
             <ul className="flex flex-wrap gap-1.5">

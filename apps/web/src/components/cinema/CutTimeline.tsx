@@ -52,7 +52,7 @@ export function CutTimeline({ entries, texts, sounds, assets, frames, playhead, 
     <div className="flex select-none flex-col gap-1.5" aria-label="Timeline">
       <div className="flex">
         <span className="w-24 shrink-0" />
-        <div className="relative h-5 flex-1 cursor-pointer border-b border-line-soft" role="slider" tabIndex={0}
+        <div className="relative h-5 flex-1 cursor-pointer touch-pan-y border-b border-line-soft" role="slider" tabIndex={0}
              aria-label="Playhead" aria-valuemin={0} aria-valuemax={frames} aria-valuenow={playhead}
              aria-valuetext={timecode(playhead / FPS)}
              onPointerDown={(e) => onSeek(Math.round(frameAt(e.clientX)))}
@@ -137,14 +137,16 @@ function Block({ name, words, from, frames, tone, tied, fixed = false, on, span,
               const up = (ev: PointerEvent) => {
                 target.removeEventListener("pointermove", move);
                 target.removeEventListener("pointerup", up);
+                target.removeEventListener("pointercancel", up); // a finger that scrolls the page instead
                 setDx(0);
-                if (Math.abs(moved(ev)) >= 1) onMove(Math.max(0, Math.round((from + moved(ev)) / (FPS / 10)) / 10));
+                if (ev.type === "pointerup" && Math.abs(moved(ev)) >= 1) onMove(Math.max(0, Math.round((from + moved(ev)) / (FPS / 10)) / 10));
               };
               target.addEventListener("pointermove", move);
               target.addEventListener("pointerup", up);
+              target.addEventListener("pointercancel", up);
             }}
             className={cn("absolute inset-y-0 flex items-center gap-1 overflow-hidden rounded-[3px] border px-1.5 text-[10px] text-chalk",
-                          tone, fixed ? "cursor-default" : "cursor-grab active:cursor-grabbing", on && "ring-2 ring-tungsten")}
+                          tone, fixed ? "cursor-default" : "cursor-grab touch-pan-y active:cursor-grabbing", on && "ring-2 ring-tungsten")}
             // what plays past the end of the film is cut, so the block stops there too
             style={{ left: pct(at), width: pct(Math.max(2, Math.min(frames, span - at))), zIndex: on ? 2 : 1 }}>
       {tied && <Link2 className="size-3 shrink-0" aria-label="Moves with its shot" />}
