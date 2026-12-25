@@ -12,13 +12,16 @@ import pytest
 from test_pipelines import drain, get, start
 
 from studio.api.main import app as api
+from studio.config import get_settings
 from studio.db.models import Generation, GenerationAttempt, SpendLedger
 from studio.db.session import session_scope
 from studio.domain.enums import AttemptStatus, LedgerEntry
+from studio.domain.generations import CreateRequest, create_generation
 from studio.media.ffmpeg import ffmpeg, probe
 from studio.pipelines.recipes.cinema import CinemaFramesRecipe, CinemaTakesRecipe
 from studio.registry.loader import get_registry
 from studio.storage.local import get_storage
+from studio.worker.tasks.generation import defer_submit
 
 
 @pytest.fixture
@@ -396,6 +399,9 @@ async def test_a_films_drafts_are_finished_as_new_takes(client, in_memory_queue)
     assert takes["finish"]["parent_asset_id"] == takes["model"]["asset"]["id"]
     assert takes["lipsync"]["parent_asset_id"] == takes["finish"]["asset"]["id"]
     assert run["output"]["takes"]["sfour"] == [takes["lipsync"]["asset"]["id"]] != [spoken]
+    listed = (await client.get(f"/projects/{pid}/takes", params={"shot_key": "sfour"})).json()
+    said = {t["asset"]["id"]: t["lip_sync"] for t in listed}  # which finished take says what the draft's said
+    assert said[takes["lipsync"]["asset"]["id"]] == said[spoken] and said[takes["finish"]["asset"]["id"]] is None
 
     # a finished one isn't paid for again: its lines go over the clip there is, and one without lines is turned away
     run = await start(client, "cinema_finish", **one)
@@ -419,9 +425,13 @@ async def test_a_films_drafts_are_finished_as_new_takes(client, in_memory_queue)
                       shots=[{"key": "sfive", "prompt": "Gulls over the bay", "duration": 3}])
     await drain(in_memory_queue)
     (draft,) = (await get(client, run["id"]))["output"]["takes"]["sfive"]
-    r = await client.post("/generations", json={
-        "model_id": "kling-4.5", "mode": "finish", "media": [{"role": "draft", "asset_id": draft}]})
-    assert r.status_code == 201, r.text
+    asked = {"model_id": "kling-4.5", "mode": "finish", "media": [{"role": "draft", "asset_id": draft}]}
+    async with session_scope() as s:
+        gen, _ = await create_generation(s, get_settings().owner_user_id, CreateRequest(prompt="", **asked))
+        # asked for somewhere else in the meantime: it would be paid for twice
+        again = await client.post("/generations", json=asked)
+        assert again.status_code == 422 and "being finished already" in again.text
+    await defer_submit(gen.id)
     await drain(in_memory_queue)
     assert (await made_by(client, pid, "sfive"))["finish"]["parent_asset_id"] == draft
     assert "one take of a shot at a time" in await refused(body["takes"][0], body["takes"][0])
