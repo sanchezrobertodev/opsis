@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { api, type Asset, mediaUrl, unwrap } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { type EpisodeSettings, useChannels } from "@/lib/faceless";
-import { useKept } from "@/lib/kept";
+import { keptNow, useKept } from "@/lib/kept";
 import type { Run } from "@/lib/runs";
 import { usePosts } from "@/lib/youtube";
 import { useClaudeCost } from "@/components/llm/ClaudeCost";
@@ -199,23 +199,26 @@ function Lesson({ postId, channelId }: { postId: string; channelId: string }) {
   const qc = useQueryClient();
   const claude = useClaudeCost("faceless.lesson");
   const channel = useChannels().data?.find((c) => c.id === channelId);
-  const [text, setText] = useState("");
-  const [picked] = useKept("faceless.channel");
+  // it was paid for, so it stays until it's kept or left, whatever the user looks at meanwhile
+  const [said, setSaid] = useKept<{ lesson: string; why: string } | null>(`youtube.lesson.${postId}`, null);
   const [, setForm] = useKept<Partial<EpisodeSettings>>("faceless.settings", {});
   const ask = useMutation({
     mutationFn: () => unwrap(api.POST("/youtube/posts/{post_id}/lesson", { params: { path: { post_id: postId } } })),
-    onSuccess: (said) => setText(said.lesson),
+    onSuccess: setSaid,
     onError: (e) => toast.error(e instanceof Error ? e.message : "Claude couldn’t say"),
   });
   const keep = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (lesson: string) => {
       const params = { path: { channel_id: channelId } };
       const { notes } = await unwrap(api.GET("/faceless/channels/{channel_id}", { params })); // this page may be hours old
-      return unwrap(api.PATCH("/faceless/channels/{channel_id}", { params, body: { notes: withLesson(notes, text) } }));
+      return unwrap(api.PATCH("/faceless/channels/{channel_id}", { params, body: { notes: withLesson(notes, lesson) } }));
     },
-    onSuccess: () => {
+    onSuccess: (_, lesson) => {
+      setSaid(undefined);
       // notes typed over in the next episode's form would be written without it, then saved over it
-      if (picked === channelId) setForm((s) => (s.notes === undefined ? s : { ...s, notes: withLesson(s.notes, text) }));
+      if (keptNow("faceless.channel") === channelId) {
+        setForm((s) => (s.notes === undefined ? s : { ...s, notes: withLesson(s.notes, lesson) }));
+      }
       return qc.invalidateQueries({ queryKey: ["faceless", "channels"] });
     },
     onError: (e) => toast.error(e instanceof Error ? e.message : "Couldn’t keep it"),
@@ -224,7 +227,7 @@ function Lesson({ postId, channelId }: { postId: string; channelId: string }) {
   if (keep.isSuccess) {
     return <p role="status" className="mt-4 text-xs text-muted">It’s in {channel.name}’s notes now: its next episodes are written with it.</p>;
   }
-  if (!ask.data) {
+  if (!said) {
     return (
       <div className="mt-4 flex flex-wrap items-center gap-3">
         <Button size="sm" disabled={ask.isPending} onClick={() => ask.mutate()}>
@@ -234,16 +237,16 @@ function Lesson({ postId, channelId }: { postId: string; channelId: string }) {
       </div>
     );
   }
-  const full = withLesson(channel.notes, text).length > NOTES;
+  const full = withLesson(channel.notes, said.lesson).length > NOTES;
   return (
-    <form className="mt-4 flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); keep.mutate(); }}>
-      <Field label={`A lesson for ${channel.name}`} htmlFor={id} hint={ask.data.why}>
-        <textarea id={id} rows={2} value={text} onChange={(e) => setText(e.target.value)}
+    <form className="mt-4 flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); keep.mutate(said.lesson); }}>
+      <Field label={`A lesson for ${channel.name}`} htmlFor={id} hint={said.why}>
+        <textarea id={id} rows={2} value={said.lesson} onChange={(e) => setSaid({ ...said, lesson: e.target.value })}
                   className="w-full resize-y rounded-[var(--radius-control)] border border-line-soft bg-bay px-3 py-2 text-sm leading-relaxed outline-none focus:border-tungsten/60" />
       </Field>
       <div className="flex flex-wrap items-center gap-2">
-        <Button type="submit" size="sm" tone="primary" disabled={!text.trim() || full || keep.isPending}>Keep it for its next episodes</Button>
-        <Button type="button" size="sm" tone="ghost" onClick={() => ask.reset()}>Leave it</Button>
+        <Button type="submit" size="sm" tone="primary" disabled={!said.lesson.trim() || full || keep.isPending}>Keep it for its next episodes</Button>
+        <Button type="button" size="sm" tone="ghost" onClick={() => setSaid(undefined)}>Leave it</Button>
         <span className={cn("text-2xs", full ? "text-fault" : "text-faint")}>
           {full ? `${channel.name}’s notes have no room for it: shorten them in Faceless studio first.` : "It goes into the channel’s notes, which every script is written with."}
         </span>

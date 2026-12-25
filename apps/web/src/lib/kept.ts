@@ -38,6 +38,9 @@ const useKeptValues = create<Values>()(persist(() => ({}), {
   migrate: (old) => (old as { text?: Values }).text ?? {}, // v0 held them under `text`
 }));
 
+/** What a form holds right now, for an answer that comes back after its page was left. */
+export const keptNow = (key: string) => useKeptValues.getState()[key];
+
 /** A form value that outlives the page, like `useState(initial)`: anything that survives JSON. Set it to undefined once
  * it's been used. It can also be set after the page is gone, by an answer that was still on its way. */
 export function useKept<T = string>(key: string, initial: T = "" as T) {
