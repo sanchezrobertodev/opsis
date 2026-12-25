@@ -116,7 +116,7 @@ export function CreateStudio({
                   onOpen={setOpen}
                   selecting={selection.selecting}
                   selected={selection.picked.has(g.id)}
-                  onToggle={() => selection.toggle(g.id)}
+                  onToggle={selection.toggle}
                 />
               ))}
             </div>

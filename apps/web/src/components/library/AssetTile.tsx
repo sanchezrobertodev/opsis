@@ -1,7 +1,7 @@
 "use client";
 
 import { AudioLines, Star } from "lucide-react";
-import { useState } from "react";
+import { memo, useState } from "react";
 import { type Asset, ASSET_KIND, mediaUrl, pictureOf } from "@/lib/api";
 import { cn, seconds } from "@/lib/cn";
 import { SelectMark } from "@/components/ui/Selection";
@@ -18,8 +18,9 @@ export const shapeOf = (a: Pick<Asset, "width" | "height">) =>
   (a.width && a.height ? Math.min(2.5, Math.max(0.5, a.width / a.height)) : 16 / 9);
 
 /** Library tile, in the glass frame takes wear. Videos scrub through their filmstrip sprite as the pointer moves across them. While selecting,
- * a press picks the tile instead of opening it. Sounds show their waveform and keep their name in view. */
-export function AssetTile({
+ * a press picks the tile instead of opening it. Sounds show their waveform and keep their name in view. Memoized: a page
+ * can hold hundreds, and one new file shouldn't draw them all again. */
+export const AssetTile = memo(function AssetTile({
   asset,
   onOpen,
   selecting,
@@ -30,7 +31,7 @@ export function AssetTile({
   onOpen: (a: Asset) => void;
   selecting?: boolean;
   selected?: boolean;
-  onToggle?: () => void;
+  onToggle?: (id: string) => void;
 }) {
   const [frame, setFrame] = useState<number | null>(null);
   const [missing, setMissing] = useState(false);
@@ -43,7 +44,7 @@ export function AssetTile({
   return (
     <button
       type="button"
-      onClick={() => (selecting ? onToggle?.() : onOpen(asset))}
+      onClick={() => (selecting ? onToggle?.(asset.id) : onOpen(asset))}
       role={selecting ? "checkbox" : undefined}
       aria-checked={selecting ? selected : undefined}
       onPointerMove={(e) => {
@@ -116,4 +117,4 @@ export function AssetTile({
       </Lit>
     </button>
   );
-}
+});

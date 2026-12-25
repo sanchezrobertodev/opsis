@@ -1,9 +1,6 @@
 "use client";
 
-import * as THREE from "three";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { api, API_URL, type Asset, mediaUrl, unwrap } from "./api";
-import { studioRoom } from "./room";
 
 const SIZE = 384;
 const ROOM_LIGHT = 0.5;
@@ -15,6 +12,9 @@ function blobOf(canvas: HTMLCanvasElement): Promise<Blob> {
 
 /** A three-quarter view of a GLB on a dark ground, for the library (the server can't draw 3D files). */
 export async function modelThumbnail(url: string): Promise<Blob> {
+  // loaded here: every page's menu links to Worlds, which saves pictures with this file and draws no models
+  const [THREE, { GLTFLoader }, { studioRoom }] = await Promise.all([
+    import("three"), import("three/examples/jsm/loaders/GLTFLoader.js"), import("./room")]);
   const gltf = await new GLTFLoader().loadAsync(url);
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
   const room = studioRoom(renderer);

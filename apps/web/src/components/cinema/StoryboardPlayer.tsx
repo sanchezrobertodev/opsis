@@ -6,7 +6,7 @@ import { type CinemaDoc, type Shot, useSubtitles } from "@/lib/cinema";
 import { cn } from "@/lib/cn";
 import { cutOf, FPS, isFilmed, linesOf, sequence, shotName, timecode } from "@/lib/cut";
 import { Button, Dialog, Select } from "@/components/ui/controls";
-import { FilmPlayer, filmSize, useFilm, usePlayhead } from "./FilmPlayer";
+import { FilmPlayer, filmSize, useFilm, usePlayer, usePlayhead } from "./FilmPlayer";
 
 /**
  * The storyboard played as a film, to judge its order and lengths while changing them costs nothing: picked takes as they
@@ -25,8 +25,8 @@ export function StoryboardPlayer({ projectId, doc, assets, lengths, lengthOf, on
   const [w, h] = filmSize(doc);
   const captions = useSubtitles(projectId, unsaid.length ? unsaid : null, h > w).data?.cues;
   const { film } = useFilm(cut, entries, frames, unsaid.length ? captions : null);
-  const { ref, playhead, seek, pause } = usePlayhead();
-  const now = entries.findLast((e) => e.start <= playhead) ?? entries[0];
+  const { ref, player, seek, pause } = usePlayer();
+  const now = entries[usePlayhead(player, (frame) => entries.findLastIndex((e) => e.start <= frame))] ?? entries[0];
   const shot = now.shot!;
   const unfilmed = entries.filter((e) => !isFilmed(e)).length;
 

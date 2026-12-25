@@ -1,17 +1,19 @@
 "use client";
 
-import { type InfiniteData, keepPreviousData, type QueryClient, useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { keepPreviousData, type QueryClient, useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { engineOf, lengthsOf } from "./cut";
 import { slotOf, useDraft } from "./draft";
+import { useSteady } from "./hooks";
+import { flat, type Paged, withTop } from "./paged";
 import { api, API_URL, ApiError, isActive, unwrap, type Asset, type Generation } from "./api";
 import { modelFor, modelForPicture } from "./studioKinds";
 
 export const keys = {
   registry: ["registry"] as const,
   model: (id: string) => ["model", id] as const,
-  generations: (outputType?: string) => ["generations", outputType ?? "all"] as const,
+  generations: (outputType: string) => ["generations", outputType] as const,
   assets: (filter: AssetFilter) => ["assets", filter] as const,
   asset: (id: string) => ["asset", id] as const,
   lineage: (id: string) => ["lineage", id] as const,
@@ -66,7 +68,8 @@ export function useLengths(modelId: string | undefined, params: Record<string, u
   const { data: model } = useModel(modelId);
   const engine = engineOf(model?.virtual, params);
   const { data: base } = useModel(engine && Object.values(engine.modes)[0]?.split("/")[0]);
-  return lengthsOf(engine ? base : model);
+  const films = engine ? base : model;
+  return useMemo(() => lengthsOf(films), [films]);
 }
 
 // Lists load a page at a time (`fetchNextPage` for older ones); `data` is every page loaded so far, as one page.
@@ -74,11 +77,8 @@ const paged = {
   initialPageParam: null as string | null,
   getNextPageParam: (last: { next_cursor?: string | null }) => last.next_cursor ?? null,
 };
-function flat<T>(d: InfiniteData<{ items: T[]; next_cursor?: string | null }>) {
-  return { items: d.pages.flatMap((p) => p.items), next_cursor: d.pages.at(-1)?.next_cursor ?? null };
-}
 
-export function useGenerations(outputType?: "video" | "image", ops?: string[]) {
+export function useGenerations(outputType: "video" | "image", ops?: string[]) {
   const opsParam = ops?.length ? ops.join(",") : undefined;
   return useInfiniteQuery({
     queryKey: [...keys.generations(outputType), opsParam ?? ""],
@@ -87,6 +87,19 @@ export function useGenerations(outputType?: "video" | "image", ops?: string[]) {
     ...paged,
     select: flat,
   });
+}
+
+const rendering = (d: Paged<Generation>) => flat(d).items.filter((g) => isActive(g.status)).length;
+
+/** How many takes are rendering now. */
+export function useRendering(): number {
+  const { data } = useInfiniteQuery({
+    queryKey: [...keys.generations("active"), ""],
+    queryFn: () => unwrap(api.GET("/generations", { params: { query: { status: "active", limit: 100 } } })),
+    ...paged,
+    select: rendering,
+  });
+  return data ?? 0;
 }
 
 export function useAssets(filter: AssetFilter) {
@@ -111,15 +124,14 @@ export function useAsset(id: string | undefined) {
 const byId = (results: { data?: Asset }[]) => new Map(results.flatMap((r) => (r.data ? [[r.data.id, r.data] as const] : [])));
 
 /** Several files by id, each kept like any asset; one that isn't there is left out. */
-export function useAssetsById(ids: string[]) {
-  return useQueries({
-    queries: ids.map((id) => ({
-      queryKey: keys.asset(id),
-      queryFn: () => unwrap(api.GET("/assets/{asset_id}", { params: { path: { asset_id: id } } })),
-      staleTime: 60_000,
-    })),
-    combine: byId, // the same function each time, so the map changes only with its files
-  });
+export function useAssetsById(wanted: string[]) {
+  const ids = useSteady(wanted);
+  const queries = useMemo(() => ids.map((id) => ({
+    queryKey: keys.asset(id),
+    queryFn: () => unwrap(api.GET("/assets/{asset_id}", { params: { path: { asset_id: id } } })),
+    staleTime: 60_000,
+  })), [ids]);
+  return useQueries({ queries, combine: byId }); // the same function each time, so the map changes only with its files
 }
 
 export function useLineage(id: string | undefined) {
@@ -472,17 +484,41 @@ export function useUploads() {
 
 // ---------------------------------------------------------------- cache helpers
 
-type Page = InfiniteData<{ items: Generation[]; next_cursor?: string | null }>;
+type Page = Paged<Generation>;
 const withPages = (data: Page, fn: (items: Generation[], i: number) => Generation[]): Page =>
   ({ ...data, pages: data.pages.map((p, i) => ({ ...p, items: fn(p.items, i) })) });
 const holds = (data: Page, id: string) => data.pages.some((p) => p.items.some((g) => g.id === id));
+
+/** Catches a paged list ("assets", "generations") up with what changed, by id. Changes are nearly always to the newest
+ * items, so an open list asks for its first page only; for every page when one further down changed. */
+export function refreshLists(qc: QueryClient, list: string, ids: ReadonlySet<string>) {
+  // one that's off screen reloads when it's back
+  void qc.invalidateQueries({ queryKey: [list], type: "inactive", refetchType: "none" });
+  for (const q of qc.getQueryCache().findAll({ queryKey: [list], type: "active" })) {
+    const all = () => void qc.invalidateQueries({ queryKey: q.queryKey, exact: true });
+    const loaded = () => q.state.data as Paged<Asset | Generation> | undefined;
+    const changed = (x: Asset | Generation) => ids.has(x.id) || ("assets" in x && x.assets?.some((a) => ids.has(a.id)));
+    const older = loaded()?.pages.slice(1) ?? [];
+    if (!older.length || q.state.fetchStatus !== "idle" || older.some((p) => p.items.some(changed))) {
+      all();
+      continue;
+    }
+    const first = q.options.queryFn as (at: { pageParam: null }) => Promise<Paged<Asset | Generation>["pages"][number]>;
+    first({ pageParam: null }).then((top) => {
+      const now = loaded();
+      const joined = now && q.state.fetchStatus === "idle" ? withTop(now, top) : null; // another page may be loading by now
+      if (joined) qc.setQueryData(q.queryKey, joined);
+      else all();
+    }, all);
+  }
+}
 
 /** Show a new take at once in every list it belongs to. Op-filtered lists (Edit, Motion) refetch instead,
  * since only the server knows which modes match their ops. */
 export function prependGeneration(qc: ReturnType<typeof useQueryClient>, gen: Generation) {
   for (const [key, data] of qc.getQueriesData<Page>({ queryKey: ["generations"] })) {
     const [, type, ops] = key as [string, string, string?];
-    if (type !== "all" && type !== gen.output_type) continue;
+    if (type !== "active" && type !== gen.output_type) continue;
     if (ops) {
       void qc.invalidateQueries({ queryKey: key, exact: true });
       continue;

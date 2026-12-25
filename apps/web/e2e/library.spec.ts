@@ -1,6 +1,8 @@
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
 
+const API = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8400";
 const FIXTURES = path.resolve(__dirname, "../../../fixtures");
 const PICTURE = path.join(FIXTURES, "images", "keyframe.png");
 const CLIP = path.join(FIXTURES, "videos", "clip_3s.mp4");
@@ -41,6 +43,30 @@ test("a file is uploaded, named and tagged in the library, found again, and open
   await page.goto("/library?asset=00000000-0000-0000-0000-000000000000");
   await expect(page.getByText("That file isn't in your library any more.")).toBeVisible();
   await expect(page).toHaveURL(/\/library$/);
+});
+
+test("a new file joins a long library without loading its older pages again", async ({ page, request }) => {
+  const upload = async () => (await request.post(`${API}/uploads`, { headers: { origin: "http://localhost:3000" }, multipart: { file: {
+    name: "long.png", mimeType: "image/png", buffer: readFileSync(PICTURE) } } })).json();
+  const one = await upload();
+  const file = (n: number) => ({ ...one, id: `00000000-0000-0000-0000-00000000000${n}`, title: `long ${n}`, created_at: `2026-12-0${n}T10:00:00Z` });
+  const asked: (string | null)[] = [];
+  let newest = [file(4), file(3)];
+  await page.route("**/assets?*", (route) => {
+    const cursor = new URL(route.request().url()).searchParams.get("cursor");
+    asked.push(cursor);
+    return route.fulfill({ json: cursor ? { items: [file(2), file(1)], next_cursor: null } : { items: newest, next_cursor: "older" } });
+  });
+  await page.goto("/library");
+  await page.getByRole("button", { name: "Load more" }).click();
+  const tiles = page.locator("main ul > li");
+  await expect(tiles).toHaveCount(4);
+  newest = [file(5), ...newest];
+  await upload(); // the server says a file came in
+  await expect(tiles).toHaveCount(5);
+  await expect(tiles.first().getByRole("button", { name: "image long 5" })).toBeVisible();
+  await expect(tiles.last().getByRole("button", { name: "image long 1" })).toBeVisible();
+  expect(asked.filter(Boolean)).toEqual(["older"]);
 });
 
 test("Cinema: a clip and a picture of your own go into a film", async ({ page }) => {

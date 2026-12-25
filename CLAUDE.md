@@ -25,6 +25,11 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
   where picking acts at once, like the live switch). A `Slider` or `Select` in a `Field` is named by its label; a `Field`
   holding several gives each `Slider` a `label`. Small text holds 4.5 to 1 on every surface (`lib/contrast.test.mts`);
   `faint` and `fault` never go on a selected tint. `e2e/keyboard.spec.ts` checks the names and keys.
+- Speed (web): `lib/realtime.tsx` turns the server's events into what to read again. A paged list is caught up by its
+  first page (`refreshLists`; `lib/paged.ts` joins it to the older ones), and what a page would poll uses
+  `usePolling(ms)`, every 15 s while the events come. Animate one layer's `transform` and `opacity`: a gradient's angle,
+  or a moving layer inside another, draws the page again on every frame. The menu prefetches every page, so a big library
+  (three.js) loads where it's used, with `import()`. Cards in long lists are `memo`ed: pass them steady props (`useSteady`).
 - `apps/server`: one Python 3.12 package `studio` (uv) with two entrypoints: `api` (FastAPI) and `worker`
   (procrastinate). SQLAlchemy 2 (asyncpg) + Alembic on Postgres 18.
 - Local models run only on your own ComfyUI (`comfy_local`). Do not install local models unless the user asks.

@@ -1,5 +1,6 @@
 "use client";
 
+import { replaceEqualDeep } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 
 /** `value`, settled for `ms`. Keyed by its JSON so a new-but-equal object doesn't restart the timer. */
@@ -11,6 +12,15 @@ export function useDebounced<T>(value: T, ms: number): T {
     return () => clearTimeout(t);
   }, [key, ms]);
   return v;
+}
+
+/** `value`, but the same object as last time while an equal one comes in, and with the parts that didn't change in one
+ * that isn't, so a `memo`ed card made from it isn't drawn again. */
+export function useSteady<T>(value: T): T {
+  const [kept, keep] = useState(value);
+  const now = replaceEqualDeep(kept, value);
+  if (now !== kept) keep(now);
+  return now;
 }
 
 /**

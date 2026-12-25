@@ -1,10 +1,12 @@
 "use client";
 
+import type { PlayerRef } from "@remotion/player";
 import { Link2 } from "lucide-react";
 import { useRef, useState } from "react";
 import type { Asset } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { type AudioClip, audioSeconds, type Entry, FPS, type placeTexts, timecode, toFrames, TRACKS } from "@/lib/cut";
+import { usePlayhead } from "./FilmPlayer";
 
 export type Selection = { kind: "item" | "sound" | "text"; id: string } | null;
 export type PlacedText = ReturnType<typeof placeTexts>[number];
@@ -28,9 +30,10 @@ function rowsOf(texts: PlacedText[]): PlacedText[][] {
  * with a transition) and the dialogue, music and SFX tracks. Click the ruler to move the playhead; drag words or a sound
  * sideways to move them.
  */
-export function CutTimeline({ entries, texts, sounds, assets, frames, playhead, selected, onSelect, onSeek, onMoveText,
+export function CutTimeline({ entries, texts, sounds, assets, frames, player, selected, onSelect, onSeek, onMoveText,
                               onMoveSound }: {
-  entries: Entry[]; texts: PlacedText[]; sounds: AudioClip[]; assets: Map<string, Asset>; frames: number; playhead: number;
+  entries: Entry[]; texts: PlacedText[]; sounds: AudioClip[]; assets: Map<string, Asset>; frames: number;
+  player: PlayerRef | null;
   selected: Selection; onSelect: (s: Selection) => void; onSeek: (frame: number) => void;
   onMoveText: (id: string, start: number) => void; onMoveSound: (id: string, start: number) => void;
 }) {
@@ -52,20 +55,13 @@ export function CutTimeline({ entries, texts, sounds, assets, frames, playhead, 
     <div className="flex select-none flex-col gap-1.5" aria-label="Timeline">
       <div className="flex">
         <span className="w-24 shrink-0" />
-        <div className="relative h-5 flex-1 cursor-pointer touch-pan-y border-b border-line-soft" role="slider" tabIndex={0}
-             aria-label="Playhead" aria-valuemin={0} aria-valuemax={frames} aria-valuenow={playhead}
-             aria-valuetext={timecode(playhead / FPS)}
-             onPointerDown={(e) => onSeek(Math.round(frameAt(e.clientX)))}
-             onKeyDown={(e) => {
-               if (e.key === "ArrowRight") onSeek(Math.min(frames, playhead + FPS));
-               if (e.key === "ArrowLeft") onSeek(Math.max(0, playhead - FPS));
-             }}>
+        <Ruler player={player} frames={frames} frameAt={frameAt} onSeek={onSeek}>
           {Array.from({ length: Math.floor(seconds / tick) + 1 }, (_, i) => i * tick).map((t) => (
             <span key={t} className="tabular absolute top-0 -translate-x-1/2 text-[10px] text-faint" style={{ left: pct(t * FPS) }}>
               {t}s
             </span>
           ))}
-        </div>
+        </Ruler>
       </div>
 
       <div className="relative flex flex-col gap-1.5 overflow-hidden">
@@ -111,10 +107,36 @@ export function CutTimeline({ entries, texts, sounds, assets, frames, playhead, 
             })}
           </Lane>
         ))}
-        <span className="pointer-events-none absolute inset-y-0 w-px bg-tungsten" aria-hidden
-              style={{ left: `calc(6rem + (100% - 6rem) * ${playhead / span})` }} />
+        <Line player={player} span={span} />
       </div>
     </div>
+  );
+}
+
+// the two that show the playhead, apart from the rest: a playing film draws them again on every frame
+
+function Ruler({ player, frames, frameAt, onSeek, children }: {
+  player: PlayerRef | null; frames: number; frameAt: (clientX: number) => number; onSeek: (frame: number) => void; children: React.ReactNode;
+}) {
+  const playhead = usePlayhead(player);
+  return (
+    <div className="relative h-5 flex-1 cursor-pointer touch-pan-y border-b border-line-soft" role="slider" tabIndex={0}
+         aria-label="Playhead" aria-valuemin={0} aria-valuemax={frames} aria-valuenow={playhead}
+         aria-valuetext={timecode(playhead / FPS)}
+         onPointerDown={(e) => onSeek(Math.round(frameAt(e.clientX)))}
+         onKeyDown={(e) => {
+           if (e.key === "ArrowRight") onSeek(Math.min(frames, playhead + FPS));
+           if (e.key === "ArrowLeft") onSeek(Math.max(0, playhead - FPS));
+         }}>
+      {children}
+    </div>
+  );
+}
+
+function Line({ player, span }: { player: PlayerRef | null; span: number }) {
+  return (
+    <span className="pointer-events-none absolute inset-y-0 w-px bg-tungsten" aria-hidden
+          style={{ left: `calc(6rem + (100% - 6rem) * ${usePlayhead(player) / span})` }} />
   );
 }
 

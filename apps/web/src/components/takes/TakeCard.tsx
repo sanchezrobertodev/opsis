@@ -1,7 +1,7 @@
 "use client";
 
 import { Clock3, Coins, Download, FolderOpen, Forward, ImageUp, RotateCcw, Star, StepForward, Trash2, UserRoundPlus, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { ApiError, type Asset, downloadUrl, type Generation, isActive, mediaUrl, viaOf } from "@/lib/api";
 import { cn, seconds, timecode, usd } from "@/lib/cn";
@@ -70,7 +70,8 @@ function useNow(active: boolean) {
   return now;
 }
 
-export function TakeCard({
+/** One take. Memoized: progress arrives every second or so and is about one card, not every card on the page. */
+export const TakeCard = memo(function TakeCard({
   gen,
   studio,
   takeNumber,
@@ -91,7 +92,7 @@ export function TakeCard({
   /** picking takes to delete together: the whole card toggles it (a take still rendering can't be picked) */
   selecting?: boolean;
   selected?: boolean;
-  onToggle?: () => void;
+  onToggle?: (id: string) => void;
 }) {
   const active = isActive(gen.status);
   const now = useNow(active);
@@ -116,7 +117,7 @@ export function TakeCard({
           aria-label={`Select take ${takeNumber}`}
           title={active ? "Still rendering" : gen.held ? "Its money is held: mark it checked first" : undefined}
           disabled={active || gen.held}
-          onClick={onToggle}
+          onClick={() => onToggle?.(gen.id)}
           className="absolute inset-0 z-10 flex items-start p-4 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-tungsten disabled:cursor-not-allowed"
         >
           {!active && !gen.held && <SelectMark selected={selected} />}
@@ -140,7 +141,7 @@ export function TakeCard({
       <TakeFooter gen={gen} studio={studio} takeNumber={takeNumber} modelName={modelName} modelFamily={modelFamily} prompt={prompt} assets={assets} />
     </article>
   );
-}
+});
 
 /** In-progress take, drawn as a clapperboard slate. */
 function Slate({
