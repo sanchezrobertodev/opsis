@@ -1,7 +1,8 @@
 """Faceless video: a topic (or your script) becomes a narrated, captioned episode with music.
 
 Steps, keyed so edits only redo what they touch:
-  script (Claude) -> review (approve the script) -> plan (Claude: blocks of narration + visuals)
+  research (Claude, optional: facts with their sources, from the web and your links)
+  -> script (Claude) -> review (approve the script) -> plan (Claude: blocks of narration + visuals)
   -> per block: voice[b01] (TTS), still[b01] (image)
   -> length (only when it runs over) -> pictures (look at them before the clips are paid for)
   -> clip[b01] (animate the still; motion format only)
@@ -26,9 +27,9 @@ from __future__ import annotations
 import math
 import re
 import uuid
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import AfterValidator, BaseModel, Field, model_validator
 
 from studio.db.models import StepKind
 from studio.director.elements import Handle
@@ -74,9 +75,20 @@ from studio.registry.loader import Registry
 from studio.registry.schema import EnumParam, Mode, ModelSpec
 
 
+def _web_link(link: str) -> str:
+    if not re.fullmatch(r"https?://[^\s/?#@]+\.[^\s/?#@]+([/?#]\S*)?", link):  # a sign-in in it (name:password@) isn't sent
+        raise ValueError("that isn't the link of a public web page (https://…)")
+    return link
+
+
 class FacelessInput(BaseModel):
     channel_id: uuid.UUID | None = None
     topic: str = Field("", max_length=300)
+    research: bool = Field(False, description="Claude looks the topic up on the web first and writes from what it finds, "
+                           "with its sources")
+    links: list[Annotated[str, Field(max_length=250), AfterValidator(_web_link)]] = Field(
+        [], max_length=5, description="Public web pages or PDFs to write from (a topic isn't needed then), with or without "
+        "`research`")
     script: str | None = Field(None, max_length=20000, description="Your own narration; skips writing one")
     title: str | None = Field(None, max_length=120)
     theme: str = "storytelling"
@@ -178,7 +190,7 @@ class FacelessRecipe(Recipe):
     Input = FacelessInput
 
     def title(self, inp: FacelessInput) -> str:
-        return f"Faceless: {(inp.title or inp.topic or (inp.script or '')[:60]).strip()[:100]}"
+        return f"Faceless: {(inp.title or inp.topic or (inp.script or '')[:60] or ' '.join(inp.links)).strip()[:100]}"
 
     # ---------------------------------------------------------------- checks and estimate
 
@@ -203,8 +215,8 @@ class FacelessRecipe(Recipe):
             errors.append(f"unknown theme {inp.theme!r}")
         if cat.style(inp.style) is None:
             errors.append(f"unknown style {inp.style!r}")
-        if not inp.topic.strip() and not (inp.script or "").strip():
-            errors.append("give a topic or paste a script")
+        if not inp.topic.strip() and not (inp.script or "").strip() and not inp.links:
+            errors.append("give a topic or a link, or paste a script")
         needs = [(inp.image_model, None, "make images from text")]
         if inp.format == "song":
             needs.append((inp.music_model, "song", "sing a song from its lyrics"))
@@ -244,7 +256,9 @@ class FacelessRecipe(Recipe):
 
     def claude_calls(self, inp: FacelessInput) -> list[str]:
         song = inp.format == "song"
-        written = [] if inp.script and inp.script.strip() else ["faceless.song" if song else "faceless.script"]
+        written = [] if inp.script and inp.script.strip() else [
+            *(["faceless.research"] if inp.research or inp.links else []),
+            "faceless.song" if song else "faceless.script"]
         if not song:  # a song's pictures come with its lyrics
             written.append("faceless.plan")
         return [*written, "video.post"] if inp.posting_kit else written
@@ -337,14 +351,24 @@ class FacelessRecipe(Recipe):
         specs: list[StepSpec] = []
         song = inp.format == "song"
         opens = {"open_seconds": inp.open_seconds} if inp.open_seconds and not song else {}
+        reads = inp.research or bool(inp.links)
+        found = ok(settled, "research") if reads else None
         if not (inp.script and inp.script.strip()):
+            topic, facts = inp.topic if inp.topic.strip() else "what the creator's links are about", {}
+            if reads:
+                specs.append(StepSpec("research", StepKind.llm, "Research it" if inp.research else "Read the links", {
+                    "op": "faceless_research", "topic": topic, "theme": theme.id, "language": inp.language,
+                    "notes": inp.notes, "search": inp.research, "links": inp.links}))
+                if found is None:
+                    return specs
+                facts = {"facts": found["facts"]}
             specs.append(StepSpec("script", StepKind.llm, "Write the song" if song else "Write the script", {
-                "op": "faceless_song" if song else "faceless_script", "topic": inp.topic, "theme": theme.id,
-                "minutes": inp.minutes, "language": inp.language, "notes": inp.notes,
+                "op": "faceless_song" if song else "faceless_script", "topic": topic, "theme": theme.id,
+                "minutes": inp.minutes, "language": inp.language, "notes": inp.notes, **facts,
                 **({"character": inp.character} if inp.character and not song else {}), **opens,
                 # the voice's own pace sizes the script too, but another narrator doesn't write another one: the op
                 # reads who that is from the run
-                **({} if song else {"format": inp.format})}))
+                **({} if song else {"format": inp.format})}, tuple(s.key for s in specs)))
         written = self._script(inp, settled)
         if written is None:
             return specs
@@ -358,7 +382,7 @@ class FacelessRecipe(Recipe):
             if ok(settled, "review") is None:
                 return specs
             before_plan = ("review",)
-        specs += post_step(inp.posting_kit, title, script, before_plan)
+        specs += post_step(inp.posting_kit, title, script, before_plan, found["sources"] if found else ())
         if song:
             lyrics = self._song(inp, settled, title)
             return specs + (self._song_steps(inp, settled, reg, lyrics, title, before_plan) if lyrics else [])

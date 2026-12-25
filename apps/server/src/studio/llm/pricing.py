@@ -41,6 +41,8 @@ RATES: dict[str, TokenRates] = {
 # 5.6 keeps data for 30 days, so an organization with zero data retention can't call it.
 CHOICES = ("claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5", "claude-opus-5-5", "claude-sonnet-5-5")
 MILLION = Decimal(1_000_000)
+CONTEXT = 1_000_000  # tokens a request can hold, on every model above
+SEARCH_USD = Decimal("0.01")  # a web search, over the tokens of what it finds; opening a page is only its tokens
 
 
 # an id not listed (a model named in .env) is priced at the dearest rates, so the ledger errs high rather than low
@@ -71,10 +73,12 @@ def ceiling(model: str, *, input_tokens: int, max_tokens: int) -> Decimal:
 
 # A typical call per ledger purpose, for the price shown by the buttons that make one and for run estimates: (which
 # model setting, input tokens, output tokens with thinking). From the averages of 18 live calls on Opus 5.5 and Sonnet
-# 5.5 (2026-10), with room for longer episodes, so the web says "about".
+# 5.5 (2026-10), with room for longer episodes, so the web says "about". `faceless.research` is a guess until it's been
+# used: its searches' results count once at the cache's 1.25x and again, at its read price, in each turn after.
 TYPICAL_CALLS = {
     "enhance": ("fast", 1_200, 600),  # the model's prompt guide and one prompt; one rewritten prompt
     "faceless.topics": ("fast", 600, 1_000),  # a theme and notes; a handful of ideas
+    "faceless.research": ("fast", 34_000, 2_500),  # what three searches find, or a few pages; notes with their sources
     "faceless.script": ("smart", 1_000, 2_000),  # a brief; a few minutes of narration
     "faceless.song": ("smart", 1_500, 1_500),  # a brief; a song's lyrics in sections
     "faceless.plan": ("smart", 2_500, 2_500),  # the script; a picture prompt per spoken beat
@@ -92,12 +96,17 @@ TYPICAL_CALLS = {
 }
 
 
+TYPICAL_SEARCHES = {"faceless.research": 3}
+
+
 def longest_cost(model: str) -> Decimal:
-    """What a run's cap must have left for any of its Claude steps to start (`client._check_budget`): the visuals planned
-    from the longest script the form takes, with the longest answer allowed (`faceless/writer.py:plan`)."""
+    """What a run's cap must have left for its Claude steps to start (`client.check_budget`): the visuals planned from the
+    longest script the form takes, with the longest answer allowed (`faceless/writer.py:plan`). Only research may ask for
+    more (`llm/web.py`), and says so itself."""
     return ceiling(model, input_tokens=10_000, max_tokens=16_000)
 
 
 def typical_cost(purpose: str, model: str) -> Decimal:
     _, tokens_in, tokens_out = TYPICAL_CALLS[purpose]
-    return cost(model, input_tokens=tokens_in, output_tokens=tokens_out)
+    return (cost(model, input_tokens=tokens_in, output_tokens=tokens_out)
+            + TYPICAL_SEARCHES.get(purpose, 0) * SEARCH_USD)

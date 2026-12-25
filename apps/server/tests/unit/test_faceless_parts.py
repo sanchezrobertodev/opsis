@@ -9,12 +9,14 @@ import pytest
 from studio.config import get_settings
 from studio.faceless.catalog import CaptionLook, get_catalog
 from studio.faceless.writer import (
+    DESCRIPTION,
     PLAN_SYSTEM,
     _mock_plan,
     _mock_script,
     sentences,
     split_narration,
     tidy_narration,
+    with_sources,
 )
 from studio.llm import pricing
 from studio.llm.client import input_ceiling
@@ -193,7 +195,7 @@ def test_validation_names_what_is_wrong():
     r = FacelessRecipe()
     errors = r.validate(FacelessInput(topic="", theme="sci-fi", image_model="eleven-v4", format="motion",
                                       video_model="nano-banana-3"), REG)
-    assert "unknown theme 'sci-fi'" in errors and "give a topic or paste a script" in errors
+    assert "unknown theme 'sci-fi'" in errors and "give a topic or a link, or paste a script" in errors
     assert "Eleven v4 can't make images from text" in errors and "Nano Banana 3 can't animate a still" in errors
 
 
@@ -244,6 +246,14 @@ def test_posting_texts_are_held_to_what_the_sites_take():
     assert len(post.description) == 4800 and post.caption == "She lit it."
     assert post.hashtags == ["#folklore", "#Lamp", "#a", "#b", "#c"]
     assert fit_post(Post(titles=[], description="", caption="", hashtags=[]), "The last lamp").titles == ["The last lamp"]
+
+
+def test_a_description_lists_as_many_sources_as_fit():
+    sources = [{"title": f"<b>{n}</b>", "url": f"https://example.com/{'x' * 230}/{n}"} for n in range(40)]
+    said = with_sources("What happens.", sources)
+    assert said.startswith("What happens.\n\nSources:\nb0/b: https://example.com/") and len(said) <= DESCRIPTION
+    assert said.endswith(f"/{said.count('https://') - 1}")
+    assert with_sources("What happens.", []) == "What happens." and with_sources("x" * 4795, sources) == "x" * 4795
 
 
 def test_sam_points_become_pixels_and_need_a_size():

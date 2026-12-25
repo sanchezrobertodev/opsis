@@ -2169,7 +2169,7 @@ export interface components {
             notes: string;
             /**
              * Defaults
-             * @description Episode settings: ai_label, aspect_ratio, captions, character, clip_sound, footage, format, image_model, image_params, language, max_seconds, minutes, music, music_model, notes, open_seconds, posting_kit, resolution, review_pictures, review_script, thumbnail, video_model, video_params, voice, voice_model
+             * @description Episode settings: ai_label, aspect_ratio, captions, character, clip_sound, footage, format, image_model, image_params, language, max_seconds, minutes, music, music_model, notes, open_seconds, posting_kit, research, resolution, review_pictures, review_script, thumbnail, video_model, video_params, voice, voice_model
              */
             defaults?: {
                 [key: string]: unknown;

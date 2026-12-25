@@ -17,12 +17,13 @@ from studio.db.models import Asset, Element, ElementAsset, ElementKind, Generati
 from studio.director.elements import UNATTACHED_VIEWS, worn
 from studio.domain.enums import AssetStatus
 from studio.faceless import series
-from studio.faceless.catalog import get_catalog
+from studio.faceless.catalog import Theme, get_catalog
 from studio.faceless.writer import (
     WORDS_PER_MINUTE,
     OpenedPlan,
     block_seconds,
     plan_blocks,
+    research,
     song_text,
     write_post,
     write_script,
@@ -54,11 +55,25 @@ def _guarded(fn: LLMOp) -> LLMOp:
     return run
 
 
+def _theme(theme_id: str) -> Theme:
+    theme = get_catalog().theme(theme_id)
+    if theme is None:
+        raise StepFailed(f"unknown theme {theme_id!r}")
+    return theme
+
+
+async def faceless_research(session: AsyncSession, run: PipelineRun, step: PipelineStep) -> dict[str, Any]:
+    inp = step.input
+    res = await research(session, run.user_id, topic=inp["topic"], theme=_theme(inp["theme"]), language=inp["language"],
+                         notes=inp["notes"], search=inp["search"], links=inp["links"])
+    found = res.output.model_dump()
+    return {"facts": found["text"], "sources": found["sources"], "unread": found["unread"], "model": res.model,
+            "cost_usd": float(res.cost_usd)}
+
+
 async def faceless_script(session: AsyncSession, run: PipelineRun, step: PipelineStep) -> dict[str, Any]:
     inp = step.input
-    theme = get_catalog().theme(inp["theme"])
-    if theme is None:
-        raise StepFailed(f"unknown theme {inp['theme']!r}")
+    theme = _theme(inp["theme"])
     # a starring character is checked before the paid script, so a bad handle fails early
     element = await _star(session, run, inp["character"]) if inp.get("character") else None
     asked = FacelessInput.model_validate(run.input)
@@ -69,7 +84,7 @@ async def faceless_script(session: AsyncSession, run: PipelineRun, step: Pipelin
     res = await write_script(session, run.user_id, topic=inp["topic"], theme=theme, minutes=inp["minutes"],
                              language=inp.get("language", "English"), notes=inp.get("notes", ""),
                              star=element.name if element else "", fmt=fmt, wpm=wpm, open_s=open_s, earlier=told,
-                             star_profile=profile_block(element.profile) if element else "")
+                             star_profile=profile_block(element.profile) if element else "", facts=inp.get("facts", ""))
     return {"title": res.output.title, "script": res.output.narration, "model": res.model,
             "cost_usd": float(res.cost_usd), "pace": pace(wpm, fmt, open_s)}
 
@@ -122,12 +137,9 @@ async def faceless_plan(session: AsyncSession, run: PipelineRun, step: PipelineS
 
 async def faceless_song(session: AsyncSession, run: PipelineRun, step: PipelineStep) -> dict[str, Any]:
     inp = step.input
-    theme = get_catalog().theme(inp["theme"])
-    if theme is None:
-        raise StepFailed(f"unknown theme {inp['theme']!r}")
-    res = await write_song(session, run.user_id, topic=inp["topic"], theme=theme, minutes=inp["minutes"],
+    res = await write_song(session, run.user_id, topic=inp["topic"], theme=_theme(inp["theme"]), minutes=inp["minutes"],
                            language=inp.get("language", "English"), notes=inp.get("notes", ""),
-                           earlier=series.stories(await _earlier(session, run)))
+                           earlier=series.stories(await _earlier(session, run)), facts=inp.get("facts", ""))
     song = res.output
     return {"title": song.title, "script": song_text(song), "song": song.model_dump(), "model": res.model,
             "cost_usd": float(res.cost_usd)}
@@ -135,7 +147,8 @@ async def faceless_song(session: AsyncSession, run: PipelineRun, step: PipelineS
 
 async def video_post(session: AsyncSession, run: PipelineRun, step: PipelineStep) -> dict[str, Any]:
     """What to post the finished video with (`recipes/common.py:post_step`)."""
-    res = await write_post(session, run.user_id, title=step.input["title"], script=step.input["script"])
+    res = await write_post(session, run.user_id, title=step.input["title"], script=step.input["script"],
+                           sources=step.input.get("sources", ()))
     return {**res.output.model_dump(), "model": res.model, "cost_usd": float(res.cost_usd)}
 
 
@@ -252,6 +265,7 @@ def _within(text: str, limit: int) -> str:
 
 
 LLM_OPS: dict[str, LLMOp] = {
+    "faceless_research": _guarded(faceless_research),
     "faceless_script": _guarded(faceless_script),
     "faceless_plan": _guarded(faceless_plan),
     "faceless_song": _guarded(faceless_song),
