@@ -37,7 +37,7 @@ class ShotLine(_Doc):
 class Shot(_Doc):
     id: str = Field(default_factory=lambda: new_id("s"), pattern=r"^[a-z][a-z0-9]{2,15}$")
     action: str = Field("", max_length=2000, description="What happens, with @mentions of saved characters")
-    duration: int | None = Field(None, ge=1, le=30, description="Seconds; the model's default when empty")
+    duration: int | None = Field(None, ge=1, le=45, description="Seconds; the model's default when empty")
     direction: ShotDirection = Field(default_factory=ShotDirection)
     lines: list[ShotLine] = Field(default_factory=list, max_length=MAX_LINES,
                                       description="What's said in the shot, in order: who (an @mention or a name) and the "

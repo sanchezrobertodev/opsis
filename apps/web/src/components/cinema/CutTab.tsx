@@ -16,6 +16,7 @@ import { AddButtons, AddClip, AddSound, ItemEditor, SoundEditor } from "./CutIns
 import type { PreviewItem, PreviewSound } from "./CutPreview";
 import { CutTimeline, type Selection } from "./CutTimeline";
 import type { Launch } from "./Editor";
+import { FinishDrafts } from "./FinishDrafts";
 
 // the player draws with the browser's media elements only
 const CutPlayer = dynamic(() => import("./CutPreview").then((m) => m.CutPlayer), {
@@ -165,6 +166,8 @@ export function CutTab({ projectId, title, doc, update, takes, launch }: {
           </p>
         )}
         <div className="mt-auto flex flex-col gap-3 border-t border-line-soft pt-4">
+          <FinishDrafts projectId={projectId} shots={entries.flatMap((e) => (e.shot ? [e.shot] : []))} takes={takes}
+                        update={update} launch={launch} />
           <Toggle label="Lower the music under dialogue" hint="So the words stay clear" checked={cut.duck_music}
                   onChange={(v) => setCut((c) => ({ ...c, duck_music: v }))} />
           {latest && (

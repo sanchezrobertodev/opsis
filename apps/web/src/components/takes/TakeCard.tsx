@@ -26,6 +26,7 @@ import { usable, UseIn } from "@/components/library/UseIn";
 import { Button, Dialog } from "@/components/ui/controls";
 import { SelectMark } from "@/components/ui/Selection";
 import { CheckAgain } from "./CheckAgain";
+import { FinishDraft } from "./FinishDraft";
 
 const STATUS_TEXT: Record<string, string> = {
   queued: "Waiting for a worker",
@@ -360,6 +361,8 @@ function TakeFooter({
   const first = assets[0];
   const cost = gen.actual_cost_usd ?? gen.estimated_cost_usd;
   const duration = first?.duration_ms ? seconds(first.duration_ms) : null;
+  // a finished draft comes out the same every time
+  const once = gen.status === "succeeded" && (gen.request.media as { role: string }[] | undefined)?.some((m) => m.role === "draft");
 
   // priced like this take; pressing confirms that price, and a higher one over the threshold asks again
   function retry(confirmCost = gen.estimated_cost_usd) {
@@ -470,7 +473,7 @@ function TakeFooter({
             )}
           </>
         )}
-        {!isActive(gen.status) && (
+        {!isActive(gen.status) && !once && (
           <IconButton label="Generate another take with the same settings" onClick={() => retry()} disabled={create.isPending}>
             <RotateCcw className="size-4" aria-hidden />
           </IconButton>
@@ -532,6 +535,7 @@ function TakeFooter({
           </div>
         )}
       </dl>
+      {first && <FinishDraft asset={first} />}
       {/* one picture or clip: a badge under several would read as covering them all; each is checked in the viewer */}
       {gen.status === "succeeded" && assets.length === 1 && <LikenessChecks asset={first} mentions={gen.request.mentions} />}
       {first?.kind === "image" && (

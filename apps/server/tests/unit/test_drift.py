@@ -94,6 +94,10 @@ def test_numbers_are_checked_against_the_endpoints_bounds():
     assert [f.problem for f in found] == ["t2v: `duration` can be 8, outside the endpoint's range (4 to 6)"]
     roomy = {**GOOD, "duration": {"type": "integer", "minimum": 1, "maximum": 10}}
     assert drift.check_route(SPEC, SPEC.routes[0], t2v, summary(roomy), drift.Target("fal", "toy/t2v")) == []
+    # seconds or a word (Runway's Kling 4.5: 3 to 45, or "auto"): either is fine
+    mixed = {**GOOD, "duration": {"anyOf": [{"type": "integer", "minimum": 4, "maximum": 6}, {"type": "string", "const": "auto"}]}}
+    found = drift.check_route(SPEC, SPEC.routes[0], t2v, summary(mixed), drift.Target("fal", "toy/t2v"))
+    assert [f.problem for f in found] == ["t2v: `duration` can be 8, which the endpoint rejects (it takes auto, 4 to 6)"]
 
 
 def test_diff_lists_what_changed():

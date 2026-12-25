@@ -76,6 +76,12 @@ const LINES: Record<string, number> = { "2k": 1440, "4k": 2160 };
 /** A size's lines: "720p" is 720. */
 export const linesOf = (size: string) => LINES[size.toLowerCase()] ?? parseInt(size, 10);
 
+/** The size a film set to `size` is filmed at on a model with these to pick from (recipes/common.py:fit_size). */
+export function fitSize(options: string[], size: string): string {
+  const sizes = options.filter(linesOf).sort((a, b) => linesOf(a) - linesOf(b));
+  return options.includes(size) ? size : sizes.find((o) => linesOf(o) >= linesOf(size)) ?? sizes.at(-1) ?? size;
+}
+
 /** The sizes a model can film a video of up to 1080 lines at, small to large, and the one it uses unasked. Nothing
  * bigger than it takes to fill 1080, nor smaller than 720 unless that's the model's own; empty when it has no choice
  * of size. */

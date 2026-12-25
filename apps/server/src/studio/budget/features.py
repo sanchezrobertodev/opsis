@@ -25,7 +25,7 @@ OPS = [({"lora_train"}, "characters"), ({"lipsync"}, "lipsync"), ({"person_swap"
        ({"t2i", "i2i"}, "create_image"),
        ({"instruction_edit", "frame_edit", "restyle", "relight", "extend", "reframe", "upscale", "interpolate", "bg_remove",
          "add_sound", "stabilize", "trim", "retime", "reverse", "loop", "object_replace"}, "edit"),
-       ({"t2v", "i2v", "flf2v", "multi_ref", "multi_shot", "avatar"}, "create_video")]
+       ({"t2v", "i2v", "flf2v", "multi_ref", "multi_shot", "finish", "avatar"}, "create_video")]
 
 
 def claude_name(model: str) -> str:

@@ -19,11 +19,12 @@ import {
   type Shot, splitShot, type Take, useProjectSpend,
 } from "@/lib/cinema";
 import { clipSeconds, fitLength, lengthsOf, restoreScene, restoreShot, trimsFor, withDeleted } from "@/lib/cut";
+import { draftOf, inFull } from "@/lib/drafts";
 import { useDebounced } from "@/lib/hooks";
 import { useModel, useRegistry, useRemove } from "@/lib/queries";
 import { useEstimateRun } from "@/lib/runs";
 import type { RunCreate } from "@/lib/runs";
-import { modelFor } from "@/lib/studioKinds";
+import { fitSize, modelFor } from "@/lib/studioKinds";
 import { type Direction, DirectorPanel, mentionSlugs } from "@/components/create/DirectorPanel";
 import { modelOptions } from "@/components/create/ModelPicker";
 import { LibraryPicker } from "@/components/library/LibraryPicker";
@@ -31,6 +32,7 @@ import { VOICE_MODEL, VoicePicker } from "@/components/voice/VoicePicker";
 import { AspectPicker, Button, Field, Segmented, Select, Slider } from "@/components/ui/controls";
 import { ConfirmDelete, reportRemoval, SelectButton, SelectionBar, SelectMark, useSelection } from "@/components/ui/Selection";
 import type { Launch } from "./Editor";
+import { FinishDrafts } from "./FinishDrafts";
 import { TakeActions } from "./TakeActions";
 import { quotePrice, quoteText, sameRequest, useRunQuote } from "@/components/runs/RunQuote";
 import { ZoomButton } from "@/components/ui/PictureViewer";
@@ -378,7 +380,8 @@ export function Storyboard({ projectId, doc, update, takes, launch, busy }: {
                          frameCost={frameCost.one(current.shot.id)} endCost={endCost.one(current.shot.id)}
                          filmCost={filmCost.one(current.shot.id)} models={models}
                          onRemove={() => removeShot(current.shot.id, current.index)} onAdded={setSelected}
-                         take={current.shot.take_asset_id ? assets.get(current.shot.take_asset_id) : undefined} />
+                         take={current.shot.take_asset_id ? assets.get(current.shot.take_asset_id) : undefined}
+                         drafts={<FinishDrafts projectId={projectId} shots={[current.shot]} takes={takes} update={update} launch={launch} />} />
         ) : (
           <FilmSettings doc={doc} update={update} />
         )}
@@ -394,6 +397,7 @@ function shotStatus(shot: Shot, takes: Take[]): { label: string; tone: string; i
   if (takes.some((t) => isActive(t.status))) {
     return { label: "Rendering", tone: "text-tungsten", icon: <LoaderCircle className="size-3 animate-spin" aria-hidden /> };
   }
+  if (inFull(shot.take_asset_id, takes)) return { label: "Draft", tone: "text-muted" };
   if (shot.take_asset_id) return { label: "Filmed", tone: "text-done", icon: <Check className="size-3" aria-hidden /> };
   const ready = takes.filter((t) => t.output_type === "video" && t.asset).length;
   if (ready) return { label: `${ready} take${ready === 1 ? "" : "s"}, pick one`, tone: "text-tungsten" };
@@ -597,12 +601,12 @@ function FilmScene({ body, model, seconds, sending, onFilm }: {
 }
 
 function ShotInspector({ projectId, launch, doc, number, scene, shot, takes, patch, update, onFrames, onFilm, onRemove,
-                        onAdded, take, endFrames, frameCost, endCost, filmCost, problem, models, sending }: {
+                        onAdded, take, endFrames, frameCost, endCost, filmCost, problem, models, sending, drafts }: {
   projectId: string; launch: Launch; doc: CinemaDoc; number: number; scene: Scene; shot: Shot; takes: Take[];
   patch: (p: Partial<Shot>) => void; update: Update; onFrames: (which: "start" | "end") => void; onFilm: () => void;
   onRemove: () => void; onAdded: (id: string) => void; take?: Asset; endFrames: boolean;
   frameCost?: ShotEstimate; endCost?: ShotEstimate; filmCost?: ShotEstimate; problem: string | null; models: ReactNode;
-  sending: boolean;
+  sending: boolean; drafts: ReactNode;
 }) {
   const [splitting, setSplitting] = useState(false);
   const [choosing, setChoosing] = useState<"hero_asset_id" | "end_asset_id" | "take_asset_id" | null>(null);
@@ -734,6 +738,7 @@ function ShotInspector({ projectId, launch, doc, number, scene, shot, takes, pat
         <TakeGrid takes={videos} picked={shot.take_asset_id} empty="No takes yet. Film one, or use a clip of your own." video
                   onPick={(id) => patch(id === shot.take_asset_id ? { take_asset_id: null }
                     : { take_asset_id: id, ...trimsFor(shot, videos.find((t) => t.asset?.id === id)?.asset ?? undefined) })} />
+        {drafts}
       </section>
       <LibraryPicker open={choosing !== null} kinds={[choosing === "take_asset_id" ? "video" : "image"]} upload
                      onClose={() => setChoosing(null)}
@@ -807,7 +812,7 @@ const MADE_BY: Record<string, [string, string]> = {
   extend_before: ["led into take", "with a lead-in"], edit: ["edited from take", "edited"],
   lipsync: ["lip-synced from take", "lip-synced"],
   region_edit: ["object changed in take", "object changed"], moment_edit: ["one moment changed in take", "one moment changed"],
-  sound: ["sound added to take", "sound added"],
+  sound: ["sound added to take", "sound added"], finish: ["finished from take", "finished"],
 };
 
 // picked from outside the shot's own takes (lib/cut.ts:withPicks), so it has no number among them
@@ -890,7 +895,7 @@ function TakeGrid({ takes, picked, onPick, empty, video, columns = 2, alt = "Ope
             )}
             {video && (
               <span className="truncate text-2xs text-faint" title={t.prompt}>
-                {PICKED[t.made_by] ?? `Take ${takes.length - i}${madeBy(t, number)}`}
+                {PICKED[t.made_by] ?? `Take ${takes.length - i}${madeBy(t, number)}`}{draftOf(t.asset) && ", draft"}
               </span>
             )}
             {video && t.asset && (
@@ -943,6 +948,7 @@ function FilmSettings({ doc, update }: { doc: CinemaDoc; update: Update }) {
   const engineParam = virtual?.engine_param ?? "engine";
   const engine = String(s.model_params?.[engineParam] ?? virtual?.engines[0]?.id ?? "");
   const resolution = model?.parameters.find((p) => p.name === "resolution");
+  const filmedAt = resolution?.type === "enum" ? fitSize(resolution.options.map(String), s.resolution) : s.resolution;
   return (
     <div className="flex flex-col gap-5">
       <h2 className="type-title text-base">Film settings</h2>
@@ -987,8 +993,8 @@ function FilmSettings({ doc, update }: { doc: CinemaDoc; update: Update }) {
         <AspectPicker value={s.aspect_ratio} options={["16:9", "9:16", "1:1", "21:9"]} onChange={(v) => set({ aspect_ratio: v })} />
       </Field>
       {resolution?.type === "enum" && (
-        <Field label="Resolution">
-          <Segmented label="Resolution" value={s.resolution} options={resolution.options.map(String)}
+        <Field label="Resolution" hint={filmedAt !== s.resolution ? `${model?.name} doesn’t make ${s.resolution}` : undefined}>
+          <Segmented label="Resolution" value={filmedAt} options={resolution.options.map(String)}
                      render={(v) => resolution.labels?.[v] ?? v} onChange={(v) => set({ resolution: v })} />
         </Field>
       )}

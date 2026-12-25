@@ -541,11 +541,12 @@ TAKES_PAGE = 400  # newest generations and derived clips listed per kind; picked
 
 
 def _generation_take(g: Generation, a: Asset | None) -> TakeOut:
-    parent = next((m["asset_id"] for m in g.request.get("media", []) if m.get("role") == "input_video"), None)
+    parent = next((m["asset_id"] for m in g.request.get("media", []) if m.get("role") in ("input_video", "draft")), None)
     spec = get_registry().model(g.model_id)
     mode = spec.mode(g.mode) if spec else None
     ops = mode.ops if mode else []
-    made_by = ("lipsync" if "lipsync" in ops else "sound" if "add_sound" in ops else "edit") if parent else "model"
+    made_by = ("lipsync" if "lipsync" in ops else "sound" if "add_sound" in ops else "finish" if "finish" in ops
+               else "edit") if parent else "model"
     prompt = g.request.get("prompt", "")
     frame = frame_kind(prompt) if g.output_type == "image" else None
     return TakeOut(generation_id=g.id, shot_key=g.shot_key or "", output_type=g.output_type, status=g.status.value,

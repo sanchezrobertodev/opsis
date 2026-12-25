@@ -1,0 +1,55 @@
+{
+ "endpoint": "kling/v4.5-preview/reference-to-video",
+ "variant": null,
+ "input": {
+  "aspect_ratio": {
+   "type": "string",
+   "enum": [
+    "auto",
+    "16:9",
+    "9:16",
+    "1:1",
+    "4:3",
+    "3:4",
+    "21:9"
+   ],
+   "default": "auto"
+  },
+  "duration": {
+   "type": "integer|null",
+   "default": 10,
+   "minimum": 3,
+   "maximum": 45
+  },
+  "enable_safety_checker": {
+   "type": "boolean",
+   "default": true
+  },
+  "image_urls": {
+   "type": "array<string>",
+   "minItems": 1,
+   "maxItems": 9
+  },
+  "prompt": {
+   "type": "string"
+  },
+  "resolution": {
+   "type": "string",
+   "enum": [
+    "480p",
+    "1080p"
+   ],
+   "default": "1080p"
+  }
+ },
+ "required": [
+  "image_urls",
+  "prompt"
+ ],
+ "output": [
+  "draft_expires_at",
+  "draft_id",
+  "video"
+ ],
+ "deprecated": false
+}

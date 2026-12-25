@@ -1,0 +1,45 @@
+{
+ "endpoint": "image_to_video",
+ "variant": "kling_4_5",
+ "input": {
+  "draft": {
+   "type": "boolean"
+  },
+  "duration": {
+   "type": "integer|str",
+   "enum": [
+    "auto"
+   ],
+   "minimum": 3,
+   "maximum": 45
+  },
+  "model": {
+   "type": "str",
+   "enum": [
+    "kling_4_5"
+   ]
+  },
+  "promptImage": {
+   "type": "array<any>|string",
+   "minItems": 1,
+   "maxItems": 2
+  },
+  "promptText": {
+   "type": "string"
+  },
+  "ratio": {
+   "type": "string",
+   "enum": [
+    "auto_480p",
+    "auto_1080p"
+   ],
+   "default": "auto_1080p"
+  }
+ },
+ "required": [
+  "model",
+  "promptImage"
+ ],
+ "output": [],
+ "deprecated": false
+}

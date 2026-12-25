@@ -1,0 +1,40 @@
+{
+ "endpoint": "kling/v4.5-preview/image-to-video",
+ "variant": null,
+ "input": {
+  "duration": {
+   "type": "integer|null",
+   "default": 10,
+   "minimum": 3,
+   "maximum": 45
+  },
+  "enable_safety_checker": {
+   "type": "boolean",
+   "default": true
+  },
+  "end_image_url": {
+   "type": "null|string"
+  },
+  "prompt": {
+   "type": "null|string"
+  },
+  "resolution": {
+   "type": "string",
+   "enum": [
+    "480p",
+    "1080p"
+   ],
+   "default": "1080p"
+  },
+  "start_image_url": {
+   "type": "null|string"
+  }
+ },
+ "required": [],
+ "output": [
+  "draft_expires_at",
+  "draft_id",
+  "video"
+ ],
+ "deprecated": false
+}

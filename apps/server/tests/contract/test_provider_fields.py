@@ -7,6 +7,8 @@ If a provider changes a field, update the registry YAML and the expectation here
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from studio.config import get_settings
@@ -21,7 +23,8 @@ IMG = "https://example.test/a.png"
 def payload(model_id: str, route_id: str, mode: str, params: dict | None = None, media: dict | None = None,
             prompt: str = "a test shot", negative: str | None = None):
     spec = REG.model(model_id)
-    refs = [MediaRef(role=r, asset_id=f"{r}-{i}", kind="video" if "video" in r else "image", width=1280, height=720)
+    refs = [MediaRef(role=r, asset_id=f"{r}-{i}", kind="video" if "video" in r or r == "draft" else "image",
+                     width=1280, height=720)
             for r, n in (media or {}).items() for i in range(n)]
     req = normalize(spec, mode, prompt, params or {}, refs, negative)
     staged = {}
@@ -346,6 +349,60 @@ def test_kling_4_fal_sends_frames_and_shots():
     with pytest.raises(Exception, match="at most 512 characters"):
         payload("kling-4.0", "kling-4.0@fal", "multi_shot", {"shots": [{"prompt": "x" * 513, "duration": 4}, *shots]},
                 prompt="")
+
+
+def test_kling_4_5_makes_drafts_and_finishes_them():
+    fal, runway = ("kling-4.5", "kling-4.5@fal"), ("kling-4.5", "kling-4.5@runway")
+    draft = {"resolution": "480p", "aspect_ratio": "9:16", "duration": 3}
+    assert payload(*runway, "t2v", draft)[:2] == ("text_to_video", {
+        "model": "kling_4_5", "promptText": "a test shot", "ratio": "480:854", "duration": 3, "draft": True})
+    assert payload(*fal, "t2v", draft)[:2] == ("kling/v4.5-preview/text-to-video", {
+        "prompt": "a test shot", "resolution": "480p", "aspect_ratio": "9:16", "duration": 3})
+    # in full by default, and frames set the shape
+    both = {"start_image": 1, "end_image": 1}
+    assert payload(*runway, "i2v", {}, both)[:2] == ("image_to_video", {
+        "model": "kling_4_5", "promptText": "a test shot", "ratio": "auto_1080p", "duration": 5,
+        "promptImage": [{"uri": IMG, "position": "first"}, {"uri": IMG, "position": "last"}]})
+    assert payload(*fal, "i2v", {}, both)[:2] == ("kling/v4.5-preview/image-to-video", {
+        "prompt": "a test shot", "resolution": "1080p", "duration": 5, "start_image_url": IMG, "end_image_url": IMG})
+    _, p, _ = payload(*fal, "reference", {}, {"image_references": 1})
+    assert p["image_urls"] == [IMG] and p["aspect_ratio"] == "16:9"
+    # finishing one names the draft and nothing else about the take
+    assert payload(*runway, "finish", {}, {"draft": 1})[:2] == ("text_to_video", {"model": "kling_4_5", "draftTaskId": IMG})
+    assert payload(*fal, "finish", {}, {"draft": 1})[:2] == ("kling/v4.5-preview/draft-to-video", {"draft_id": IMG})
+    for route in (runway, fal):  # Runway bills whole credits: 19.8 for this draft are 20
+        assert price(*route, "t2v", {"duration": 5}, []) == pytest.approx(1.23)
+        assert price(*route, "t2v", {"duration": 3, "resolution": "480p"}, []) == pytest.approx(0.2, abs=0.003)
+        assert price(*route, "finish", {}, [clip("draft", 5.04)]) == pytest.approx(1.23)
+
+
+def test_only_the_route_that_made_a_draft_finishes_it():
+    from datetime import UTC, datetime, timedelta
+
+    from studio.registry.routing import RoutingEnv, candidates
+    from studio.registry.validate import RequestError
+
+    spec = REG.model("kling-4.5")
+    soon = (datetime.now(UTC) + timedelta(days=3)).isoformat()
+    made = {"id": "d-1", "until": soon, "model_id": "kling-4.5", "route_id": "kling-4.5@fal"}
+
+    def finish(draft: dict | None):
+        return normalize(spec, "finish", "", {}, [MediaRef("draft", "a", "video", duration_ms=5000, draft=draft)])
+
+    env = RoutingEnv(provider_mode="live", live_allowlist=set(), has_key=lambda _p: True, has_adapter=lambda _a: True)
+    found = {c.route.id: c for c in candidates(REG, spec, finish(made), env)}
+    assert found["kling-4.5@fal"].eligible and not found["kling-4.5@runway"].eligible
+    assert "made on kling-4.5@fal, which alone can finish it" in str(found["kling-4.5@runway"].reason)
+    assert all(c.eligible for c in candidates(REG, spec, finish(None), env) if c.route.provider != "mock")  # a stand-in
+    for draft, problem in (({}, "only a draft made by Kling 4.5 Preview"),
+                           ({**made, "model_id": "other"}, "only a draft made by Kling 4.5 Preview"),
+                           ({**made, "until": "2026-12-01T10:00:00+00:00"}, "could be finished until 1 December 2026")):
+        with pytest.raises(RequestError, match=problem):
+            finish(draft)
+    # given to anything else, a draft is a clip like the rest
+    edit = normalize(REG.model("kling-4.0"), "edit", "snow", {}, [replace(clip(), draft=made)])
+    assert edit.media[0].draft is None and "draft" not in edit.as_dict()["media"][0]
+    assert finish(made).as_dict()["media"][0]["draft"] == made
 
 
 def test_runpod_public_endpoints():

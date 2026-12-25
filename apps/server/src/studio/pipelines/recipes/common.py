@@ -103,6 +103,16 @@ def film_at(spec: ModelSpec, mode_id: str, params: dict, size: str | None, secon
     return params
 
 
+def fit_size(spec: ModelSpec, mode_id: str, params: dict) -> dict:
+    """A size picked for another model, on one that doesn't make it: filmed at the one of its own `film_at` picks."""
+    param = next((p for p in spec.params_for(mode_id) if p.name == "resolution" and isinstance(p, EnumParam)), None)
+    size = params.get("resolution")
+    if param is None or size is None or size in param.options:
+        return params
+    rest = {k: v for k, v in params.items() if k != "resolution"}
+    return film_at(spec, mode_id, rest, str(size), float(params.get("duration") or 0))
+
+
 def music_params(spec: ModelSpec, seconds: float) -> dict:
     """A score as close to `seconds` long as the music model allows."""
     mode = mode_with_op(spec, "music").id  # type: ignore[union-attr]

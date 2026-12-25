@@ -1,0 +1,30 @@
+// Which picked takes can still be made in full, and what they became (the web's `pnpm test`).
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { Take } from "./cinema.ts";
+import { inFull } from "./drafts.ts";
+
+const UNTIL = "2027-01-07T12:00:00Z";
+const take = (id: string, made_by = "model", parent: string | null = null, draft = false, status = "succeeded") => ({
+  generation_id: `g-${id}`, shot_key: "sone", made_by, parent_asset_id: parent, output_type: "video", status,
+  asset: status === "succeeded" ? { id, metadata: draft ? { draft: { id: "at-the-provider", until: UNTIL } } : {} } : null,
+}) as unknown as Take;
+
+test("a draft can be finished until it has been", () => {
+  const draft = take("draft", "model", null, true);
+  assert.deepEqual(inFull("draft", [draft]), { until: UNTIL, working: false, made: undefined });
+  assert.equal(inFull("draft", [take("x", "finish", "draft", false, "in_progress"), draft])?.working, true);
+  assert.equal(inFull("draft", [take("x", "finish", "draft", false, "failed"), draft])?.working, false);
+  assert.equal(inFull("draft", [take("full", "finish", "draft"), draft])?.made?.id, "full");
+  assert.equal(inFull("full", [take("full", "finish", "draft"), draft]), null);
+  assert.equal(inFull(null, [draft]), null);
+});
+
+test("lines lip-synced onto a draft are said again over the finished clip", () => {
+  const spoken = [take("said", "lipsync", "draft"), take("draft", "model", null, true)];
+  assert.deepEqual(inFull("said", spoken), { until: UNTIL, working: false, made: undefined });
+  const full = [take("full", "finish", "draft"), ...spoken];
+  assert.deepEqual(inFull("said", full), { until: UNTIL, working: false, made: undefined }); // its lines are missing still
+  assert.equal(inFull("said", [take("y", "lipsync", "full", false, "queued"), ...full])?.working, true);
+  assert.equal(inFull("said", [take("whole", "lipsync", "full"), ...full])?.made?.id, "whole");
+});

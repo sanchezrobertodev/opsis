@@ -8,11 +8,13 @@ payload mapping) sees the same complete parameter set.
 from __future__ import annotations
 
 import random
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
 from typing import Any
 
 from studio.registry.schema import (
     BoolParam,
+    DraftSpec,
     EnumParam,
     FloatParam,
     IntParam,
@@ -38,6 +40,8 @@ class MediaRef:
     width: int | None = None  # pixel size, for routes that send coordinates (SAM points)
     height: int | None = None
     size_bytes: int | None = None  # the file's size, checked against a slot's max_mb
+    # what finishes it, for a draft (id, until, model_id, route_id); {} for a file looked up that isn't one
+    draft: dict[str, str] | None = None
 
 
 @dataclass
@@ -58,7 +62,8 @@ class NormalizedRequest:
             "negative_prompt": self.negative_prompt,
             "params": self.params,
             "media": [{"role": m.role, "asset_id": m.asset_id, "kind": m.kind, "duration_ms": m.duration_ms,
-                       "fps": m.fps, "width": m.width, "height": m.height} for m in self.media],
+                       "fps": m.fps, "width": m.width, "height": m.height,
+                       **({"draft": m.draft} if m.draft else {})} for m in self.media],
             "warnings": self.warnings,
         }
 
@@ -209,9 +214,19 @@ def _check(param: Param, value: Any) -> str | None:
     return None
 
 
-def applies(rule: Rule, values: dict[str, Any]) -> bool:
-    """Whether one of the model's rules covers a take with these params and mode."""
+def applies(rule: Rule | DraftSpec, values: dict[str, Any]) -> bool:
+    """Whether one of the model's rules (or what makes a draft) covers a take with these params and mode."""
     return all(values.get(k) in (v if isinstance(v, list) else [v]) for k, v in rule.when.items())
+
+
+def _cannot_finish(draft: dict[str, str], spec: ModelSpec) -> str | None:
+    """Why this model can't finish a clip: it isn't a draft of its own, or the provider no longer keeps it."""
+    if draft.get("model_id") != spec.id:
+        return f"only a draft made by {spec.name} can be finished with it"
+    until = datetime.fromisoformat(draft["until"])
+    if until <= datetime.now(UTC):
+        return f"that draft could be finished until {until.day} {until:%B %Y}; make the take again in full instead"
+    return None
 
 
 def normalize(
@@ -319,6 +334,8 @@ def normalize(
         for ref in got:
             if ref.kind and ref.kind not in slot.kinds:
                 errors.append(f"{slot.role} must be {'/'.join(slot.kinds)}, got {ref.kind}")
+            if slot.role == "draft" and ref.draft is not None and (problem := _cannot_finish(ref.draft, spec)):
+                errors.append(problem)
             seconds = (ref.duration_ms or 0) / 1000
             if slot.min_duration_s and ref.duration_ms is not None and seconds < slot.min_duration_s - 0.05:
                 errors.append(f"{slot.label or slot.role} must be at least {slot.min_duration_s:g} s; "
@@ -368,6 +385,8 @@ def normalize(
         prompt=prompt,
         negative_prompt=negative_prompt or None,
         params=out,
-        media=[r for role_refs in by_role.values() for r in role_refs],
+        # a draft given to any other slot is a clip like the rest
+        media=[r if role == "draft" or r.draft is None else replace(r, draft=None)
+               for role, role_refs in by_role.items() for r in role_refs],
         warnings=warnings,
     )

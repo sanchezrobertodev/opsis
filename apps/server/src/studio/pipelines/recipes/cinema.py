@@ -11,6 +11,7 @@ tagged with the project and shot) and the editor picks them into the document.
   speaks gets the lines only when it can take the speakers' voice samples as reference audio (MiniMax H3's reference
   mode); otherwise its takes are filmed without them and voiced and lip-synced like a model that doesn't speak, so
   each character keeps its own voice.
+- cinema_finish: drafts of shots made in full by the model that made them, each a new take of its shot.
 - cinema_export: the cut. Picked takes and title cards in order, trimmed, joined with cuts or short fades, with
   dialogue, music and SFX tracks mixed under them.
 """
@@ -24,15 +25,17 @@ from pydantic import AfterValidator, BaseModel, Field, ValidationError, model_va
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from studio.db.models import StepKind
+from studio.db.models import Asset, Generation, StepKind
 from studio.director.compiler import DialogueLine, ShotDirection, handle_of
 from studio.director.elements import mentions, seconds_cap, voice_samples
+from studio.domain.generations import finish_of
 from studio.media.speech import CHARS_PER_SECOND
 from studio.pipelines.recipe import PlannedJob, Recipe, Settled, StepSpec, ok
 from studio.pipelines.recipes.common import (
     bridge_mode,
     edit_mode,
     fit_duration,
+    fit_size,
     look_first,
     mention_refs,
     mode_for,
@@ -341,7 +344,7 @@ class TakeShot(BaseModel):
     key: str = Field(pattern=KEY)
     prompt: str = Field(min_length=1, max_length=2000)
     direction: Direction = None
-    duration: int | None = Field(None, ge=1, le=30)
+    duration: int | None = Field(None, ge=1, le=45)
     start_asset_id: uuid.UUID | None = Field(None, description="The picked hero frame")
     continue_from: str | None = Field(None, pattern=KEY, description="An earlier shot in this run to continue from")
     continue_from_asset_id: uuid.UUID | None = Field(None, description="A picked take to continue from")
@@ -452,9 +455,9 @@ class CinemaTakesRecipe(Recipe):
 
     def _params(self, inp: CinemaTakesInput, spec: ModelSpec, mode: Mode, shot: TakeShot,
                 reg: Registry | None = None) -> dict[str, Any]:
-        # a length picked for another model is filmed at the nearest this one makes that covers it
+        # a length or size picked for another model is filmed at the nearest this one makes that covers it
         length = fit_duration(spec, mode.id, shot.duration) if shot.duration else None
-        params = with_param(spec, mode.id, dict(inp.params), "duration", length)
+        params = fit_size(spec, mode.id, with_param(spec, mode.id, dict(inp.params), "duration", length))
         if (reg is not None and _lines(shot) and self._speaks(spec, mode, params, reg)
                 and not self._voiced_after(inp, spec, shot, reg)):
             params = with_param(spec, mode.id, params, "generate_audio", True)  # dialogue needs the sound on
@@ -641,6 +644,144 @@ class CinemaTakesRecipe(Recipe):
         return None
 
 
+# ---------------------------------------------------------------- finish
+
+
+FILLED = "Filled in when the run starts"
+
+
+class DraftTake(BaseModel):
+    shot_key: str = Field(pattern=KEY)
+    take_asset_id: uuid.UUID = Field(description="A draft of the shot, or one its lines were lip-synced onto")
+    draft_asset_id: uuid.UUID | None = Field(None, description=f"{FILLED}: the draft itself")
+    finished_asset_id: uuid.UUID | None = Field(None, description=f"{FILLED}: the clip in full, when there is one already")
+    model_id: str | None = Field(None, description=f"{FILLED}: the model that made it")
+    prompt: str = Field("", description=f"{FILLED}: its words")
+    seconds: float | None = Field(None, description=f"{FILLED}: its length")
+    lipsync: dict[str, Any] | None = Field(None, description=f"{FILLED}: the lip sync it had, made again over the "
+                                                             "finished clip (model_id, mode, params, audio)")
+
+
+class CinemaFinishInput(BaseModel):
+    project_id: uuid.UUID
+    takes: list[DraftTake] = Field(min_length=1, max_length=MAX_RUN_SHOTS)
+
+    @model_validator(mode="after")
+    def _one_a_shot(self) -> CinemaFinishInput:
+        if min(len({t.shot_key for t in self.takes}), len({t.take_asset_id for t in self.takes})) < len(self.takes):
+            raise ValueError("finish one take of a shot at a time, and each take once")
+        return self
+
+
+def finish_key(shot: str) -> str:
+    return f"finish[{shot}]"
+
+
+class CinemaFinishRecipe(Recipe):
+    id = "cinema_finish"
+    name = "Finish drafts"
+    summary = ("Make drafts of a film's shots in full: the same clips, each as a new take of its shot. Lines lip-synced "
+               "onto a draft go over the finished clip again.")
+    Input = CinemaFinishInput
+
+    def title(self, inp: CinemaFinishInput) -> str:
+        return "Finish a draft" if len(inp.takes) == 1 else f"Finish {len(inp.takes)} drafts"
+
+    async def resolve(self, session: AsyncSession, user_id: uuid.UUID, inp: CinemaFinishInput,
+                      reg: Registry) -> CinemaFinishInput:
+        async def filled(t: DraftTake) -> DraftTake:
+            clip, lipsync = await session.get(Asset, t.take_asset_id), None
+            if clip is not None and clip.generation_id and not (clip.metadata_ or {}).get("draft"):
+                made = await session.get(Generation, clip.generation_id)
+                given = {m["role"]: m["asset_id"] for m in (made.request.get("media") or [])} if made else {}
+                if made and {"input_video", "input_audio"} <= given.keys():
+                    lipsync = {"model_id": made.model_id, "mode": made.mode, "params": made.request.get("params") or {},
+                               "audio": given["input_audio"]}
+                    clip = await session.get(Asset, uuid.UUID(given["input_video"]))
+            meta = (clip.metadata_ or {}) if clip is not None and clip.user_id == user_id else {}
+            draft = clip if meta.get("draft") else None
+            made = await finish_of(session, user_id, str(draft.id)) if draft else None
+            return t.model_copy(update={
+                "draft_asset_id": draft.id if draft else None, "model_id": meta.get("model_id") if draft else None,
+                "finished_asset_id": made[1].id if made and made[1] else None,
+                "prompt": meta.get("prompt") or "", "seconds": (draft.duration_ms or 0) / 1000 if draft else None,
+                "lipsync": lipsync if draft else None})
+
+        return inp.model_copy(update={"takes": [await filled(t) for t in inp.takes]})
+
+    @staticmethod
+    def _mode(t: DraftTake, reg: Registry) -> Mode | None:
+        spec = reg.model(t.model_id or "")
+        return mode_with_op(spec, "finish") if spec else None
+
+    def validate(self, inp: CinemaFinishInput, reg: Registry) -> list[str]:
+        errors = []
+        for t in inp.takes:
+            name, lip = called(t.prompt) if t.prompt.strip() else "that take", reg.model((t.lipsync or {}).get("model_id", ""))
+            if self._mode(t, reg) is None:
+                errors.append(f"{name} isn't a draft, so there's nothing to finish")
+            elif t.finished_asset_id and not t.lipsync:
+                errors.append(f"{name} is finished already: it's among its shot's takes")
+            elif t.lipsync and (lip is None or lip.mode(t.lipsync["mode"]) is None):
+                errors.append(f"the model that lip-synced {name} is gone: finish the take under it, then say the lines over it")
+        return errors
+
+    def jobs(self, inp: CinemaFinishInput, reg: Registry) -> list[PlannedJob]:
+        out = []
+        for t in inp.takes:
+            mode, label = self._mode(t, reg), called(t.prompt)
+            assert mode is not None and t.model_id is not None
+            if t.finished_asset_id is None:
+                out.append(PlannedJob(t.model_id, mode.id, {}, ("draft",), media=(("draft", str(t.draft_asset_id)),),
+                                      key=t.shot_key, label=label))
+            if lip := t.lipsync:
+                out.append(PlannedJob(lip["model_id"], lip["mode"], lip["params"], ("input_video", "input_audio"),
+                                      media=(("input_audio", lip["audio"]),), planned_seconds=(("input_video", t.seconds or 5),),
+                                      key=t.shot_key, label=label))
+        return out
+
+    def plan(self, inp: CinemaFinishInput, settled: Settled, reg: Registry) -> list[StepSpec]:
+        specs = []
+        for t in inp.takes:
+            mode, tags = self._mode(t, reg), {"project_id": str(inp.project_id), "shot_key": t.shot_key}
+            assert mode is not None
+            # sent without words: they're the draft's, so a refused one can't be worded anew and paid for again
+            if t.finished_asset_id is None:
+                specs.append(StepSpec(finish_key(t.shot_key), StepKind.generate, f"Finish: {t.prompt[:60]}", {
+                    "model_id": t.model_id, "mode": mode.id, "prompt": "", "params": {},
+                    "media": [{"role": "draft", "asset_id": str(t.draft_asset_id)}], **tags}, optional=True))
+            full = self._full(t, settled)
+            if (lip := t.lipsync) and full is not None:
+                specs.append(StepSpec(lip_key(t.shot_key, 1), StepKind.generate, f"{t.shot_key}: lip sync", {
+                    "model_id": lip["model_id"], "mode": lip["mode"], "prompt": "", "params": lip["params"],
+                    "media": [{"role": "input_video", "asset_id": full},
+                              {"role": "input_audio", "asset_id": lip["audio"]}], **tags},
+                    () if t.finished_asset_id else (finish_key(t.shot_key),), optional=True))
+        return specs
+
+    @staticmethod
+    def _full(t: DraftTake, settled: Settled) -> str | None:
+        """The clip in full: made before this run, or by it."""
+        done = ok(settled, finish_key(t.shot_key))
+        return str(t.finished_asset_id) if t.finished_asset_id else done["asset_id"] if done else None
+
+    def result(self, inp: CinemaFinishInput, settled: Settled) -> dict[str, Any] | None:
+        out: dict[str, list[str]] = {}
+        for t in inp.takes:
+            last = lip_key(t.shot_key, 1) if t.lipsync and self._full(t, settled) else finish_key(t.shot_key)
+            if last not in settled:
+                return None
+            done = ok(settled, last)
+            out[t.shot_key] = [done["asset_id"]] if done else []
+        return {"takes": out}
+
+    def failure(self, inp: CinemaFinishInput, settled: Settled) -> str | None:
+        result = self.result(inp, settled)
+        if result is not None and not any(result["takes"].values()):
+            return "No draft could be finished. Check each take's error and try again."
+        return None
+
+
 # ---------------------------------------------------------------- export
 
 
@@ -800,7 +941,7 @@ class CinemaSceneRecipe(Recipe):
         if any(_lines(s) for s in inp.shots) and CinemaTakesRecipe._speaks(spec, mode, params, reg):
             params = with_param(spec, mode.id, params, "generate_audio", True)  # spoken lines need the sound on
         name = next((p.name for p in spec.params_for(mode.id) if p.type == "shots"), "shots")
-        return {**params, name: [{"prompt": s.prompt, "duration": s.duration,
+        return {**fit_size(spec, mode.id, params), name: [{"prompt": s.prompt, "duration": s.duration,
                                   **({"direction": s.direction} if s.direction else {})} for s in inp.shots]}
 
     def jobs(self, inp: CinemaSceneInput, reg: Registry) -> list[PlannedJob]:
@@ -907,7 +1048,8 @@ class CinemaExtendRecipe(Recipe):
     def _video(self, inp: CinemaExtendInput, spec: ModelSpec) -> tuple[Mode, dict[str, Any]]:
         mode = start_frame_mode(spec) if inp.side == "after" else bridge_mode(spec)
         assert mode is not None
-        return mode, with_param(spec, mode.id, dict(inp.params), "duration", fit_duration(spec, mode.id, inp.duration))
+        length = fit_duration(spec, mode.id, inp.duration)
+        return mode, fit_size(spec, mode.id, with_param(spec, mode.id, dict(inp.params), "duration", length))
 
     def jobs(self, inp: CinemaExtendInput, reg: Registry) -> list[PlannedJob]:
         spec = reg.models[inp.model_id]

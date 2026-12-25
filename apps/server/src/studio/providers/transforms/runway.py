@@ -36,8 +36,30 @@ def ratio_and_frames(*, spec: ModelSpec, route: Route, req: NormalizedRequest,
                      payload: dict[str, Any]) -> dict[str, Any]:
     """Kling 4.0 and Veo 3.1: `ratio` names the size (aspect and resolution in one), and frames past the first go in
     one `promptImage` list of `{uri, position}` (the first, up to 8 middle ones, the last)."""
+    return _sized(_RATIOS, req, payload)
+
+
+# Kling 4.5's sizes
+_RATIOS_4_5 = {
+    "480p": {"16:9": "854:480", "9:16": "480:854", "1:1": "640:640", "4:3": "752:560", "3:4": "560:752",
+             "21:9": "992:432"},
+    "1080p": {"16:9": "1920:1080", "9:16": "1080:1920", "1:1": "1440:1440", "4:3": "1664:1248", "3:4": "1248:1664",
+              "21:9": "2206:946"},
+}
+
+
+def drafts_and_frames(*, spec: ModelSpec, route: Route, req: NormalizedRequest,
+                      payload: dict[str, Any]) -> dict[str, Any]:
+    """Kling 4.5: a 480p take is a draft. Finishing one sends its task id and nothing else about the take."""
+    if "draftTaskId" in payload:
+        return payload
+    draft = {"draft": True} if req.params["resolution"] == "480p" else {}
+    return {**_sized(_RATIOS_4_5, req, payload), **draft}
+
+
+def _sized(ratios: dict[str, dict[str, str]], req: NormalizedRequest, payload: dict[str, Any]) -> dict[str, Any]:
     res = str(req.params.get("resolution") or "720p")
-    payload["ratio"] = _RATIOS.get(res, {}).get(str(req.params.get("aspect_ratio")), f"auto_{res}")
+    payload["ratio"] = ratios.get(res, {}).get(str(req.params.get("aspect_ratio")), f"auto_{res}")
     middle, last = payload.pop("_middle", None) or [], payload.pop("_last", None)
     if "promptImage" in payload and (middle or last):
         middle = middle if isinstance(middle, list) else [middle]

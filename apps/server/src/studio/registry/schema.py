@@ -32,6 +32,7 @@ MediaRole = Literal[
     "training_data",  # a zip of pictures a trainer learns from (LoRA training)
     "lora",  # LoRA weights
     "input_model",  # a 3D model (GLB) a tool works on (rigging)
+    "draft",  # a draft this model made, to finish in full: what's sent is its id there, not the file (DraftSpec)
 ]
 # mask / mask_video: black-and-white mattes (white = the selected object), kept apart from ordinary media
 # model3d: a GLB; splat: a Gaussian-splat world (SPZ or PLY)
@@ -39,7 +40,7 @@ MediaRole = Literal[
 # subtitle: a transcript (words with timings, JSON), made by speech-to-text models
 MediaKind = Literal["image", "video", "audio", "mask", "mask_video", "model3d", "splat", "lora", "archive", "subtitle"]
 OpTag = Literal[
-    "t2v", "i2v", "flf2v", "multi_ref", "multi_shot", "extend", "instruction_edit", "frame_edit", "restyle", "reframe",
+    "t2v", "i2v", "flf2v", "multi_ref", "multi_shot", "finish", "extend", "instruction_edit", "frame_edit", "restyle", "reframe",
     "upscale", "interpolate", "bg_remove", "motion_transfer", "object_replace", "lipsync", "avatar",
     "t2i", "i2i", "relight", "add_sound", "trim", "retime", "reverse", "loop", "stabilize",
     "tts", "sfx", "music", "song", "segment", "track", "transcribe", "voice_change", "dub", "person_swap",
@@ -310,6 +311,17 @@ class ExtraOutput(_Strict):
     meta: dict[str, Scalar] = {}
 
 
+class DraftSpec(_Strict):
+    """Takes the provider makes cheaply first and can finish later as the same clip in full (Kling 4.5 at 480p): which
+    ones they are, and where its answer keeps what finishes them. The file remembers it (`metadata.draft`) for a mode
+    with a `draft` slot."""
+
+    when: dict[str, Scalar | list[Scalar]]  # the params that make one, e.g. {resolution: "480p"}
+    id: str  # dotted path to its id in the answer
+    until: str | None = None  # dotted path to when it runs out (Unix ms); without one, `days` after it was sent
+    days: int = 14
+
+
 class OutputSpec(_Strict):
     path: str = "output"  # dotted; "a.url | b.url" tries each in turn (Meshy: the rigged GLB when there is one)
     kind: MediaKind = "video"
@@ -323,6 +335,7 @@ class OutputSpec(_Strict):
     empty_ok: bool = False  # a decoded answer may be empty and still be the result (a transcript of silence)
     # the endpoint returns `path` though its published schema doesn't list it (seen live); the drift check skips it
     unpublished: bool = False
+    draft: DraftSpec | None = None
 
 
 class Route(_Strict):
