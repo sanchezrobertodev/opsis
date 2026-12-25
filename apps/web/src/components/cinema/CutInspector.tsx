@@ -1,16 +1,18 @@
 "use client";
 
-import { ArrowDown, ArrowUp, Library, LoaderCircle, Trash2, Type } from "lucide-react";
+import { ArrowDown, ArrowUp, Captions, Library, LoaderCircle, Trash2, Type } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import { type Asset, isActive, mediaUrl } from "@/lib/api";
 import { cn } from "@/lib/cn";
-import { type AudioClip, audioSeconds, type CutItem, type Entry, FPS, timecode, type TitleCard, type Track,
-         TRACKS } from "@/lib/cut";
+import type { Shot } from "@/lib/cinema";
+import { type AudioClip, audioSeconds, type CutItem, type CutText, type Entry, FPS, type Place, shotName, TEXT_SIZES, textAt,
+         timecode, type TitleCard, type Track, TRACKS, type Transition, TRANSITIONS } from "@/lib/cut";
 import { useGeneration } from "@/lib/queries";
 import { QuickGenerate } from "@/components/create/QuickGenerate";
 import { LibraryList, LibraryPicker } from "@/components/library/LibraryPicker";
-import { Button, Dialog, Field, Segmented, Slider } from "@/components/ui/controls";
+import { Button, Dialog, Field, Segmented, Slider, Toggle } from "@/components/ui/controls";
+import { ShotColour } from "./CutColour";
 
 const INPUT = "tabular h-7 w-16 rounded-[4px] border border-line-soft bg-bay px-1.5 text-xs text-chalk";
 
@@ -26,22 +28,33 @@ function Num({ label, value, onChange, min = 0, max, step = 0.1 }: {
   );
 }
 
-/** One picture-track item: reorder it, and trim, fade and level a take, or edit a card. */
-export function ItemEditor({ entry, index, count, onMove, onShot, onItem, onRemove }: {
-  entry: Entry; index: number; count: number; onMove: (to: number) => void;
-  onShot: (patch: Partial<{ trim_in: number; trim_out: number | null; transition: "cut" | "fade" }>) => void;
-  onItem: (patch: Partial<CutItem>) => void; onRemove: () => void;
+const INTO: Record<Transition, string> = {
+  cut: "Cut", fade: "Fade", black: "Through black", white: "Through white", slide: "Slide", wipe: "Wipe",
+};
+
+function IntoPicker({ label, value, onChange }: { label: string; value: Transition; onChange: (t: Transition) => void }) {
+  return (
+    <Field label={label}>
+      <Segmented label={label} columns={3} value={value} options={TRANSITIONS} render={(t) => INTO[t]} onChange={onChange} />
+    </Field>
+  );
+}
+
+/** One picture-track item: reorder it, and trim, join, colour and level a take, or edit a card. */
+export function ItemEditor({ entry, index, entries, onMove, onShot, onItem, onRemove }: {
+  entry: Entry; index: number; entries: Entry[]; onMove: (to: number) => void;
+  onShot: (patch: Partial<Shot>) => void; onItem: (patch: Partial<CutItem>) => void; onRemove: () => void;
 }) {
   const length = (entry.asset?.duration_ms ?? 0) / 1000;
   return (
     <section className="flex flex-col gap-3" aria-label="Selected item">
       <div className="flex items-center gap-2">
         <h3 className="min-w-0 flex-1 truncate text-sm text-chalk">
-          {entry.card ? "Title card" : `Shot ${String(entry.n).padStart(2, "0")}`}
+          {entry.card ? "Title card" : shotName(entry)}
         </h3>
         <Button size="sm" tone="ghost" aria-label="Earlier" onClick={() => onMove(index - 1)} disabled={index === 0}>
           <ArrowUp className="size-4" aria-hidden /></Button>
-        <Button size="sm" tone="ghost" aria-label="Later" onClick={() => onMove(index + 1)} disabled={index === count - 1}>
+        <Button size="sm" tone="ghost" aria-label="Later" onClick={() => onMove(index + 1)} disabled={index === entries.length - 1}>
           <ArrowDown className="size-4" aria-hidden /></Button>
         {entry.card && <Button size="sm" tone="ghost" aria-label="Remove the card" onClick={onRemove}>
           <Trash2 className="size-4" aria-hidden /></Button>}
@@ -57,18 +70,18 @@ export function ItemEditor({ entry, index, count, onMove, onShot, onItem, onRemo
             <span className="tabular self-center text-2xs text-faint">of {length.toFixed(1)} s</span>
           </div>
           {index > 0 && (
-            <Segmented label="Into this shot" value={entry.shot.transition} options={["cut", "fade"] as const}
-                       render={(v) => (v === "cut" ? "Cut" : "Fade")} onChange={(v) => onShot({ transition: v })} />
+            <IntoPicker label="Into this shot" value={entry.shot.transition} onChange={(v) => onShot({ transition: v })} />
           )}
           <Field label={`The take's own sound${entry.item.volume === 0 ? " (muted)" : ""}`}>
             <Slider value={entry.item.volume} min={0} max={2} step={0.05} format={(v) => `${Math.round(v * 100)}%`}
                     onChange={(v) => onItem({ volume: v })} />
           </Field>
+          <ShotColour key={entry.item.id} entry={entry} entries={entries} onChange={(grade) => onShot({ grade })} />
         </>
       )}
       <p className="tabular text-2xs text-faint">
         {timecode(entry.start / FPS)} to {timecode((entry.start + entry.frames) / FPS)}
-        {entry.overlap ? `, fading in over ${(entry.overlap / FPS).toFixed(2)} s` : ""}
+        {entry.overlap ? `, coming in over ${(entry.overlap / FPS).toFixed(2)} s` : ""}
       </p>
     </section>
   );
@@ -99,10 +112,71 @@ function CardEditor({ card, first, onChange }: { card: TitleCard; first: boolean
         </label>
       </div>
       {!first && (
-        <Segmented label="Into the card" value={card.transition} options={["cut", "fade"] as const}
-                   render={(v) => (v === "cut" ? "Cut" : "Fade")} onChange={(v) => set({ transition: v })} />
+        <IntoPicker label="Into the card" value={card.transition} onChange={(v) => set({ transition: v })} />
       )}
     </div>
+  );
+}
+
+/** Where words can sit, as the frame has it. */
+const PLACES: ([Place, string] | null)[] = [
+  ["top-left", "Top left"], ["top", "Top"], ["top-right", "Top right"], null, ["middle", "Middle"], null,
+  ["bottom-left", "Bottom left"], ["bottom", "Bottom"], ["bottom-right", "Bottom right"],
+];
+
+function PlacePicker({ value, onChange }: { value: Place; onChange: (p: Place) => void }) {
+  return (
+    <div role="radiogroup" aria-label="Where the text sits"
+         className="grid aspect-video w-32 shrink-0 grid-cols-3 gap-1 rounded-[var(--radius-control)] bg-bay p-1">
+      {PLACES.map((p, i) => (p ? (
+        <button key={p[0]} type="button" role="radio" aria-checked={p[0] === value} aria-label={p[1]} title={p[1]}
+                onClick={() => onChange(p[0])}
+                className={cn("rounded-[3px] transition-colors", p[0] === value ? "bg-tungsten" : "bg-raised hover:bg-line")} />
+      ) : <span key={i} />))}
+    </div>
+  );
+}
+
+const SIZE_LABEL: Record<CutText["size"], string> = { small: "Small", medium: "Medium", large: "Large" };
+
+/** Words over the picture: what they say, where, how big, and when. */
+export function TextEditor({ text, entries, length, onChange, onRemove }: {
+  text: CutText; entries: Entry[]; length: number; onChange: (p: Partial<CutText>) => void; onRemove: () => void;
+}) {
+  const id = useId();
+  const tied = entries.find((e) => e.shot && e.shot.id === text.shot_id);
+  const start = (tied?.start ?? 0) / FPS + text.start;
+  const under = tied ?? entries.find((e) => e.shot?.id === textAt(entries, start, true).shot_id);
+  return (
+    <section className="flex flex-col gap-3" aria-label="Selected text">
+      <div className="flex items-center gap-2">
+        <h3 className="min-w-0 flex-1 truncate text-sm text-chalk">Text over the picture</h3>
+        <Button size="sm" tone="ghost" aria-label="Remove the text" onClick={onRemove}><Trash2 className="size-4" aria-hidden /></Button>
+      </div>
+      <Field label="Words" htmlFor={id}>
+        <textarea id={id} value={text.text} maxLength={300} rows={2} onChange={(e) => onChange({ text: e.target.value || " " })}
+                  className="rounded-[var(--radius-control)] border border-line-soft bg-bay px-3 py-2 text-sm text-chalk outline-none focus:border-tungsten/60" />
+      </Field>
+      <div className="flex gap-3">
+        <PlacePicker value={text.place} onChange={(place) => onChange({ place })} />
+        <div className="flex min-w-0 flex-1 flex-col justify-between gap-2">
+          <Segmented label="Text size" value={text.size} options={TEXT_SIZES} onChange={(size) => onChange({ size })}
+                     render={(s) => SIZE_LABEL[s]} />
+          <label className="flex items-center gap-1.5 text-2xs text-faint">Colour
+            <input type="color" value={text.color} onChange={(e) => onChange({ color: e.target.value })}
+                   aria-label="Text colour" className="h-7 w-9 cursor-pointer rounded border border-line-soft bg-bay" />
+          </label>
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <Num label="Starts at" value={start} max={length} onChange={(v) => onChange(textAt(entries, v, Boolean(text.shot_id)))} />
+        <Num label="Length" value={text.length} min={0.1} max={length} onChange={(v) => onChange({ length: v })} />
+      </div>
+      {under && (
+        <Toggle label={`Moves with ${shotName(under).toLowerCase()}`} hint="And ends by the end of it" checked={Boolean(tied)}
+                onChange={(v) => onChange(textAt(entries, start, v))} />
+      )}
+    </section>
   );
 }
 
@@ -197,14 +271,16 @@ export function AddClip({ onAdd }: { onAdd: (a: Asset) => void }) {
   );
 }
 
-/** What can be added to the cut: a clip, a title card and sounds. */
-export function AddButtons({ onClip, onCard, onSound, onDialogue, dialogueReady }: {
-  onClip: (a: Asset) => void; onCard: () => void; onSound: (t: Track) => void; onDialogue: () => void; dialogueReady: number;
+/** What can be added to the cut: a clip, a title card, words over the picture and sounds. */
+export function AddButtons({ onClip, onCard, onText, onSound, onDialogue, dialogueReady }: {
+  onClip: (a: Asset) => void; onCard: () => void; onText: () => void; onSound: (t: Track) => void; onDialogue: () => void;
+  dialogueReady: number;
 }) {
   return (
     <div className="flex flex-wrap gap-1.5">
       <AddClip onAdd={onClip} />
       <Button size="sm" onClick={onCard}><Type className="size-4" aria-hidden /> Title card</Button>
+      <Button size="sm" onClick={onText}><Captions className="size-4" aria-hidden /> Text over the picture</Button>
       {TRACKS.map((t) => (
         <Button key={t.id} size="sm" onClick={() => onSound(t.id)}>+ {t.label}</Button>
       ))}

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8400";
@@ -46,6 +48,53 @@ test("Cinema: script, Claude's shot plan, film every shot, pick takes, export th
   await page.reload(); // still there on another visit
   await page.getByRole("radio", { name: "Cut" }).first().click();
   await expect(page.getByText(`Exported, ${length}.`)).toBeVisible();
+});
+
+test("Cinema: a cut with a transition, words, matched colours and subtitles", async ({ page, request }) => {
+  test.setTimeout(180_000);
+  const headers = { origin: "http://localhost:3000" };
+  const clip = async (name: string) => (await (await request.post(`${API}/uploads`, { headers, multipart: { file: {
+    name, mimeType: "video/mp4", buffer: readFileSync(path.resolve(__dirname, "../../../fixtures/videos", name)) } } })).json()).id;
+  const shots = [{ id: "sone", action: "A figure on the pier", take_asset_id: await clip("person_3s.mp4") },
+                 { id: "stwo", action: "The lamp comes on", take_asset_id: await clip("clip_3s.mp4") }];
+  const line = await (await request.post(`${API}/generations`, { headers, data: { model_id: "eleven-v4", mode: "tts",
+    prompt: "Who goes there?" } })).json();
+  let voice = line;
+  await expect.poll(async () => { voice = await (await request.get(`${API}/generations/${line.id}`)).json(); return voice.status; },
+                    { timeout: 60_000 }).toBe("succeeded");
+  const film = await (await request.post(`${API}/projects`, { headers, data: { kind: "cinema", title: `e2e cut ${Date.now()}`,
+    document: { scenes: [{ id: "cone", heading: "EXT. HARBOUR", shots }],
+                cut: { audio: [{ id: "avoice", track: "dialogue", asset_id: voice.assets[0].id, start: 0 }] } } } })).json();
+  await page.goto(`/cinema/${film.id}`);
+  await page.getByRole("radio", { name: "Cut", exact: true }).click();
+  await page.getByRole("button", { name: "Text over the picture" }).click(); // at the start, on the first shot
+  const words = page.getByRole("region", { name: "Selected text" });
+  await words.getByLabel("Words").fill("The harbour");
+  await words.getByRole("radio", { name: "Top right" }).click();
+  await words.getByRole("radio", { name: "Large" }).click();
+  await expect(words.getByLabel("Moves with shot 01")).toBeChecked();
+  await page.getByRole("radio", { name: "On the picture" }).click();
+  for (const shown of ["The harbour", "Who goes there?"]) { // on the preview, as the export will have them
+    await expect(page.locator("[data-remotion-canvas], .__remotion-player").getByText(shown)).toBeVisible();
+  }
+
+  const timeline = page.getByLabel("Timeline");
+  const plain = (await page.getByLabel("Film length").textContent())!;
+  await timeline.getByRole("button", { name: /^02 / }).click();
+  const shot = page.getByRole("region", { name: "Selected item" });
+  await shot.getByRole("radio", { name: "Slide" }).click();
+  await expect(page.getByLabel("Film length")).not.toHaveText(plain); // they overlap while one slides over the other
+  await shot.getByText("Colour", { exact: true }).click();
+  await shot.getByLabel("Match to another shot").selectOption({ label: "Shot 01: A figure on the pier" });
+  await expect(shot.getByText("Colour (changed)")).toBeVisible();
+
+  const length = (await page.getByLabel("Film length").textContent())!;
+  await page.getByRole("button", { name: "Export the film" }).click();
+  await expect(page.getByText(`Exported, ${length}.`)).toBeVisible({ timeout: 60_000 });
+  await page.getByRole("link", { name: "Open the export" }).click();
+  await expect(page.getByRole("link", { name: "Clean version" })).toBeVisible();
+  const captions = await page.getByRole("link", { name: "Captions file" }).getAttribute("href");
+  expect(await (await request.get(captions!)).text()).toContain("Who goes there?");
 });
 
 test("Cinema: light and feeling on a shot, a scene in one take, then continue a take", async ({ page }) => {

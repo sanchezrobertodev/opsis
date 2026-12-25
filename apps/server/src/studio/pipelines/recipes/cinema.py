@@ -12,8 +12,8 @@ tagged with the project and shot) and the editor picks them into the document.
   mode); otherwise its takes are filmed without them and voiced and lip-synced like a model that doesn't speak, so
   each character keeps its own voice.
 - cinema_finish: drafts of shots made in full by the model that made them, each a new take of its shot.
-- cinema_export: the cut. Picked takes and title cards in order, trimmed, joined with cuts or short fades, with
-  dialogue, music and SFX tracks mixed under them.
+- cinema_export: the cut. Picked takes and title cards in order, trimmed and graded, joined with cuts or transitions,
+  with words over the picture, dialogue, music and SFX tracks mixed under them, and subtitles on a copy or in a file.
 """
 
 from __future__ import annotations
@@ -25,15 +25,19 @@ from pydantic import AfterValidator, BaseModel, Field, ValidationError, model_va
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from studio.cinema.document import FilmText, Transition
+from studio.cinema.subtitles import Spoken
 from studio.db.models import Asset, Generation, StepKind
 from studio.director.compiler import DialogueLine, ShotDirection, handle_of
 from studio.director.elements import mentions, seconds_cap, voice_samples
 from studio.domain.generations import finish_of
-from studio.media.speech import CHARS_PER_SECOND
+from studio.media.speech import CHARS_PER_SECOND, LINE_GAP_S
 from studio.pipelines.recipe import PlannedJob, Recipe, Settled, StepSpec, ok
 from studio.pipelines.recipes.common import (
     bridge_mode,
+    burn_in,
     edit_mode,
+    finished_video,
     fit_duration,
     fit_size,
     look_first,
@@ -109,7 +113,6 @@ def lip_key(shot: str, n: int) -> str:
     return f"lip[{shot}:{n}]"
 
 
-LINE_GAP_S = 0.35
 MAX_RUN_SHOTS = 200  # as many as the cut holds (cinema/document.py:Cut.items)
 
 
@@ -789,8 +792,11 @@ class CutClip(BaseModel):
     asset_id: uuid.UUID
     trim_in: float = Field(0.0, ge=0)
     trim_out: float | None = Field(None, gt=0)
-    transition: Literal["cut", "fade"] = "cut"
+    transition: Transition = "cut"
     volume: float = Field(1.0, ge=0, le=2, description="The take's own sound; 0 when its dialogue is on a track")
+    grade: list[Annotated[float, Field(ge=-20, le=20)]] | None = Field(
+        None, min_length=12, max_length=12, description="Its colours: a row each for red, green and blue, of its share of "
+                                                        "the three and an offset")
 
 
 class CutCard(BaseModel):
@@ -799,7 +805,7 @@ class CutCard(BaseModel):
     duration: float = Field(3.0, ge=0.5, le=20)
     background: str = Field("#0d0e10", pattern=r"^#[0-9a-fA-F]{6}$")
     color: str = Field("#f2efe8", pattern=r"^#[0-9a-fA-F]{6}$")
-    transition: Literal["cut", "fade"] = "fade"
+    transition: Transition = "fade"
 
 
 class CutEntry(BaseModel):
@@ -831,6 +837,9 @@ class CinemaExportInput(BaseModel):
     title: str = Field("Cut", max_length=200)
     items: list[CutEntry] = Field(default_factory=list, max_length=200)
     audio: list[CutSound] = Field(default_factory=list, max_length=100)
+    texts: list[FilmText] = Field(default_factory=list, max_length=100)
+    subtitles: Literal["burn", "file"] | None = Field(None, description="burn: on the picture too, beside a clean version")
+    speech: list[Spoken] = Field(default_factory=list, max_length=300, description="What the subtitles say, and when")
     fade_seconds: float = Field(0.5, ge=0.1, le=2.0)
     duck_music: bool = Field(True, description="Lower the music while dialogue plays")
     aspect_ratio: str | None = Field(None, pattern=r"^[1-9]\d?:[1-9]\d?$", description="The film's shape, as 16:9; its "
@@ -855,7 +864,7 @@ class CinemaExportInput(BaseModel):
 class CinemaExportRecipe(Recipe):
     id = "cinema_export"
     name = "Export the cut"
-    summary = "The picked takes and title cards in order, trimmed and joined, with dialogue, music and SFX."
+    summary = "The picked takes and title cards in order, trimmed and joined, with words, dialogue, music and SFX."
     Input = CinemaExportInput
 
     def title(self, inp: CinemaExportInput) -> str:
@@ -865,16 +874,23 @@ class CinemaExportRecipe(Recipe):
         return []
 
     def plan(self, inp: CinemaExportInput, settled: Settled, reg: Registry) -> list[StepSpec]:
-        return [StepSpec("cut", StepKind.local, "Cut the film", {
+        burn = inp.subtitles == "burn"
+        specs = [StepSpec("cut", StepKind.local, "Cut the film", {
             "op": "timeline_cut", "title": inp.title, "fade_seconds": inp.fade_seconds, "duck_music": inp.duck_music,
             "items": [e.model_dump(mode="json", exclude_none=True) for e in inp.items],
             "audio": [a.model_dump(mode="json") for a in inp.audio],
-            **({"aspect_ratio": inp.aspect_ratio} if inp.aspect_ratio else {})})]  # earlier exports unchanged
+            **({"aspect_ratio": inp.aspect_ratio} if inp.aspect_ratio else {}),  # earlier exports unchanged
+            **({"texts": [t.model_dump(mode="json") for t in inp.texts], "subtitled": burn} if inp.texts else {})})]
+        cut = ok(settled, "cut")
+        if cut and inp.subtitles:
+            specs += burn_in("Put the subtitles on" if burn else "Write the captions file", cut["asset_id"], {
+                "speech": [s.model_dump(mode="json") for s in inp.speech], "burn": burn}, "", style="", title=inp.title)
+        return specs
 
     def result(self, inp: CinemaExportInput, settled: Settled) -> dict[str, Any] | None:
-        cut = ok(settled, "cut")
-        return ({"asset_id": cut["asset_id"], "duration_ms": cut.get("duration_ms"), "frames": cut.get("frames")}
-                if cut else None)
+        cut, film = ok(settled, "cut"), finished_video(settled, True) if inp.subtitles else {}
+        return ({"asset_id": cut["asset_id"], "duration_ms": cut.get("duration_ms"), "frames": cut.get("frames"), **film}
+                if cut and film is not None else None)
 
 
 # ---------------------------------------------------------------- a scene in one take (multi-shot)

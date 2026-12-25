@@ -974,12 +974,31 @@ export interface paths {
          * @description Each shot's speech as its own track, for the cut's dialogue track: the audio the picked take was lip-synced
          *     to (a take extended or edited from a lip-synced one counts too), or else the newest dialogue track a takes run
          *     made for the shot (lines voiced and joined). A shot whose take carries its speech somewhere other than its
-         *     start (a part joined before it), or among sounds added to it, is left out: its own sound already has the speech, in
-         *     the right place.
+         *     start (a part joined before it) is left out: its own sound already has the speech, in the right place.
          */
         get: operations["list_dialogue_projects__project_id__dialogue_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{project_id}/subtitles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Film Subtitles
+         * @description The subtitles an export of the cut would write, for its preview. Reads only.
+         */
+        post: operations["film_subtitles_projects__project_id__subtitles_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2545,6 +2564,12 @@ export interface components {
              * @description The shot's picked take was lip-synced to this track (its own sound is the same speech)
              */
             lip_synced: boolean;
+            /**
+             * Mixed
+             * @description Sounds were added to the take around this speech: it's heard there, and would be heard twice on a track too
+             * @default false
+             */
+            mixed: boolean;
         };
         /** Difference */
         Difference: {
@@ -5064,6 +5089,33 @@ export interface components {
                 [key: string]: number;
             };
         };
+        /**
+         * Spoken
+         * @description What's said in the film for a while: a speech file, or the `lines` a take speaks itself. Nobody timed those, so
+         *     their words are spread over it at a reading pace.
+         */
+        Spoken: {
+            /** Asset Id */
+            asset_id?: string | null;
+            /** Lines */
+            lines?: string[];
+            /**
+             * Start
+             * @description Seconds into the film
+             * @default 0
+             */
+            start: number;
+            /**
+             * Trim In
+             * @default 0
+             */
+            trim_in: number;
+            /**
+             * Length
+             * @description Seconds heard from trim_in; to its end when empty
+             */
+            length?: number | null;
+        };
         /** StarterCharacter */
         StarterCharacter: {
             /**
@@ -5242,6 +5294,39 @@ export interface components {
             caption: {
                 [key: string]: unknown;
             };
+        };
+        /** SubtitleOut */
+        SubtitleOut: {
+            /**
+             * Start
+             * @description Seconds into the film
+             */
+            start: number;
+            /** End */
+            end: number;
+            /** Text */
+            text: string;
+        };
+        /** SubtitlesIn */
+        SubtitlesIn: {
+            /** Speech */
+            speech: components["schemas"]["Spoken"][];
+            /**
+             * Tall
+             * @description The film is taller than wide: shorter lines
+             * @default false
+             */
+            tall: boolean;
+        };
+        /** SubtitlesOut */
+        SubtitlesOut: {
+            /** Cues */
+            cues: components["schemas"]["SubtitleOut"][];
+            /**
+             * Untimed
+             * @description Speech files whose words nobody timed, such as your own recordings: they get none
+             */
+            untimed: number;
         };
         /** TakeOut */
         TakeOut: {
@@ -7626,6 +7711,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DialogueOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    film_subtitles_projects__project_id__subtitles_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SubtitlesIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubtitlesOut"];
                 };
             };
             /** @description Validation Error */

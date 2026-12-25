@@ -1,11 +1,13 @@
 "use client";
 
 import type { Schemas } from "@opsis/api-client";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import type { Direction } from "@/components/create/DirectorPanel";
 import { api, type Asset, isActive, unwrap } from "./api";
-import { allShots, type Cut, cutOf, fitLength, newSound, trackOf } from "./cut";
+import { allShots, type Cut, cutOf, fitLength, newSound, type Spoken, trackOf, type Transition } from "./cut";
+import type { Grade } from "./grade";
+import { useDebounced } from "./hooks";
 
 export type Take = Schemas["TakeOut"];
 
@@ -26,7 +28,9 @@ export type Shot = {
   take_asset_id: string | null;
   trim_in: number;
   trim_out: number | null;
-  transition: "cut" | "fade";
+  transition: Transition;
+  /** The colour of its take in the cut. */
+  grade?: Grade | null;
 };
 export type Scene = { id: string; heading: string; summary: string; shots: Shot[] };
 export type CinemaSettings = {
@@ -119,22 +123,23 @@ export function addOwn(doc: CinemaDoc, asset: Asset, afterId = allShots(doc).at(
     : { ...doc, scenes: [...doc.scenes, { id: newId("c"), heading: "", summary: "", shots: [shot] }] };
 }
 
-/** A copy of the shot right after it: same description, direction, lines and opening frame, no take yet. */
+/** A copy of the shot right after it: same description, direction, lines and opening frame, no take yet (nor that take's
+ * trims and colour). */
 export function duplicateShot(doc: CinemaDoc, shotId: string, id = newId("s")): { doc: CinemaDoc; id: string } {
   const shot = allShots(doc).find((x) => x.shot.id === shotId)?.shot;
   if (!shot) return { doc, id: shotId };
-  const copy: Shot = { ...structuredClone(shot), id, take_asset_id: null, trim_in: 0, trim_out: null };
+  const copy: Shot = { ...structuredClone(shot), id, take_asset_id: null, trim_in: 0, trim_out: null, grade: null };
   return { doc: insertAfter(doc, shotId, copy), id: copy.id };
 }
 
 /**
  * Splits a shot in two at `at` seconds, the second part continuing the first.
  * A filmed shot keeps its take: the first part plays it up to the split, the second from there (seconds into the
- * take, so `take` is the take's [trimmed start, used length]), and dialogue in the cut tied to the shot is given to
- * both parts, each playing its own stretch. An unfilmed shot's lines and its length, the one it would be filmed at
- * (`offered`, the lengths the film's model makes), are shared between the parts (`at` equal to that length gives both
- * parts it). Either way a picked closing frame goes to the second part, which
- * now ends the shot.
+ * take, so `take` is the take's [trimmed start, used length]), dialogue in the cut tied to the shot is given to
+ * both parts, each playing its own stretch, and words tied to it go to the part they start in. An unfilmed shot's
+ * lines and its length, the one it would be filmed at (`offered`, the lengths the film's model makes), are shared
+ * between the parts (`at` equal to that length gives both parts it). Either way a picked closing frame goes to the
+ * second part, which now ends the shot.
  */
 export function splitShot(doc: CinemaDoc, shotId: string, at: number, offered: number[], take?: [number, number],
                           id = newId("s")): { doc: CinemaDoc; id: string } {
@@ -147,7 +152,7 @@ export function splitShot(doc: CinemaDoc, shotId: string, at: number, offered: n
     const point = Math.round((take[0] + at) * 100) / 100;
     first = { ...shot, trim_out: point, end_asset_id: null };
     second = newShot({ ...base, duration: shot.duration, take_asset_id: shot.take_asset_id, trim_in: point,
-                       trim_out: shot.trim_out, end_asset_id: shot.end_asset_id ?? null });
+                       trim_out: shot.trim_out, end_asset_id: shot.end_asset_id ?? null, grade: shot.grade });
   } else {
     const lines = shot.lines ?? [];
     const half = Math.ceil(lines.length / 2);
@@ -161,7 +166,8 @@ export function splitShot(doc: CinemaDoc, shotId: string, at: number, offered: n
   if (out.cut && shot.take_asset_id) {
     const tied = out.cut.audio.filter((c) => c.shot_id === shotId);
     out = { ...out, cut: { ...out.cut, audio: [...out.cut.audio, ...tied.map((c) => ({
-      ...c, id: newId("a"), shot_id: second.id }))] } };
+      ...c, id: newId("a"), shot_id: second.id }))], texts: (out.cut.texts ?? []).map((t) => (
+      t.shot_id === shotId && t.start >= at ? { ...t, start: t.start - at, shot_id: second.id } : t)) } };
   }
   return { doc: out, id: second.id };
 }
@@ -219,6 +225,7 @@ export function useSaveProject(id: string) {
                                                  body: { note: "", ...body, document: body.document as never } })),
     onSuccess: (p) => {
       qc.setQueryData(projectKey(id), p);
+      qc.invalidateQueries({ queryKey: ["dialogue", id] }); // it goes by the saved film's picks
       qc.invalidateQueries({ queryKey: ["projects"] });
       qc.invalidateQueries({ queryKey: ["revisions", id] });
     },
@@ -304,6 +311,18 @@ export function useDialogue(id: string) {
   return useQuery({
     queryKey: ["dialogue", id],
     queryFn: () => unwrap(api.GET("/projects/{project_id}/dialogue", { params: { path: { project_id: id } } })),
+  });
+}
+
+/** The subtitles an export would write for what's said in the film (none asked for while `speech` is null). */
+export function useSubtitles(id: string, speech: Spoken[] | null, tall: boolean) {
+  const asked = useDebounced({ speech, tall }, 300);
+  return useQuery({
+    queryKey: ["subtitles", id, asked],
+    queryFn: () => unwrap(api.POST("/projects/{project_id}/subtitles", { params: { path: { project_id: id } },
+                                                                         body: { speech: asked.speech!, tall: asked.tall } })),
+    enabled: asked.speech !== null,
+    placeholderData: keepPreviousData, // a trim moves them; they don't blink meanwhile
   });
 }
 

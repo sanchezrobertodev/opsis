@@ -1,11 +1,11 @@
-"""The film cut: takes and title cards in order, joined with hard cuts or fades, with dialogue, music and SFX
-tracks mixed under them.
+"""The film cut: takes and title cards in order, joined with hard cuts or transitions, with words over the picture and
+dialogue, music and SFX tracks mixed under them.
 
 Timing is counted in frames at 24 fps (`plan`), the same way the Cut tab's preview counts them
 (apps/web/src/lib/cut.ts), so the export and the preview have the same length and order. Every item is first
 rendered to exactly its frame count at the same size and audio format (silence where a take has no sound); the
-join then only lines them up: `concat` for a cut, `xfade` + `acrossfade` for a fade, which overlaps the two items
-by the fade's frames. Audio clips are mixed in a second pass; the dialogue bus is written to a file first so the
+join then only lines them up: `concat` for a cut, `xfade` + `acrossfade` for a transition, which overlaps the two
+items by its frames. Audio clips are mixed in a second pass; the dialogue bus is written to a file first so the
 music can duck under it (splitting a stream to key `sidechaincompress` deadlocks ffmpeg 5's scheduler).
 NVENC when the machine has it, x264 otherwise.
 """
@@ -22,7 +22,8 @@ from typing import Literal
 import anyio
 from PIL import Image, ImageDraw, ImageFont
 
-from studio.media.ffmpeg import FFmpegError, ffmpeg, probe
+from studio.media.captions import Text, texts_ass
+from studio.media.ffmpeg import FFmpegError, Probe, ffmpeg, probe
 from studio.media.ops import encode_args
 
 log = logging.getLogger(__name__)
@@ -32,6 +33,8 @@ SAMPLES_PER_FRAME = 48000 // FPS  # the parts' sound is 48 kHz (normalize_clip, 
 MIN_FRAMES = 5  # the shortest item (about 0.2 s)
 MIN_SECONDS = 0.2
 LOUDNESS = "loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,aformat=channel_layouts=stereo"
+# the cut's transitions (cinema/document.py:Transition) by ffmpeg's names; the preview draws them alike (CutPreview.tsx)
+XFADE = {"fade": "fade", "black": "fadeblack", "white": "fadewhite", "slide": "slideleft", "wipe": "wipeleft"}
 
 
 def to_frames(seconds: float) -> int:
@@ -49,8 +52,9 @@ class Clip:
     path: Path
     trim_in: float = 0.0
     trim_out: float | None = None
-    transition: Literal["cut", "fade"] = "cut"
+    transition: str = "cut"
     volume: float = 1.0  # its own sound; 0 mutes it (its dialogue is on the dialogue track)
+    grade: list[float] | None = None  # its colours, as `write_cube` takes them
 
 
 @dataclass
@@ -62,7 +66,7 @@ class Card:
     seconds: float = 3.0
     background: str = "#0d0e10"
     color: str = "#f2efe8"
-    transition: Literal["cut", "fade"] = "fade"
+    transition: str = "fade"
 
 
 @dataclass
@@ -109,12 +113,12 @@ def clip_seconds(full: float, trim_in: float, trim_out: float | None) -> tuple[f
 
 
 def plan(lengths: list[float], transitions: list[str], fade: float) -> Plan:
-    """Lay items out in frames. A fade overlaps the item before by `fade`, but never more than half of either."""
+    """Lay items out in frames. A transition overlaps the item before by `fade`, but never more than half of either."""
     out = Plan()
     for i, (seconds, transition) in enumerate(zip(lengths, transitions, strict=True)):
         frames = max(MIN_FRAMES, to_frames(seconds))
         overlap = 0
-        if i and transition == "fade":
+        if i and transition != "cut":
             overlap = min(to_frames(fade), out.segments[-1].frames // 2, frames // 2)
         start = out.frames - overlap
         out.segments.append(Segment(frames, overlap, start))
@@ -125,21 +129,40 @@ def plan(lengths: list[float], transitions: list[str], fade: float) -> Plan:
 # ---------------------------------------------------------------- rendering items
 
 
-async def _encode(args: list[str], tail: list[str]) -> None:
+async def _encode(args: list[str], tail: list[str], cwd: Path | None = None) -> None:
     encode = await encode_args()
     try:
-        await ffmpeg(*args, *encode, "-pix_fmt", "yuv420p", *tail)
+        await ffmpeg(*args, *encode, "-pix_fmt", "yuv420p", *tail, cwd=cwd)
     except FFmpegError:
         if encode[1] != "h264_nvenc":
             raise
         log.warning("NVENC encode failed; retrying with x264")
-        await ffmpeg(*args, "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", *tail)
+        await ffmpeg(*args, "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", *tail, cwd=cwd)
 
 
-def _fit(size: tuple[int, int]) -> str:
+def _fit(size: tuple[int, int], grade: str = "") -> str:
     w, h = size
-    return (f"scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=black,"
+    return (f"scale={w}:{h}:force_original_aspect_ratio=decrease,{grade}pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=black,"
             f"setsar=1,fps={FPS},format=yuv420p")
+
+
+def write_cube(matrix: list[float], dest: Path, n: int = 33) -> None:
+    """A take's colours as a LUT file: `matrix` is a row each for red, green and blue, of its share of the three and an
+    offset, which the preview gives `feColorMatrix` (web: lib/grade.ts). ffmpeg's own colour mixer stops at shares of 2."""
+    steps = [i / (n - 1) for i in range(n)]
+    rows = [matrix[i:i + 4] for i in (0, 4, 8)]
+    dest.write_text(f"LUT_3D_SIZE {n}\n" + "".join(
+        " ".join(f"{min(1.0, max(0.0, r * x + g * y + b * z + offset)):.5f}" for x, y, z, offset in rows) + "\n"
+        for b in steps for g in steps for r in steps), encoding="ascii")
+
+
+def _grade(lut: str, info: Probe) -> str:
+    """The filters that put a clip through a LUT (which works on RGB), there and back by the clip's own colour standard:
+    HD's, unless it says it's the older one."""
+    video = next((s for s in info.raw.get("streams", []) if s.get("codec_type") == "video"), {})
+    std = "smpte170m" if video.get("color_space") in ("smpte170m", "bt470bg") else "bt709"
+    return (f"scale=in_color_matrix={std}:out_range=pc,format=gbrp,lut3d={lut},"
+            f"scale=out_color_matrix={std}:out_range=tv,format=yuv420p,setparams=colorspace={std}:range=tv,")
 
 
 async def normalize_clip(clip: Clip, dest: Path, size: tuple[int, int], frames: int | None = None) -> float:
@@ -150,7 +173,12 @@ async def normalize_clip(clip: Clip, dest: Path, size: tuple[int, int], frames: 
     seconds = frames / FPS
     # read a little past the end and pad the last frame, so a take a hair short still fills its frames
     inputs = ["-ss", f"{start:.3f}", "-t", f"{seconds + 0.5:.3f}", "-i", str(clip.path)]
-    vf = f"{_fit(size)},tpad=stop_mode=clone:stop_duration=1"
+    grade = ""
+    if clip.grade:
+        lut = dest.with_suffix(".cube")  # named from the folder ffmpeg runs in, so its path needs no escaping
+        await anyio.to_thread.run_sync(write_cube, clip.grade, lut)
+        grade = _grade(lut.name, info)
+    vf = f"{_fit(size, grade)},tpad=stop_mode=clone:stop_duration=1"
     level = f",volume={clip.volume:.3f}" if clip.volume != 1 else ""
     if info.has_audio:
         audio = ["-map", "0:v", "-map", "0:a",
@@ -159,7 +187,7 @@ async def normalize_clip(clip: Clip, dest: Path, size: tuple[int, int], frames: 
         inputs += ["-f", "lavfi", "-t", f"{seconds:.6f}", "-i", "anullsrc=r=48000:cl=stereo"]
         audio = ["-map", "0:v", "-map", "1:a"]
     await _encode([*inputs, "-vf", vf, *audio, "-frames:v", str(frames)],
-                  ["-c:a", "aac", "-b:a", "192k", "-t", f"{seconds:.6f}", str(dest)])
+                  ["-c:a", "aac", "-b:a", "192k", "-t", f"{seconds:.6f}", str(dest)], cwd=dest.parent)
     return seconds
 
 
@@ -233,8 +261,9 @@ async def render_card(card: Card, dest: Path, size: tuple[int, int], frames: int
 # ---------------------------------------------------------------- joining and mixing
 
 
-def join_graph(lengths: list[float], transitions: list[str], fade: float) -> tuple[str, float]:
-    """Filter graph joining inputs 0..n-1 (video+audio) into [v][a]; returns it and the total length (seconds)."""
+def join_graph(lengths: list[float], transitions: list[str], fade: float, over: str = "null") -> tuple[str, float]:
+    """Filter graph joining inputs 0..n-1 (video+audio) into [v][a], with the filter `over` drawing on the whole film;
+    returns it and the total length (seconds)."""
     p = plan(lengths, transitions, fade)
     # Every xfade input ends on fps: one time base (1/FPS) and a stated frame rate. xfade refuses inputs whose time
     # bases differ (a concat's output and a part), and from ffmpeg 7 on also any whose rate is unknown, which both
@@ -250,12 +279,13 @@ def join_graph(lengths: list[float], transitions: list[str], fade: float) -> tup
         nv, na = f"v{i}", f"a{i}"
         if seg.overlap:
             d = seg.overlap / FPS
-            chains.append(f"[{v}][p{i}v]xfade=transition=fade:duration={d:.3f}:offset={seg.start / FPS:.3f}[{nv}]")
+            chains.append(f"[{v}][p{i}v]xfade=transition={XFADE[transitions[i]]}:duration={d:.3f}:"
+                          f"offset={seg.start / FPS:.3f}[{nv}]")
             chains.append(f"[{a}][p{i}a]acrossfade=d={d:.3f}[{na}]")
         else:
             chains.append(f"[{v}][{a}][p{i}v][p{i}a]concat=n=2:v=1:a=1[c{i}v][{na}];[c{i}v]{rate}[{nv}]")
         v, a = nv, na
-    chains.append(f"[{v}]null[v];[{a}]anull[a]")
+    chains.append(f"[{v}]{over}[v];[{a}]anull[a]")
     return ";".join(chains), round(p.seconds, 3)
 
 
@@ -357,8 +387,10 @@ def film_size(takes: list[tuple[int, int]], aspect: str | None = None) -> tuple[
 
 
 async def cut_film(items: list[Item], dest: Path, workdir: Path, *, fade: float = 0.5,
-                   sounds: list[Sound] | None = None, duck_music: bool = True, aspect: str | None = None) -> Plan:
-    """Write the film to `dest` and return its plan. `film_size` says how big its frame is."""
+                   sounds: list[Sound] | None = None, duck_music: bool = True, aspect: str | None = None,
+                   texts: list[Text] | None = None, subtitled: bool = False) -> Plan:
+    """Write the film to `dest` and return its plan. `film_size` says how big its frame is; `subtitled`: subtitles get
+    burned in after, so the texts leave them room."""
     if not items:
         raise ValueError("nothing to cut")
     workdir.mkdir(parents=True, exist_ok=True)
@@ -382,14 +414,16 @@ async def cut_film(items: list[Item], dest: Path, workdir: Path, *, fade: float 
         parts.append(part)
 
     joined = dest if not sounds else workdir / "picture.mp4"
-    if len(parts) == 1:
+    if texts:
+        (workdir / "texts.ass").write_text(texts_ass(texts, *size, subtitled=subtitled), encoding="utf-8")
+    if len(parts) == 1 and not texts:
         await ffmpeg("-i", str(parts[0]), "-c", "copy", "-movflags", "+faststart", str(joined))
     else:
-        graph, _ = join_graph(lengths, [i.transition for i in items], fade)
+        graph, _ = join_graph(lengths, [i.transition for i in items], fade, "subtitles=texts.ass" if texts else "null")
         inputs = [x for part in parts for x in ("-i", str(part))]
         await _encode([*inputs, "-filter_complex", graph, "-map", "[v]", "-map", "[a]"],
                       ["-c:a", "aac", "-b:a", "192k", "-t", f"{p.seconds:.6f}", "-movflags", "+faststart",
-                       str(joined)])
+                       str(joined)], cwd=workdir)
     if sounds:
         await mix_tracks(joined, sounds, dest, workdir, p.seconds, duck_music=duck_music)
     return p
