@@ -145,6 +145,10 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
 - A route's `output` can carry `meta` (stored on each asset, e.g. `{projection: equirectangular}` marks a 360
   panorama; `GET /assets?projection=equirectangular` lists them) and `extras` (more files the same job returns, each
   its own asset: Marble's panorama and collision mesh next to its splat). Mock routes copy both.
+- Drafts: `output.draft` (`{when: {resolution: "480p"}, id, until}`, or `days` when the provider gives no date) marks the
+  takes a provider can make in full later. Ingest keeps `{id, until}` on the asset (`metadata.draft`), and a mode with
+  a `draft` slot (op `finish`, `prompt: none`) sends that id, not the file. Only the route that made a draft finishes
+  it, until that date and once (`domain/generations.py:finish_of`), as the same clip comes out again.
 - `kind: virtual` models (Cinema Studio) have no routes: `virtual.engines` maps each mode to `base-model/mode`, and
   `registry/virtual.py:resolve` swaps the request for the engine's before mentions, compiling, routing and pricing.
   Shared params are fitted (durations rounded, unknown values dropped with a warning); `virtual.director` params
@@ -754,6 +758,10 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
   makes a region edit. Clips made by a local step carry `metadata.project_id/shot_key/made_by/parent_asset_id`, which
   is how the takes list finds them and shows what each was made from. The film's header lists its runs that are
   rendering or waiting for an answer, which is given there (`RunDetail.tsx:RunAsks`).
+- `cinema_finish` makes drafts (Kling 4.5 at 480p) in full, each a new take of its shot, and says lines lip-synced onto
+  a draft over the finished clip again. The shot's panel and the cut offer it for the drafts that are picked
+  (`FinishDrafts.tsx`, `lib/drafts.ts:inFull`) and then put the finished takes in their places. A size the film's
+  model doesn't make is filmed at the nearest one it does (`recipes/common.py:fit_size`, `lib/studioKinds.ts:fitSize`).
 - A shot's frames and take can be any picture or clip of yours: "From library" on its three lists, or "Clip from library"
   in the cut, which adds a shot for it (`lib/cinema.ts:addOwn`). The takes list knows only what the film made, so the
   editor lists the rest itself: `lib/cut.ts:withPicks` puts a stand-in take ahead of the shot's own. The export has the

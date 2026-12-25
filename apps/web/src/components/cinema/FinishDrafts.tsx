@@ -46,12 +46,12 @@ export function FinishDrafts({ projectId, shots, takes, update, launch }: {
       )}
       {body && (
         <>
-          <Button size="sm" tone={made.size ? "quiet" : "primary"} disabled={quote.charged === null}
+          <Button size="sm" disabled={quote.charged === null}
                   onClick={() => void launch({ ...body, confirm_cost_usd: quote.charged }, `Finishing ${what}`)}>
             Finish {what}{quotePrice(quote) && ` · ${quotePrice(quote)}`}
           </Button>
-          <p className="text-2xs text-faint">
-            {quote.error ?? `The same ${open.length === 1 ? "clip" : "clips"} in full, until ${untilDay(open.map((d) => d.until).sort()[0])}.`}
+          <p className="text-2xs text-faint first-letter:uppercase">
+            {quote.error ?? `The same ${open.length === 1 ? "clip" : "clips"} at full size. ${open.length === 1 ? "The draft is" : "Drafts are"} kept until ${untilDay(open.map((d) => d.until).sort()[0])}.`}
           </p>
         </>
       )}

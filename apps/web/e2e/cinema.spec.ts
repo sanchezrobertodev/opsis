@@ -267,6 +267,45 @@ test("Cinema: change one moment of a take, have it follow a changed frame, and a
   await expect(page.getByText(/sound added to take 1/)).toBeVisible({ timeout: 90_000 });
 });
 
+test("Cinema: drafts in the cut are finished as the same clips, once", async ({ page, request }) => {
+  test.setTimeout(180_000);
+  const headers = { origin: "http://localhost:3000" };
+  const shots = ["Rain on a tin roof", "A gutter overflows"].map((action, i) => ({ id: `s${i}aa`, action, duration: 4 }));
+  const film = await (await request.post(`${API}/projects`, { headers, data: { kind: "cinema", title: `e2e drafts ${Date.now()}`,
+    document: { settings: { model_id: "kling-4.5", resolution: "480p" }, scenes: [{ id: "cone", heading: "EXT. YARD", shots }] } } })).json();
+  await request.post(`${API}/pipelines`, { headers, data: { recipe: "cinema_takes", input: { project_id: film.id, model_id: "kling-4.5",
+    takes: 1, params: { resolution: "480p" }, shots: shots.map((s) => ({ key: s.id, prompt: s.action, duration: s.duration })) } } });
+  await page.goto(`/cinema/${film.id}`);
+  await expect(page.getByRole("radio", { name: "Draft (480p)" })).toBeChecked();
+  for (const s of shots) {
+    await page.getByRole("button", { name: new RegExp(s.action) }).click();
+    await page.getByRole("button", { name: "Use this take" }).click({ timeout: 90_000 });
+    await expect(page.getByText("The take in the cut is a draft.")).toBeVisible();
+  }
+
+  await page.getByRole("radio", { name: "Cut", exact: true }).click();
+  await page.getByRole("button", { name: /^Finish 2 drafts · \$/ }).click();
+  await page.getByRole("button", { name: "Use 2 finished takes" }).click({ timeout: 90_000 });
+  await expect(page.getByRole("region", { name: "Drafts" })).toBeHidden();
+  await page.getByRole("radio", { name: "Storyboard", exact: true }).click();
+  await page.getByRole("button", { name: /Rain on a tin roof/ }).click();
+  await expect(page.getByText("Take 2, finished from take 1", { exact: true })).toBeVisible();
+  await expect(page.getByText("Take 1, draft", { exact: true })).toBeVisible();
+});
+
+test("a draft made in Create video is finished from its card, once", async ({ page, request }) => {
+  const prompt = `e2e draft ${Date.now()}`;
+  await request.post(`${API}/generations`, { headers: { origin: "http://localhost:3000" }, data: {
+    model_id: "kling-4.5", mode: "t2v", prompt, params: { duration: 3, resolution: "480p" } } });
+  await page.goto("/create/video");
+  const cards = page.getByRole("article").filter({ hasText: prompt });
+  await cards.getByRole("button", { name: /^Finish the draft/ }).click({ timeout: 60_000 });
+  await expect(cards).toHaveCount(2);
+  await expect(cards.getByText("that draft is finished already: the clip is in your library")).toBeVisible({ timeout: 60_000 });
+  await expect(cards.getByRole("button", { name: /^Finish the draft/ })).toHaveCount(0);
+  await expect(cards.getByRole("button", { name: /^Generate another take/ })).toHaveCount(1); // of the draft
+});
+
 test("Cinema: the AI Director proposes changes as a diff, applied only when asked", async ({ page }) => {
   await page.goto("/cinema");
   await page.getByRole("button", { name: "New film" }).click();

@@ -42,7 +42,9 @@ export function FinishDraft({ asset }: { asset: Asset }) {
           Finish the draft{quotePrice(quote) && ` · ${quotePrice(quote)}`}
         </Button>
       )}
-      <p className="text-2xs text-faint">{quote.error ?? `The same clip in full, until ${untilDay(draft.until)}.`}</p>
+      <p className="text-2xs text-faint first-letter:uppercase">
+        {quote.error ?? `The same clip at full size. The draft is kept until ${untilDay(draft.until)}.`}
+      </p>
     </div>
   );
 }
