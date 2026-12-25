@@ -73,13 +73,15 @@ export function OptionRow({ label, manual, children, ...rest }: {
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const options = () => [...ref.current!.querySelectorAll<HTMLElement>("[role=radio]:not(:disabled)")];
-  useLayoutEffect(() => {
+  // the option the arrows have come to while the focus is here, so Shift+Tab leaves the row; else the picked one
+  const setStop = () => {
     const all = options();
-    const stop = all.find((o) => o.ariaChecked === "true") ?? all[0];
+    const stop = all.find((o) => o === document.activeElement) ?? all.find((o) => o.ariaChecked === "true") ?? all[0];
     for (const o of all) o.tabIndex = o === stop ? 0 : -1;
-  });
+  };
+  useLayoutEffect(setStop);
   return (
-    <div {...rest} ref={ref} role="radiogroup" aria-label={label} onKeyDown={(e) => {
+    <div {...rest} ref={ref} role="radiogroup" aria-label={label} onFocus={setStop} onBlur={setStop} onKeyDown={(e) => {
       const all = options();
       const at = all.indexOf(e.target as HTMLElement);
       const to = e.key === "Home" ? 0 : e.key === "End" ? all.length - 1
