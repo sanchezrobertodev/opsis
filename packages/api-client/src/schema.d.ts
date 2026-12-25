@@ -997,7 +997,8 @@ export interface paths {
          * Project Spend
          * @description What the film's generations have cost so far: every charge in the spend ledger for their attempts, so
          *     attempts a provider billed and then failed (or that failed over to another route) count too. Jobs still
-         *     running count once they settle.
+         *     running count once they settle. What a run makes on the way to a shot's take (a changed moment, a redrawn frame)
+         *     isn't a take, so it names no shot itself: its run does.
          */
         get: operations["project_spend_projects__project_id__spend_get"];
         put?: never;
@@ -5057,7 +5058,7 @@ export interface components {
             total_usd: number;
             /**
              * Shots
-             * @description Spent per shot id, for generations made for one shot (frames, takes, voiced lines, lip syncs, extends and edits)
+             * @description Spent per shot id, for generations made for one shot (frames, takes, voiced lines, lip syncs, extends and edits, their in-between steps too)
              */
             shots: {
                 [key: string]: number;

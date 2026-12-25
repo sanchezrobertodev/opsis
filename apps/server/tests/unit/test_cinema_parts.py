@@ -120,8 +120,10 @@ async def test_a_changed_moment_goes_back_on_the_frames_it_came_from(tmp_path, p
     await ffmpeg("-f", "lavfi", "-i", "color=black:s=320x180:r=30000/1001:d=2.5,geq=lum='16+2.5*N':cb=128:cr=128",
                  "-f", "lavfi", "-i", "sine=440:d=2.5", *x264, "-c:a", "aac", str(take))
     assert await cut_moment(take, part, 1.0, 2.0) == pytest.approx(30 * 1001 / 30000, abs=0.001)
-    before = levels(take)
-    assert levels(part) == pytest.approx(before[30:60], abs=2) and not (await probe(part)).has_audio
+    before, cut = levels(take), await probe(part)
+    assert levels(part) == pytest.approx(before[30:60], abs=2) and not cut.has_audio
+    # as long as its 30 frames, the last one's time counted: it's what the model is asked for, and paid for
+    assert cut.duration_ms == pytest.approx(1001, abs=2) and cut.fps == pytest.approx(29.97, abs=0.01)
 
     await ffmpeg("-i", str(part), "-vf", f"geq=lum=235:cb=128:cr=128,setpts=PTS*{pace}", *x264, str(changed))
     await put_back(take, changed, new, 1.0, 2.0)
