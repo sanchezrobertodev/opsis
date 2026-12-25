@@ -19,7 +19,8 @@ from dataclasses import dataclass
 from typing import Literal
 
 from cryptography.fernet import Fernet, InvalidToken
-from sqlalchemy import select
+from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from studio.config import REPO_ROOT, get_settings
@@ -54,6 +55,10 @@ KEYS: dict[str, KeySpec] = {
     "topview_api_key": KeySpec("Topview API Platform", "https://platform.topview.ai/",
                                "Topview T1 text-to-video; needs a Platform workspace balance and model permissions."),
     "worldlabs_api_key": KeySpec("World Labs", "https://platform.worldlabs.ai/", "Marble explorable worlds."),
+    "youtube_client_id": KeySpec("YouTube client ID", "https://console.cloud.google.com/auth/clients",
+                                 "Your own Google client, to post to your channel."),
+    "youtube_client_secret": KeySpec("YouTube client secret", "https://console.cloud.google.com/auth/clients",
+                                     "Google shows it once, when you make the client."),
 }
 
 _from_env: dict[str, str] = {}  # what .env (or the environment) said, before any saved key replaced it
@@ -81,6 +86,17 @@ def _fernet() -> Fernet:
 
 def encrypt(value: str) -> bytes:
     return _fernet().encrypt(value.encode())
+
+
+def decrypt(value: bytes, within_s: int | None = None) -> str:
+    """`within_s`: only if it was encrypted no longer ago than that. Raises InvalidToken."""
+    return _fernet().decrypt(value, ttl=within_s).decode()
+
+
+async def save(session: AsyncSession, user_id: uuid.UUID, setting: str, value: str) -> None:
+    row = {"user_id": user_id, "setting": setting, "ciphertext": encrypt(value)}
+    await session.execute(insert(ProviderKey).values(**row).on_conflict_do_update(
+        index_elements=["user_id", "setting"], set_={"ciphertext": row["ciphertext"], "updated_at": func.now()}))
 
 
 def env_value(setting: str) -> str:

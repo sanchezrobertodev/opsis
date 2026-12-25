@@ -6,8 +6,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, func
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from studio import keys
@@ -58,9 +57,7 @@ async def save_key(setting: str, body: KeyUpdate, session: AsyncSession = Depend
     value = body.value.strip()
     if not value or any(c.isspace() for c in value):
         raise HTTPException(422, "a key is one word with no spaces; paste just the key")
-    row = {"user_id": user.id, "setting": setting, "ciphertext": keys.encrypt(value)}
-    await session.execute(insert(ProviderKey).values(**row).on_conflict_do_update(
-        index_elements=["user_id", "setting"], set_={"ciphertext": row["ciphertext"], "updated_at": func.now()}))
+    await keys.save(session, user.id, setting, value)
     await session.commit()
     clear_cache()  # balances read with the old key
     return await _list(session, user)

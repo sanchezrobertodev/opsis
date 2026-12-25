@@ -33,6 +33,7 @@ from studio.api.routers import (
     registry,
     renders,
     templates,
+    youtube,
 )
 from studio.api.routers.assets import MAX_UPLOAD_BYTES
 from studio.api.schemas import CandidateOut, ConfirmationProblem, ValidationProblem
@@ -171,4 +172,5 @@ app.include_router(keys.router)
 app.include_router(model_storage.router)
 app.include_router(local_engine.router)
 app.include_router(codex.router)
+app.include_router(youtube.router)
 app.router.routes.append(mcp_tools.route)  # the MCP server, for the Claude apps

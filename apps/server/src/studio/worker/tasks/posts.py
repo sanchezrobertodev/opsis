@@ -1,0 +1,25 @@
+"""`post.advance`: a video on its way to YouTube, a stretch at a time (domain/posts.py)."""
+
+from __future__ import annotations
+
+import uuid
+
+from procrastinate.exceptions import AlreadyEnqueued
+
+from studio.domain import posts
+from studio.worker.app import Q_INGEST, app
+
+
+async def defer_post(post_id: uuid.UUID, delay: float = 0) -> None:
+    try:
+        await post_advance.configure(queueing_lock=f"post:{post_id}", schedule_in={"seconds": delay} if delay else None
+                                     ).defer_async(post_id=str(post_id))
+    except AlreadyEnqueued:
+        pass  # one waiting is enough: it reads the latest state
+
+
+@app.task(name="post.advance", queue=Q_INGEST)
+async def post_advance(post_id: str) -> None:
+    delay = await posts.advance(uuid.UUID(post_id))
+    if delay is not None:
+        await defer_post(uuid.UUID(post_id), delay)

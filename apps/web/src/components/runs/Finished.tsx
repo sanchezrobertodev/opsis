@@ -7,6 +7,7 @@ import { type Asset, downloadUrl, mediaUrl } from "@/lib/api";
 import type { Run } from "@/lib/runs";
 import { usable, UseIn } from "@/components/library/UseIn";
 import { Button } from "@/components/ui/controls";
+import { PostToYouTube } from "@/components/youtube/PostToYouTube";
 import { canRedo, Redo } from "./Redo";
 
 /** What comes with a result, by its name in `run.files`; the rest is the steps' own business. */
@@ -40,6 +41,7 @@ export function Files({ run, asset }: { run: Run; asset: Asset }) {
           Use in…
         </Button>
       )}
+      {asset.kind === "video" && <PostToYouTube key={`youtube-${asset.id}`} asset={asset} />}
       <UseIn asset={asset} open={using} onClose={() => setUsing(false)} />
     </div>
   );

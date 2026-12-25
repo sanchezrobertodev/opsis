@@ -52,6 +52,9 @@ class Settings(BaseSettings):
     pika_api_key: str = Field(default="", repr=False)
     topview_api_key: str = Field(default="", repr=False)
     worldlabs_api_key: str = Field(default="", repr=False)
+    # The user's own Google client, to post to their YouTube channel (studio/youtube.py)
+    youtube_client_id: str = Field(default="", repr=False)
+    youtube_client_secret: str = Field(default="", repr=False)
     # Encrypts the keys pasted in Settings (studio/keys.py). Empty: data/keys.secret, made on first use.
     keys_secret: str = Field(default="", repr=False)
     # Our own RunPod serverless endpoint running infra/runpod/wan-core (empty turns its routes off)

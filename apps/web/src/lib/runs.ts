@@ -46,10 +46,11 @@ export function useProjectRuns(projectId: string, recipe?: string) {
   });
 }
 
-export function useRun(id: string) {
+export function useRun(id: string | undefined) {
   return useQuery({
     queryKey: ["run", id],
-    queryFn: () => unwrap(api.GET("/pipelines/{run_id}", { params: { path: { run_id: id } } })),
+    queryFn: () => unwrap(api.GET("/pipelines/{run_id}", { params: { path: { run_id: id! } } })),
+    enabled: Boolean(id),
   });
 }
 

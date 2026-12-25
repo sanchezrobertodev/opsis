@@ -8,6 +8,7 @@ const TABS = [
   ["/settings", "General"],
   ["/settings/spending", "Spending"],
   ["/settings/providers", "Providers"],
+  ["/settings/youtube", "YouTube"],
   ["/settings/local", "Local models"],
 ] as const;
 
