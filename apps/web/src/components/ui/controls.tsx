@@ -1,7 +1,7 @@
 "use client";
 
 import { Search, X } from "lucide-react";
-import { forwardRef, useEffect, useId, useLayoutEffect, useRef } from "react";
+import { createContext, forwardRef, useContext, useEffect, useId, useLayoutEffect, useRef } from "react";
 import { cn } from "@/lib/cn";
 
 // ---------------------------------------------------------------- Button
@@ -14,7 +14,7 @@ const TONE = {
   ring: "ring-button text-chalk",
   quiet: "bg-raised text-chalk hover:bg-line",
   ghost: "text-muted hover:bg-raised hover:text-chalk",
-  danger: "bg-fault/15 text-fault hover:bg-fault/25",
+  danger: "bg-fault/15 text-fault hover:bg-fault/20",
 };
 const SIZE = { sm: "h-8 px-3 text-xs", md: "h-10 px-4 text-sm", lg: "h-12 px-5 text-[15px]" };
 
@@ -30,6 +30,9 @@ Button.displayName = "Button";
 
 // ---------------------------------------------------------------- Field label
 
+/** The id a `Field` gives the slider or menu inside it, so its label names it. */
+const FieldId = createContext<string | undefined>(undefined);
+
 export function Field({
   label,
   hint,
@@ -43,16 +46,53 @@ export function Field({
   children: React.ReactNode;
   aside?: React.ReactNode;
 }) {
+  const own = useId();
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <div className="flex items-baseline justify-between gap-3">
-        <label htmlFor={htmlFor} className="text-xs text-muted">
+        <label htmlFor={htmlFor ?? own} className="text-xs text-muted">
           {label}
         </label>
         {aside}
       </div>
-      {children}
+      <FieldId value={htmlFor ? undefined : own}>{children}</FieldId>
       {hint && <p className="text-2xs text-faint">{hint}</p>}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- Option rows
+
+const STEPS: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
+
+/** A row of options (the `role="radio"` ones in it): one Tab stop, where the arrow keys pick the next one. */
+export function OptionRow({ label, manual, children, ...rest }: {
+  label: string; className?: string; style?: React.CSSProperties; children: React.ReactNode;
+  /** The arrows only move along; Space or Enter picks. For a choice that costs money the moment it's made. */
+  manual?: boolean;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const options = () => [...ref.current!.querySelectorAll<HTMLElement>("[role=radio]:not(:disabled)")];
+  // the option the arrows have come to while the focus is here, so Shift+Tab leaves the row; else the picked one
+  const setStop = () => {
+    const all = options();
+    const stop = all.find((o) => o === document.activeElement) ?? all.find((o) => o.ariaChecked === "true") ?? all[0];
+    for (const o of all) o.tabIndex = o === stop ? 0 : -1;
+  };
+  useLayoutEffect(setStop);
+  return (
+    <div {...rest} ref={ref} role="radiogroup" aria-label={label} onFocus={setStop} onBlur={setStop} onKeyDown={(e) => {
+      const all = options();
+      const at = all.indexOf(e.target as HTMLElement);
+      const to = e.key === "Home" ? 0 : e.key === "End" ? all.length - 1
+        : STEPS[e.key] ? (at + STEPS[e.key] + all.length) % all.length : -1;
+      if (at < 0 || to < 0 || e.ctrlKey || e.metaKey || e.altKey) return;
+      e.preventDefault(); // the page would scroll
+      if (to === at) return;
+      all[to].focus();
+      if (!manual) all[to].dispatchEvent(new MouseEvent("click", { bubbles: true })); // an SVG option has no click()
+    }}>
+      {children}
     </div>
   );
 }
@@ -66,6 +106,7 @@ export function Segmented<T extends string | number>({
   label,
   render,
   columns,
+  manual,
 }: {
   value: T | undefined;
   options: readonly T[];
@@ -74,10 +115,11 @@ export function Segmented<T extends string | number>({
   render?: (v: T) => React.ReactNode;
   /** Even rows of this many, for more options than one row holds. */
   columns?: number;
+  manual?: boolean;
 }) {
   return (
-    <div role="radiogroup" aria-label={label} style={columns ? { gridTemplateColumns: `repeat(${columns}, 1fr)` } : undefined}
-         className={cn("gap-1 rounded-[var(--radius-control)] bg-bay p-1", columns ? "grid" : "flex flex-wrap")}>
+    <OptionRow label={label} manual={manual} style={columns ? { gridTemplateColumns: `repeat(${columns}, 1fr)` } : undefined}
+               className={cn("gap-1 rounded-[var(--radius-control)] bg-bay p-1", columns ? "grid" : "flex flex-wrap")}>
       {options.map((opt) => {
         const selected = opt === value;
         return (
@@ -97,7 +139,7 @@ export function Segmented<T extends string | number>({
           </button>
         );
       })}
-    </div>
+    </OptionRow>
   );
 }
 
@@ -112,7 +154,7 @@ export function AspectPicker({
   onChange: (v: string) => void;
 }) {
   return (
-    <div role="radiogroup" aria-label="Aspect ratio" className="flex flex-wrap gap-1.5">
+    <OptionRow label="Aspect ratio" className="flex flex-wrap gap-1.5">
       {options.map((opt) => {
         const [w, h] = opt.split(":").map(Number);
         const scale = 18 / Math.max(w, h);
@@ -138,7 +180,7 @@ export function AspectPicker({
           </button>
         );
       })}
-    </div>
+    </OptionRow>
   );
 }
 
@@ -202,6 +244,7 @@ export function Slider({
   step = 1,
   onChange,
   id,
+  label,
   format,
 }: {
   value: number;
@@ -210,14 +253,19 @@ export function Slider({
   step?: number;
   onChange: (v: number) => void;
   id?: string;
+  /** Its name when the `Field` around it holds more than this. */
+  label?: string;
   format?: (v: number) => string;
 }) {
+  const field = useContext(FieldId);
   const pct = ((value - min) / (max - min || 1)) * 100;
   return (
     <div className="flex items-center gap-3">
       <input
-        id={id}
+        id={id ?? (label ? undefined : field)}
         type="range"
+        aria-label={label}
+        aria-valuetext={format?.(value)}
         min={min}
         max={max}
         step={step}
@@ -246,9 +294,10 @@ export function Select({
   onChange: (v: string) => void;
   id?: string;
 }) {
+  const field = useContext(FieldId);
   return (
     <select
-      id={id}
+      id={id ?? field}
       value={value}
       onChange={(e) => onChange(e.target.value)}
       className="h-10 rounded-[var(--radius-control)] border border-line-soft bg-bay px-3 text-sm text-chalk outline-none focus:border-tungsten/60"

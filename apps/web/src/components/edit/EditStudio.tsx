@@ -6,6 +6,7 @@ import { useDraft } from "@/lib/draft";
 import { useRegistry } from "@/lib/queries";
 import { EDIT_OPS, modelsFor } from "@/lib/studioKinds";
 import { CreateStudio } from "@/components/create/CreateStudio";
+import { OptionRow } from "@/components/ui/controls";
 
 /** Edit video: pick what to do, then a model that does it. The source clip carries over between edits. */
 export function EditStudio() {
@@ -22,7 +23,7 @@ export function EditStudio() {
 
   const header = (
     <div className="-mx-5 -mt-5 border-b border-line-soft p-4">
-      <div role="radiogroup" aria-label="Edit" className="flex flex-wrap gap-1.5">
+      <OptionRow label="Edit" className="flex flex-wrap gap-1.5">
         {available.map((o) => (
           <button
             key={o.op}
@@ -40,7 +41,7 @@ export function EditStudio() {
             {o.label}
           </button>
         ))}
-      </div>
+      </OptionRow>
       {current && <p className="mt-3 text-xs leading-relaxed text-muted">{current.summary}</p>}
     </div>
   );
