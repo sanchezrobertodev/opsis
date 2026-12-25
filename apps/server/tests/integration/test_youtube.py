@@ -42,6 +42,7 @@ class Google:
         self.videos: dict[str, str] = {}  # address -> the video it became
         self.lost = 0  # answers to pieces that never reach the studio
         self.refuse: httpx.Response | None = None  # the next upload
+        self.no_piece: httpx.Response | None = None  # of a file
         self.status = {"uploadStatus": "processed"}
         self.processing = "succeeded"
         self.covers: list[tuple[str, bytes]] = []
@@ -96,6 +97,8 @@ class Google:
         span, size = request.headers["content-range"].removeprefix("bytes ").split("/")
         file = self.files[address]
         assert int(size) == self.sizes[address]
+        if self.no_piece and span != "*":
+            return self.no_piece
         if span != "*":
             assert int(span.split("-")[0]) == len(file), "a piece has to start where the last one ended"
             file += request.content
@@ -143,6 +146,7 @@ async def client(db, in_memory_queue):
 async def google(client, respx_mock, monkeypatch) -> Google:
     """A live studio with the user's own Google client saved."""
     monkeypatch.setattr(get_settings(), "provider_mode", "live")
+    assert (await client.patch("/budget", json={"provider_mode": "live"})).status_code == 200  # whatever a test before chose
     monkeypatch.setattr(youtube, "PIECE", 4000)
     respx_mock._assert_all_called = False
     for setting, value in (("youtube_client_id", "my-client"), ("youtube_client_secret", "my-secret")):
@@ -173,7 +177,7 @@ async def file(kind: AssetKind, mime: str, data: bytes) -> str:
 async def post(client, asset_id: str, **more) -> httpx.Response:
     return await client.post("/youtube/posts", json={
         "asset_id": asset_id, "title": "The griffin", "description": "A film.", "tags": ["griffin", "tall tales"],
-        "privacy": "private", "made_for_kids": False, "synthetic": True, **more})
+        "privacy": "private", "made_for_kids": False, "synthetic": True, "channel": "Griffin Tales", **more})
 
 
 async def latest(client, asset_id: str) -> dict:
@@ -222,6 +226,10 @@ async def test_a_video_goes_in_pieces_and_its_cover_follows(client, google, in_m
         "status": {"privacyStatus": "private", "selfDeclaredMadeForKids": False, "containsSyntheticMedia": True,
                    "publishAt": when.strftime("%Y-%m-%dT%H:%M:%SZ")}}]
     assert "already on YouTube" in (await post(client, film)).json()["detail"]
+    for channel in (None, "Another"):  # the form was read before Generation or the channel was switched
+        r = await post(client, film, channel=channel, again=True)
+        assert r.status_code == 409 and "would go to Griffin Tales" in r.json()["detail"]
+    assert len(google.asked) == 1
     assert (await post(client, film, again=True)).status_code == 201
 
 
@@ -253,6 +261,24 @@ async def test_a_lost_line_goes_on_where_it_stopped_and_never_makes_two_videos(c
     lost = await latest(client, film)
     assert lost["status"] == "unknown" and "look in YouTube Studio" in lost["note"] and len(google.asked) == 3
     assert "may be on YouTube" in (await post(client, film)).json()["detail"]
+
+    # nor when the user takes the permission back before the address is asked
+    google.lost = 1
+    fourth = uuid.UUID((await post(client, film, again=True)).json()["id"])
+    await posts.advance(fourth)
+    google.withdrawn = True
+    assert await posts.advance(fourth) is None and (await latest(client, film))["status"] == "unknown"
+
+
+async def test_a_last_piece_thats_refused_is_not_there(client, google):
+    await sign_in(client)
+    film = await file(AssetKind.video, "video/mp4", FILM)
+    pid = uuid.UUID((await post(client, film)).json()["id"])
+    youtube.PIECE = len(FILM)
+    google.no_piece = httpx.Response(403, json={"error": {"message": "Not today.", "errors": [{"reason": "x"}]}})
+    assert await posts.advance(pid) is None
+    done = await latest(client, film)
+    assert (done["status"], done["note"]) == ("failed", "Not today.")
 
 
 async def test_an_address_that_ran_out_midway_starts_the_file_over(client, google):
@@ -405,10 +431,12 @@ def test_the_shot_that_loses_the_most_after_the_first():
 
 async def test_a_stand_in_never_reaches_google(client, in_memory_queue, respx_mock):
     film = await file(AssetKind.video, "video/mp4", FILM)  # mock mode, no Google client, nothing connected
-    assert (await post(client, film)).json()["mock"] is True
+    assert "isn't live" in (await post(client, film)).json()["detail"]  # the form said it goes to a channel
+    assert (await post(client, film, channel=None)).json()["mock"] is True
     await drain(in_memory_queue)
     done = await latest(client, film)
     assert (done["status"], done["url"], done["mock"]) == ("posted", None, True)
+    assert (await post(client, film, channel=None)).status_code == 201  # nothing is there twice
     assert (await client.post("/youtube/sign-in")).status_code == 422
 
 

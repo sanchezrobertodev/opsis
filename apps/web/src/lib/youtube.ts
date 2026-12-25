@@ -11,7 +11,7 @@ export function usePosts(assetId: string) {
   return useQuery({
     queryKey: ["posts", assetId],
     queryFn: () => unwrap(api.GET("/youtube/posts", { params: { query: { asset_id: assetId } } })),
-    refetchInterval: (q) => (["uploading", "processing"].includes(q.state.data?.[0]?.status ?? "") ? 2000 : false),
+    refetchInterval: (q) => (q.state.data?.some((p) => ["uploading", "processing"].includes(p.status)) ? 2000 : false),
   });
 }
 

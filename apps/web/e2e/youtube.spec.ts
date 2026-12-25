@@ -38,6 +38,31 @@ test("YouTube: what Google sends back connects the channel once and leaves the a
   expect(sent).toHaveLength(1);
 });
 
+test("YouTube: one that's up already is posted again only once the form has said so", async ({ page, request }) => {
+  const clip = await (await request.post(`${API}/uploads`, { multipart: {
+    file: { name: "The griffin.mp4", mimeType: "video/mp4", buffer: readFileSync(CLIP) } } })).json();
+  const up = { id: crypto.randomUUID(), asset_id: clip.id, status: "posted", sent: 1, mock: false, title: "The griffin",
+    description: "It wakes.", tags: [], privacy: "public", publish_at: null, made_for_kids: false, synthetic: true,
+    url: "https://youtu.be/video-0", note: null, created_at: "2026-12-25T10:00:00Z" };
+  let channel = "Griffin Tales";
+  await page.route(`${API}/youtube`, (route) => route.fulfill({ json: { ...CHANNEL, channel } }));
+  await page.route("**/youtube/posts?*", (route) => route.fulfill({ json: [
+    { ...up, id: crypto.randomUUID(), mock: true, url: null }, // a stand-in made since
+    { ...up, id: crypto.randomUUID(), status: "failed", url: null }, up] }));
+  await page.route("**/youtube/posts", (route) => {
+    channel = "Another";
+    return route.fulfill({ status: 409, json: { detail: "it would go to Another on YouTube now" } });
+  });
+  await page.goto(`/library?asset=${clip.id}`);
+  await page.getByRole("button", { name: "Post to YouTube" }).click();
+  const form = page.getByRole("dialog", { name: "Post to YouTube" });
+  await expect(form.getByText("It’s on YouTube already. Posting it again makes a second video there.")).toBeVisible();
+  const asked = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/youtube/posts"));
+  await form.getByRole("button", { name: "Post it again" }).click();
+  expect((await asked).postDataJSON()).toMatchObject({ channel: "Griffin Tales", again: true });
+  await expect(form.getByText("It goes to Another.")).toBeVisible(); // switched in another tab: look again
+});
+
 test("YouTube: a video from the library is posted once it's been looked over", async ({ page, request }) => {
   const clip = await (await request.post(`${API}/uploads`, { multipart: {
     file: { name: "The griffin.mp4", mimeType: "video/mp4", buffer: readFileSync(CLIP) } } })).json();
@@ -63,7 +88,7 @@ test("YouTube: a video from the library is posted once it's been looked over", a
   const asked = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/youtube/posts"));
   await go.click();
   expect((await asked).postDataJSON()).toMatchObject({ title: "The griffin", privacy: "private", made_for_kids: false,
-    synthetic: true, publish_at: new Date("2999-01-01T09:00").toISOString() });
+    synthetic: true, publish_at: new Date("2999-01-01T09:00").toISOString(), channel: null, again: false });
   await expect(form).toBeHidden();
   await expect(page.getByText("A stand-in for a post: Generation wasn’t live, so nothing went to YouTube.")).toBeVisible();
 });
