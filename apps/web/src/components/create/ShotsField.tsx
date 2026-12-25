@@ -41,7 +41,7 @@ export function ShotsField({ param, value, onChange }: {
               <textarea value={shot.prompt} onChange={(e) => set(i, { prompt: e.target.value })} rows={2}
                         aria-label={`What happens in shot ${i + 1}`} placeholder="What the camera sees in this shot"
                         className="resize-y rounded-[var(--radius-control)] border border-line-soft bg-panel px-2.5 py-1.5 text-sm outline-none placeholder:text-faint focus:border-tungsten/60" />
-              <Slider value={shot.duration} min={minShot} max={Math.max(minShot, Math.min(param.max_shot_s ?? 15, room))} step={1}
+              <Slider label={`Length of shot ${i + 1}`} value={shot.duration} min={minShot} max={Math.max(minShot, Math.min(param.max_shot_s ?? 15, room))} step={1}
                       onChange={(duration) => set(i, { duration })} format={(v) => `${v} s`} />
             </li>
           );

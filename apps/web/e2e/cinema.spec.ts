@@ -115,7 +115,7 @@ test("Cinema: light and feeling on a shot, a scene in one take, then continue a 
   await page.getByRole("button", { name: /A kite lifts off the beach\./ }).click();
   await page.getByRole("button", { name: "Lighting", exact: true }).click();
   await page.getByRole("button", { name: "Light from left" }).click();
-  await expect(page.getByRole("tab", { name: "Key light" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Key light", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Performance", exact: true }).click();
   await page.getByRole("radio", { name: "Joy", exact: true }).click();
   await expect(page.getByText("the subject feels joy")).toBeVisible();

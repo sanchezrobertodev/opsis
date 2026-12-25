@@ -47,6 +47,7 @@ export function SceneEditor({ id }: { id: string }) {
   const loadedFor = useRef<string | null>(null);
   const saved = useRef<SceneDoc | null>(null);
   const handle = useRef<ViewportHandle | null>(null);
+  const tabbed = useRef(false); // what has the focus was reached with the keyboard
 
   // the server's document becomes the scene once per open; after that the editor owns it
   useEffect(() => {
@@ -93,6 +94,13 @@ export function SceneEditor({ id }: { id: string }) {
     return () => cancelAnimationFrame(raf);
   }, [playing, doc]);
 
+  // asked as the focus arrives: once a key is down, a button clicked with the mouse is :focus-visible too
+  useEffect(() => {
+    const onFocus = (e: FocusEvent) => { tabbed.current = (e.target as Element).matches(":focus-visible"); };
+    document.addEventListener("focusin", onFocus);
+    return () => document.removeEventListener("focusin", onFocus);
+  }, []);
+
   // keyboard shortcuts
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -110,7 +118,11 @@ export function SceneEditor({ id }: { id: string }) {
       else if (k === "e") setMode("rotate");
       else if (k === "r") setMode("scale");
       else if (k === "c") setLook((v) => (v === "free" ? "camera" : "free"));
-      else if (k === " ") { e.preventDefault(); setPlaying((p) => !p); }
+      else if (k === " ") {
+        if (tabbed.current && el?.matches("button, a, summary")) return; // Space presses it
+        e.preventDefault();
+        setPlaying((p) => !p);
+      }
       else if (k === "k" && sel) keyAt(sel);
       else if ((k === "delete" || k === "backspace") && sel) removeObject(sel);
       else if (k === "escape") useScene.getState().select(null);

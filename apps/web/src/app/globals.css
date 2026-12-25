@@ -5,6 +5,7 @@
   .aura), so the footage carries the color. Orange (tungsten) is the only accent, kept for the primary action and
   progress; a blue-gray tint marks what's selected (the cool side of the icon's ring, against the orange of the
   action); blue-gray text is for links and free things. Dark red is too dark for text: fills and borders only.
+  Small text needs 4.5 to 1 on whatever it sits on (lib/contrast.test.mts); faint and fault never go on a selected tint.
   Panel, line and select are translucent; anything that floats over content (dialogs, menus) uses the solid sheet.
 */
 @theme {
@@ -15,15 +16,15 @@
   --color-line: rgb(255 253 248 / 0.12);
   --color-line-soft: rgb(255 253 248 / 0.07);
   --color-chalk: #fffdf8;
-  --color-muted: #9f9c97;
-  --color-faint: #85807b;
+  --color-muted: #a8a5a0;
+  --color-faint: #96918c;
   --color-tungsten: #f09e2e;
   --color-tungsten-dim: #8a5a1f;
   --color-beige: #fedfb0;
   --color-select: rgb(105 139 148 / 0.32);
   --color-ember: #7c1c04;
   --color-steel: #698b94;
-  --color-fault: #e5484d;
+  --color-fault: #ee7f83;
   --color-done: #8fb3bc;
 
   --font-sans: var(--font-geist), ui-sans-serif, system-ui, sans-serif;
@@ -65,6 +66,8 @@
 }
 
 @layer components {
+  /* what follows a lit picture in its card goes over the glow, not under it */
+  .lumen ~ * { position: relative; }
   /* a frosted pane: what's behind it shows through, blurred and a little richer */
   .glass {
     background-color: rgb(22 20 19 / 0.55);
@@ -208,6 +211,8 @@
   opacity: 0.8;
   transform: translateY(10px);
 }
+/* with words under the picture, the glow stops short of them: only its blur reaches past the picture's edge */
+.lumen:not(:last-child) > .lumen-glow:not(.lumen-glow-sm, .ring-halo) { bottom: 12%; transform: none; }
 .lumen-glow-sm { inset: 0; filter: blur(14px) saturate(1.7); transform: translateY(6px); }
 .lumen-glow-ring {
   background-image: conic-gradient(from var(--ring-angle), var(--ring-stops));
@@ -232,7 +237,8 @@
   The room behind the glass, lit like a set in the icon's colors: a cool fill from the top right, a warm key low on
   the left, an ember bounce under the takes, a faint beige spill from the top. Each light is a soft disc of its own,
   so with animations on (Settings > Appearance; html[data-motion="off"] turns them off) they drift and swell and their
-  colors flow into each other; at rest they make the still version. A fine grain keeps the dark gradients from banding.
+  colors flow into each other, dimming as they cross the page so its words stay readable; at rest they make the still
+  version. A fine grain keeps the dark gradients from banding.
 */
 .aura {
   position: fixed;
@@ -269,15 +275,15 @@
   mix-blend-mode: overlay;
 }
 @keyframes aura-cool {
-  33% { transform: translate(-18vw, 12vh) scale(1.1); }
-  66% { transform: translate(-6vw, 24vh) scale(0.92); opacity: 0.75; }
+  33% { transform: translate(-18vw, 12vh) scale(1.1); opacity: 0.65; }
+  66% { transform: translate(-6vw, 24vh) scale(0.92); opacity: 0.6; }
 }
 @keyframes aura-warm {
-  40% { transform: translate(16vw, -20vh) scale(1.15); }
-  70% { transform: translate(28vw, -6vh) scale(0.95); opacity: 0.8; }
+  40% { transform: translate(16vw, -20vh) scale(1.15); opacity: 0.6; }
+  70% { transform: translate(28vw, -6vh) scale(0.95); opacity: 0.6; }
 }
 @keyframes aura-ember {
-  50% { transform: translate(-30vw, -10vh) scale(1.15); opacity: 0.8; }
+  50% { transform: translate(-30vw, -10vh) scale(1.15); opacity: 0.65; }
 }
 @keyframes aura-beige {
   50% { transform: translate(32vw, 8vh) scale(1.35); }

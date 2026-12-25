@@ -11,7 +11,7 @@ import { type AudioClip, audioSeconds, type CutItem, type CutText, type Entry, F
 import { useGeneration } from "@/lib/queries";
 import { QuickGenerate } from "@/components/create/QuickGenerate";
 import { LibraryList, LibraryPicker } from "@/components/library/LibraryPicker";
-import { Button, Dialog, Field, Segmented, Slider, Toggle } from "@/components/ui/controls";
+import { Button, Dialog, Field, OptionRow, Segmented, Slider, Toggle } from "@/components/ui/controls";
 import { ShotColour } from "./CutColour";
 
 const INPUT = "tabular h-7 w-16 rounded-[4px] border border-line-soft bg-bay px-1.5 text-xs text-chalk";
@@ -126,14 +126,14 @@ const PLACES: ([Place, string] | null)[] = [
 
 function PlacePicker({ value, onChange }: { value: Place; onChange: (p: Place) => void }) {
   return (
-    <div role="radiogroup" aria-label="Where the text sits"
-         className="grid aspect-video w-32 shrink-0 grid-cols-3 gap-1 rounded-[var(--radius-control)] bg-bay p-1">
+    <OptionRow label="Where the text sits"
+               className="grid aspect-video w-32 shrink-0 grid-cols-3 gap-1 rounded-[var(--radius-control)] bg-bay p-1">
       {PLACES.map((p, i) => (p ? (
         <button key={p[0]} type="button" role="radio" aria-checked={p[0] === value} aria-label={p[1]} title={p[1]}
                 onClick={() => onChange(p[0])}
                 className={cn("rounded-[3px] transition-colors", p[0] === value ? "bg-tungsten" : "bg-raised hover:bg-line")} />
       ) : <span key={i} />))}
-    </div>
+    </OptionRow>
   );
 }
 

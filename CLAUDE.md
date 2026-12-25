@@ -21,6 +21,10 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
   name widens the page; what a mouse shows by hovering also needs `pointer-coarse:opacity-100`; what drags is
   `touch-pan-y`, or has a `touch-none` handle, so a finger can still scroll. `Dialog` draws its own title and Close.
   `e2e/narrow.spec.ts` checks every page at 375 and 900 px.
+- Keyboard and names: a row of options is an `OptionRow` (radios with one Tab stop, where the arrow keys pick; `manual`
+  where picking acts at once, like the live switch). A `Slider` or `Select` in a `Field` is named by its label; a `Field`
+  holding several gives each `Slider` a `label`. Small text holds 4.5 to 1 on every surface (`lib/contrast.test.mts`);
+  `faint` and `fault` never go on a selected tint. `e2e/keyboard.spec.ts` checks the names and keys.
 - `apps/server`: one Python 3.12 package `studio` (uv) with two entrypoints: `api` (FastAPI) and `worker`
   (procrastinate). SQLAlchemy 2 (asyncpg) + Alembic on Postgres 18.
 - Local models run only on your own ComfyUI (`comfy_local`). Do not install local models unless the user asks.

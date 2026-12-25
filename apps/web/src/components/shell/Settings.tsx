@@ -51,6 +51,7 @@ export function GeneralSettings() {
               <p className="text-sm">Generation</p>
               <Segmented
                 label="Generation mode"
+                manual
                 value={budget.provider_mode}
                 options={budget.provider_modes as ("mock" | "mixed" | "live")[]}
                 render={(m) => MODE_NAME[m]}
@@ -69,6 +70,7 @@ export function GeneralSettings() {
               <p className="text-sm">Claude</p>
               <Segmented
                 label="Claude mode"
+                manual
                 value={budget.llm_mode}
                 options={budget.llm_modes as ("mock" | "live")[]}
                 render={(m) => MODE_NAME[m]}

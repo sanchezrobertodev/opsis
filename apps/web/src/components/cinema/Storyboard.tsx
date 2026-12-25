@@ -470,11 +470,11 @@ function ShotFace({ shot, n, pic, takes, spent, estimate, lengths, selected }: F
           // eslint-disable-next-line @next/next/no-img-element
           <img src={mediaUrl(pic.thumb_url ?? pic.poster_url ?? pic.url)} alt="" className="size-full object-cover" />
         )}
-        <span className="tabular absolute left-2 top-1.5 text-xs text-chalk drop-shadow">{String(n).padStart(2, "0")}</span>
+        <span className="tabular absolute left-2 top-1.5 rounded-full bg-black/60 px-1.5 text-xs text-chalk">{String(n).padStart(2, "0")}</span>
         {shot.continuity === "continue" && (
           <Link2 className="absolute right-2 top-1.5 size-3.5 text-chalk drop-shadow" aria-label="Continues the previous shot" />
         )}
-        <span className={cn("absolute bottom-1.5 left-2 flex items-center gap-1 rounded-full bg-black/60 px-1.5 py-0.5 text-2xs", status.tone)}>
+        <span className={cn("absolute bottom-1.5 left-2 flex items-center gap-1 rounded-full bg-black/80 px-1.5 py-0.5 text-2xs", status.tone)}>
           {status.icon}{status.label}
         </span>
       </span>

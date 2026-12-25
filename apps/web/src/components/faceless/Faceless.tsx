@@ -25,7 +25,7 @@ import { useModel, useRegistry } from "@/lib/queries";
 import { RUN_STATUS_TEXT, type RunCreate, useEstimateRun, useStartRun } from "@/lib/runs";
 import { useKept } from "@/lib/kept";
 import { footageSizes, linesOf, modelFor } from "@/lib/studioKinds";
-import { AspectPicker, Button, Dialog, Field, LoadFailed, Segmented, Select, Slider, Toggle } from "@/components/ui/controls";
+import { AspectPicker, Button, Dialog, Field, LoadFailed, OptionRow, Segmented, Select, Slider, Toggle } from "@/components/ui/controls";
 import { statusTone } from "@/components/runs/Runs";
 import { useClaudeCost } from "@/components/llm/ClaudeCost";
 import { VoicePicker } from "@/components/voice/VoicePicker";
@@ -257,11 +257,11 @@ export function Faceless() {
 
           <section className="flex flex-col gap-3">
             <h2 className="type-title text-lg">Style</h2>
-            <div role="radiogroup" aria-label="Style" className="grid grid-cols-[repeat(auto-fill,minmax(min(176px,calc(50%-6px)),1fr))] gap-3">
+            <OptionRow label="Style" className="grid grid-cols-[repeat(auto-fill,minmax(min(176px,calc(50%-6px)),1fr))] gap-3">
               {catalog.styles.map((st) => (
                 <StyleCard key={st.id} style={st} selected={st.id === style} onSelect={() => setStyle(st.id)} />
               ))}
-            </div>
+            </OptionRow>
             <p className="text-2xs text-faint">The captions in each card are drawn the way that style burns them in.</p>
           </section>
         </div>

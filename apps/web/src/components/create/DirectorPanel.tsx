@@ -8,7 +8,7 @@ import type { Schemas } from "@opsis/api-client";
 import { api, unwrap } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { mentionsIn } from "@/lib/mentions";
-import { Dialog, Segmented } from "@/components/ui/controls";
+import { Dialog, OptionRow, Segmented } from "@/components/ui/controls";
 import { EmotionWheel, FAMILY_COLOR } from "./director/EmotionWheel";
 import { LightingConsole } from "./director/LightingConsole";
 import { PalettePicker } from "./director/PalettePicker";
@@ -228,11 +228,11 @@ export function DirectorPanel({
 
       {section("performance", "Performance", performanceSummary, (
         <div className="flex flex-col gap-3">
-          <div role="tablist" aria-label="Whose feeling" className="flex flex-wrap gap-1.5">
+          <OptionRow label="Whose feeling" className="flex flex-wrap gap-1.5">
             {people.map((p) => {
               const feeling = emotionOf(feelingOf(p));
               return (
-                <button key={p} type="button" role="tab" aria-selected={p === current} onClick={() => setWho(p)}
+                <button key={p} type="button" role="radio" aria-checked={p === current} onClick={() => setWho(p)}
                         className={cn("flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs",
                                       p === current ? "border-tungsten/60 bg-raised text-chalk" : "border-line-soft text-muted hover:text-chalk")}>
                   {feeling && <span className="size-2 rounded-full" style={{ background: FAMILY_COLOR[feeling.family] }} aria-hidden />}
@@ -240,7 +240,7 @@ export function DirectorPanel({
                 </button>
               );
             })}
-          </div>
+          </OptionRow>
           <EmotionWheel emotions={lib.emotions} value={feelingOf(current)} who={current === SUBJECT ? SUBJECT : current}
                         onChange={(id) => setFeeling(current, id)} />
           {cast.length === 0 && (
