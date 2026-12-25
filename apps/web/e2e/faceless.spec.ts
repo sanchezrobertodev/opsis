@@ -68,6 +68,13 @@ test("Faceless: suggested topic, edited script, approval, finished captioned epi
   const post = page.getByRole("region", { name: "Post it" });
   await expect(post.getByRole("button", { name: /^Copy #?\S/ })).toHaveCount(5); // three titles, a description, a caption
   await expect(post.getByText(/Sources:\nA page on example\.net: https:\/\/example\.net\/lamps/)).toBeVisible();
+  await page.getByRole("button", { name: "Post to YouTube" }).click();
+  const youtube = page.getByRole("dialog", { name: "Post to YouTube" });
+  await expect(youtube.getByLabel("Description")).toHaveValue(/Sources:\nA page on example\.net: [\s\S]*\n\n#\w+ #/);
+  await expect(youtube.getByLabel("Tags, with commas between them")).toHaveValue(/^\w+, \w+/);
+  await youtube.getByRole("button", { name: /^Or: .*the whole story/ }).click(); // another of its titles
+  await expect(youtube.getByLabel("Title")).toHaveValue(/: the whole story$/);
+  await youtube.getByRole("button", { name: "Close" }).click();
   await post.getByRole("button", { name: "Write Posting texts again" }).click();
   await page.getByRole("dialog").getByRole("button", { name: /^Write again · \$/ }).click();
   await expect(page.getByRole("dialog")).toBeHidden();

@@ -736,6 +736,24 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
 - The registry holder notices edited YAML in every process (stamps checked at most once a second), so the worker
   never misses a model the API accepts; a broken file keeps the last good registry.
 
+## Posting to YouTube
+- The user's channel is connected in Settings > YouTube with a Google client of their own (`youtube_client_id` and
+  `youtube_client_secret`, two more `keys.KEYS`). `studio/youtube.py` is all that talks to Google: the sign-in, the pieces
+  of a file, what YouTube says of it. The refresh token sits encrypted in `provider_keys` under a name that isn't in
+  `keys.KEYS`, so no route shows or takes it; the channel's name is in `users.settings["youtube"]`. Google sends the browser
+  back to `/settings/youtube` on `WEB_ORIGIN`, with a `state` only this studio can have made. A new `SCOPES` entry asks
+  everyone to connect again.
+- A post is a `posts` row (`domain/posts.py`: uploading -> processing -> posted, failed, canceled or unknown), moved on by
+  `post.advance` a stretch at a time and woken by the reaper. **A video is never sent twice:** the address YouTube gives for
+  the file is saved before any of it goes there, and after a lost connection the address is asked how much arrived. When all
+  of it may have arrived and the address no longer says, the post is `unknown` and only the user posts it again; so is one
+  that was on its way when a restored backup was made.
+- Only `live` posts for real; in mock and mixed a post is a stand-in (`mock`) that never contacts Google. Nothing posts by
+  itself: each post is a click in `PostToYouTube` (run results and the library's viewer), filled in from the run's `post`
+  step, with "made for kids" always asked and the AI label on. There's no MCP tool for it.
+- YouTube's rules for apps bind it: disconnecting revokes the permission and deletes the posts, and whatever else is stored
+  from its API has to be deleted then too, and refreshed or deleted within 30 days.
+
 ## Library
 - `GET /assets?q=` finds files whose name, prompt, uploaded file name, tags or saved character's name (for a picture of
   one) hold every word. The page keeps what it shows in its address: `/library?show=<filter>&q=<words>&asset=<id>`; link

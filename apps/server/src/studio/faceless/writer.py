@@ -242,7 +242,7 @@ async def write_post(session: AsyncSession, user_id: uuid.UUID, *, title: str, s
     return result
 
 
-DESCRIPTION = 4800  # of YouTube's 5,000 characters: room for the hashtags under it
+DESCRIPTION = 4800  # of YouTube's 5,000 bytes (an accented letter is two): room for the hashtags under it
 
 
 def with_sources(description: str, sources: Sequence[dict[str, Any]]) -> str:
@@ -250,21 +250,21 @@ def with_sources(description: str, sources: Sequence[dict[str, Any]]) -> str:
     lines = ""
     for source in sources:
         line = "\n" + re.sub(r"[<>]", "", f"{source['title']}: {source['url']}")
-        if len(description) + len("\n\nSources:") + len(lines) + len(line) > DESCRIPTION:
+        if len(f"{description}\n\nSources:{lines}{line}".encode()) > DESCRIPTION:
             break
         lines += line
     return f"{description}\n\nSources:{lines}" if lines else description
 
 
 def fit_post(post: Post, title: str = "") -> Post:
-    """Held to what the sites take: YouTube a title of 100 characters and a description of 5,000, neither with < or >;
+    """Held to what the sites take: YouTube a title of 100 characters and a description of 5,000 bytes, neither with < or >;
     TikTok and Instagram five hashtags (read 2026-12-24)."""
     def plain(text: str, most: int) -> str:
         return textwrap.shorten(re.sub(r"[<>]", "", text), most, placeholder="…")
 
     tags = dict.fromkeys(f"#{t}" for x in post.hashtags if (t := re.sub(r"\W", "", x)))  # one word each
     return Post(titles=[t for x in post.titles if (t := plain(x, 100))][:3] or [plain(title, 100)] * bool(title),
-                description=re.sub(r"[<>]", "", post.description).strip()[:DESCRIPTION],
+                description=re.sub(r"[<>]", "", post.description).strip().encode()[:DESCRIPTION].decode(errors="ignore"),
                 caption=plain(post.caption, 300), hashtags=list(tags)[:5])
 
 

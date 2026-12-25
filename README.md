@@ -76,6 +76,8 @@ Across every studio:
   without a GPU or keys. Local models run for real once ComfyUI is up and has their files.
 - **It tells your phone.** When a run has a question for you, is done or fails while you're away, a message with its
   link arrives through the free [ntfy](https://ntfy.sh) app (Settings > General).
+- **It posts to your YouTube channel.** Once you've looked over the title, the description and who can see it, a finished
+  video goes up, now or at a time you pick, through a free Google client of your own (Settings > YouTube).
 - **Characters stay themselves.** A saved character's pictures attach to any prompt that mentions them; models that
   take a LoRA load the identity trained for them instead (FLUX 3 Klein's). A look (`@maya:winter`)
   attaches that outfit's pictures first, and a cast (`@crew`) shares the reference slots among its characters. Claude

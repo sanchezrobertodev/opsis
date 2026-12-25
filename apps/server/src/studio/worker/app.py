@@ -17,6 +17,7 @@ app = App(
         "studio.worker.tasks.assets",
         "studio.worker.tasks.maintenance",
         "studio.worker.tasks.pipeline",
+        "studio.worker.tasks.posts",
     ],
 )
 

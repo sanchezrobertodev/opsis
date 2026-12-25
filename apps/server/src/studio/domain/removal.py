@@ -1,7 +1,7 @@
 """Removing what a user made: hidden from the studio and its files taken off disk. Spending records stay (they hang
 off the generation's attempts, which are kept), and files that something still uses are kept, so removing a take never
 breaks it: a saved character (its pictures, voice sample and trained files), a project (a film, a 3D scene), a take
-still rendering or a run still going.
+still rendering, a run still going or a video on its way to YouTube.
 
 Races with a save that adds a reference: a delete locks the assets FOR UPDATE before checking, and every writer that
 takes an asset in (project saves, characters' pictures, takes' media, run inputs) checks it FOR SHARE. So the delete
@@ -27,11 +27,13 @@ from studio.db.models import (
     Generation,
     PipelineRun,
     PipelineStep,
+    Post,
     Project,
     RunStatus,
 )
 from studio.db.session import session_scope
 from studio.domain.enums import ACTIVE_STATUSES
+from studio.domain.posts import GOING
 from studio.storage.local import get_storage
 
 log = logging.getLogger(__name__)
@@ -52,6 +54,9 @@ async def in_use(session: AsyncSession, user_id: uuid.UUID, asset_ids: list[uuid
         Element.cover_asset_id.in_(asset_ids), Element.user_id == user_id, Element.deleted_at.is_(None)))
     for aid, name in [*pictures, *covers]:
         used.setdefault(aid, f"the character {name}")
+    for sent in await session.execute(select(Post.asset_id, Post.cover_asset_id).where(
+            Post.user_id == user_id, Post.status.in_(GOING))):
+        used |= {aid: "a video on its way to YouTube" for aid in sent if aid in asset_ids and aid not in used}
     # project documents, requests and run inputs name assets by id in many places: match the text
     wanted = {str(a): a for a in asset_ids}
 

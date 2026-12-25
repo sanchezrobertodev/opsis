@@ -18,6 +18,7 @@ import {
   useStartFrame,
 } from "@/lib/queries";
 import { Button } from "@/components/ui/controls";
+import { PostToYouTube } from "@/components/youtube/PostToYouTube";
 import { LikenessChecks } from "@/components/characters/Likeness";
 import { SaveAsElement } from "@/components/characters/SaveAsElement";
 import { FinishDraft } from "@/components/takes/FinishDraft";
@@ -259,6 +260,7 @@ export function AssetViewer({ asset: initial, onClose, onOpen }: {
                   Use in…
                 </Button>
               )}
+              {asset.kind === "video" && <PostToYouTube key={asset.id} asset={asset} />}
               {asset.kind === "image" && (
                 <Button size="sm" onClick={() => setSaving(true)}>
                   <UserRoundPlus className="size-4" aria-hidden />

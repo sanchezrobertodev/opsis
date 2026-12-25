@@ -1659,6 +1659,112 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/youtube": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Youtube */
+        get: operations["get_youtube_youtube_get"];
+        put?: never;
+        post?: never;
+        /**
+         * Disconnect
+         * @description Give the permission back to Google and forget what the studio knows from YouTube: the channel and the posts. The
+         *     videos stay up.
+         */
+        delete: operations["disconnect_youtube_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/youtube/sign-in": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Sign In
+         * @description The address of Google's page that asks whether the studio may post to your channel.
+         */
+        post: operations["start_sign_in_youtube_sign_in_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/youtube/connect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Connect
+         * @description Finish the sign-in with what Google's page sent back.
+         */
+        post: operations["connect_youtube_connect_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/youtube/posts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Posts
+         * @description A video's posts, the latest first.
+         */
+        get: operations["list_posts_youtube_posts_get"];
+        put?: never;
+        /**
+         * Create Post
+         * @description Send a finished video to your channel. The worker does it, so the page can be closed.
+         */
+        post: operations["create_post_youtube_posts_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/youtube/posts/{post_id}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop Post
+         * @description Stop a video that's still on its way: a part of one never shows on the channel.
+         */
+        post: operations["stop_post_youtube_posts__post_id__stop_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3939,6 +4045,112 @@ export interface components {
             /** Default */
             default?: unknown[] | null;
         };
+        /** PostIn */
+        PostIn: {
+            /**
+             * Asset Id
+             * Format: uuid
+             */
+            asset_id: string;
+            /** Title */
+            title: string;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /**
+             * Tags
+             * @default []
+             */
+            tags: string[];
+            /**
+             * Privacy
+             * @enum {string}
+             */
+            privacy: "private" | "unlisted" | "public";
+            /**
+             * Publish At
+             * @description Goes public then; it's private until then
+             */
+            publish_at?: string | null;
+            /** Made For Kids */
+            made_for_kids: boolean;
+            /**
+             * Synthetic
+             * @description Show YouTube's label for realistic pictures made with AI
+             */
+            synthetic: boolean;
+            /** Cover Asset Id */
+            cover_asset_id?: string | null;
+            /**
+             * Again
+             * @description Post it even though it was posted before
+             * @default false
+             */
+            again: boolean;
+        };
+        /** PostOut */
+        PostOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Asset Id
+             * Format: uuid
+             */
+            asset_id: string;
+            status: components["schemas"]["PostStatus"];
+            /**
+             * Sent
+             * @description How much of the file is there, 0 to 1
+             */
+            sent: number;
+            /**
+             * Mock
+             * @description A stand-in: nothing went to YouTube
+             */
+            mock: boolean;
+            /** Title */
+            title: string;
+            /** Description */
+            description: string;
+            /** Tags */
+            tags: string[];
+            /**
+             * Privacy
+             * @enum {string}
+             */
+            privacy: "private" | "unlisted" | "public";
+            /** Publish At */
+            publish_at: string | null;
+            /** Made For Kids */
+            made_for_kids: boolean;
+            /** Synthetic */
+            synthetic: boolean;
+            /**
+             * Url
+             * @description Where to watch it
+             */
+            url: string | null;
+            /**
+             * Note
+             * @description Why it failed, or what a posted one still needs
+             */
+            note: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /**
+         * PostStatus
+         * @enum {string}
+         */
+        PostStatus: "uploading" | "processing" | "posted" | "failed" | "canceled" | "unknown";
         /**
          * PresetField
          * @description A blank the user fills in; the prompt template refers to it as {key}.
@@ -4953,6 +5165,16 @@ export interface components {
             /** Default */
             default?: unknown[] | null;
         };
+        /**
+         * SignIn
+         * @description What Google's page sent the browser back with.
+         */
+        SignIn: {
+            /** Code */
+            code: string;
+            /** State */
+            state: string;
+        };
         /** SpendBreakdown */
         SpendBreakdown: {
             /** Provider */
@@ -5631,6 +5853,29 @@ export interface components {
              * @description A recording of the voice (2-30 s): models that take reference audio speak with it
              */
             sample_asset_id?: string | null;
+        };
+        /** YouTubeOut */
+        YouTubeOut: {
+            /**
+             * Client
+             * @description Your Google client's ID and secret are saved
+             */
+            client: boolean;
+            /**
+             * Return Url
+             * @description The return address your Google client has to list
+             */
+            return_url: string;
+            /**
+             * Channel
+             * @description The connected channel's name
+             */
+            channel: string | null;
+            /**
+             * Live
+             * @description Generation is live; in any other mode a post is a stand-in and nothing is sent
+             */
+            live: boolean;
         };
     };
     responses: never;
@@ -9072,6 +9317,220 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CodexLoginOut"];
+                };
+            };
+        };
+    };
+    get_youtube_youtube_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["YouTubeOut"];
+                };
+            };
+        };
+    };
+    disconnect_youtube_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["YouTubeOut"];
+                };
+            };
+            /** @description A video is still on its way */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    start_sign_in_youtube_sign_in_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
+                };
+            };
+            /** @description No Google client yet */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    connect_youtube_connect_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SignIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["YouTubeOut"];
+                };
+            };
+            /** @description Google or YouTube refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    list_posts_youtube_posts_get: {
+        parameters: {
+            query: {
+                asset_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_post_youtube_posts_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PostIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostOut"];
+                };
+            };
+            /** @description Not connected, or it was posted before */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stop_post_youtube_posts__post_id__stop_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                post_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostOut"];
+                };
+            };
+            /** @description Too late */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

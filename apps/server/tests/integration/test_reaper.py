@@ -114,8 +114,18 @@ async def test_leftover_temp_files_are_swept_after_a_day(db, in_memory_queue):
 async def test_a_restored_database_doesnt_pay_again_for_what_it_had_under_way(db, in_memory_queue):
     """A dump holds the takes that waited and the runs that were going then; most have been made and paid for since."""
     from studio.config import get_settings
-    from studio.db.models import Generation, PipelineRun, PipelineStep, RunStatus, StepKind, StepStatus
-    from studio.domain.enums import GenStatus
+    from studio.db.models import (
+        Asset,
+        Generation,
+        PipelineRun,
+        PipelineStep,
+        Post,
+        PostStatus,
+        RunStatus,
+        StepKind,
+        StepStatus,
+    )
+    from studio.domain.enums import AssetKind, AssetSource, AssetStatus, GenStatus
     from studio.ops.backups import RESTORED
 
     owner = get_settings().owner_user_id
@@ -135,12 +145,19 @@ async def test_a_restored_database_doesnt_pay_again_for_what_it_had_under_way(db
         writing, take = (PipelineStep(run_id=going.id, key=k, kind=k2, label=k, status=StepStatus.running, input={},
                                       input_hash="x", generation_id=g)
                          for k, k2, g in (("script", StepKind.llm, None), ("shot", StepKind.generate, sent.id)))
-        s.add_all([writing, take])
+        film = Asset(user_id=owner, kind=AssetKind.video, status=AssetStatus.ready, source=AssetSource.upload,
+                     mime="video/mp4", storage_key="x")
+        s.add_all([writing, take, film])
+        await s.flush()
+        post = Post(user_id=owner, asset_id=film.id, mock=False, title="x", description="", tags=[], privacy="private",
+                    made_for_kids=False, synthetic=True, size=9, sent=4, tries=0, session_url="https://upload.example/1")
+        s.add(post)
         name = (await s.execute(text("SELECT current_database()"))).scalar_one()
 
     async def now() -> list:
         async with session_scope() as s:
-            return [(await s.get(type(row), row.id)).status for row in (going, asking, retried, queued, sent, writing, take, later)]
+            return [(await s.get(type(row), row.id)).status for row in (going, asking, retried, queued, sent, writing, take, later,
+                                                                          post)]
 
     before = await now()
     await stop_restored_work()  # an ordinary start leaves everything be
@@ -149,7 +166,7 @@ async def test_a_restored_database_doesnt_pay_again_for_what_it_had_under_way(db
         await s.execute(text(f'COMMENT ON DATABASE "{name}" IS \'{RESTORED}{restored.isoformat()}\''))
     await stop_restored_work()
     after = [RunStatus.failed, RunStatus.waiting, RunStatus.running, GenStatus.canceled, GenStatus.in_progress, StepStatus.canceled,
-             StepStatus.running, GenStatus.queued]
+             StepStatus.running, GenStatus.queued, PostStatus.unknown]
     # a take already at its provider is still followed to its result; one asked for since the restore isn't touched
     assert await now() == after
     async with session_scope() as s:
@@ -157,3 +174,4 @@ async def test_a_restored_database_doesnt_pay_again_for_what_it_had_under_way(db
         assert (await s.execute(text("SELECT shobj_description(oid, 'pg_database') FROM pg_database "
                                      "WHERE datname = current_database()"))).scalar_one() is None  # once only
         (await s.get(Generation, later.id)).status = GenStatus.canceled  # nothing a later test's reaper would send
+        await s.delete(await s.get(Post, post.id))

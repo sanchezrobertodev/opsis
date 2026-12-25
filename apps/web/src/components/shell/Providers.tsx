@@ -31,8 +31,9 @@ export function Providers() {
     }
   };
   const balance = (setting: string) => balances.data?.find((b) => b.setting === setting);
-  const set = keys.data?.filter((k) => k.source || k.unreadable) ?? [];
-  const unset = keys.data?.filter((k) => !k.source && !k.unreadable) ?? [];
+  const listed = keys.data?.filter((k) => !k.setting.startsWith("youtube_")); // Settings › YouTube has those
+  const set = listed?.filter((k) => k.source || k.unreadable) ?? [];
+  const unset = listed?.filter((k) => !k.source && !k.unreadable) ?? [];
   const keyless = balances.data?.filter((b) => !keys.data?.some((k) => k.setting === b.setting)) ?? [];
 
   return (
@@ -75,7 +76,7 @@ export function Providers() {
   );
 }
 
-function KeyRow({ k, balance }: { k: Key; balance?: Balance }) {
+export function KeyRow({ k, balance }: { k: Key; balance?: Balance }) {
   const qc = useQueryClient();
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState("");
@@ -83,8 +84,8 @@ function KeyRow({ k, balance }: { k: Key; balance?: Balance }) {
 
   const done = (rows: Key[], message: string) => {
     qc.setQueryData(["keys"], rows);
-    // what a key changes: balances, which routes can run, whether Claude is ready
-    for (const key of [["balances"], queryKeys.registry, queryKeys.health, queryKeys.budget]) {
+    // what a key changes: balances, which routes can run, whether Claude is ready, whether YouTube can be connected
+    for (const key of [["balances"], queryKeys.registry, queryKeys.health, queryKeys.budget, ["youtube"]]) {
       void qc.invalidateQueries({ queryKey: key });
     }
     toast(message);
@@ -322,5 +323,5 @@ function StatusText({ k }: { k: Key }) {
   }
   if (k.source === "app") return <>Key saved here{ending}</>;
   if (k.source === "env") return <>Key from .env{ending}</>;
-  return <>No key. Its models are unavailable until you add one.</>;
+  return <>{k.setting.startsWith("youtube_") ? "Not set" : "No key. Its models are unavailable until you add one."}</>;
 }
