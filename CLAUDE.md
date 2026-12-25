@@ -16,6 +16,11 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
   TanStack Query, Zustand, sonner. UI primitives are hand-built in `src/components/ui/controls.tsx` (native
   elements, no shadcn; `LoadFailed` for a list or page that couldn't load, never its empty text) to keep the grading-suite look; see the tokens in `src/app/globals.css`.
   Next 16 differs from older versions: read `apps/web/node_modules/next/dist/docs/` before using a new API.
+- Phones and narrow windows: under `lg` a page is one scroll (`max-lg:overflow-y-auto` on its outer grid,
+  `lg:min-h-0 lg:overflow-y-auto` on its columns), never two boxes; a grid needs `grid-cols-1` as its base, or a long
+  name widens the page; what a mouse shows by hovering also needs `pointer-coarse:opacity-100`; what drags is
+  `touch-pan-y`, or has a `touch-none` handle, so a finger can still scroll. `Dialog` draws its own title and Close.
+  `e2e/narrow.spec.ts` checks every page at 375 and 900 px.
 - `apps/server`: one Python 3.12 package `studio` (uv) with two entrypoints: `api` (FastAPI) and `worker`
   (procrastinate). SQLAlchemy 2 (asyncpg) + Alembic on Postgres 18.
 - Local models run only on your own ComfyUI (`comfy_local`). Do not install local models unless the user asks.

@@ -179,8 +179,8 @@ export function Sequence() {
   const empty = shots.every((s) => !s.prompt.trim());
 
   return (
-    <div className="grid h-full grid-cols-1 lg:grid-cols-[minmax(0,1fr)_360px]">
-      <div className="min-h-0 overflow-y-auto p-6 scrollbar-quiet">
+    <div className="grid h-full grid-cols-1 max-lg:overflow-y-auto lg:grid-cols-[minmax(0,1fr)_360px]">
+      <div className="p-6 scrollbar-quiet lg:min-h-0 lg:overflow-y-auto">
         <div className="mb-5 max-w-2xl">
           <div className="mb-1.5 flex items-baseline justify-between text-2xs text-faint">
             <span>{assemble ? "The joined video" : "The takes"}</span>
@@ -294,7 +294,7 @@ export function Sequence() {
         )}
       </div>
 
-      <aside className="flex min-h-0 flex-col gap-5 overflow-y-auto border-t border-line-soft p-5 scrollbar-quiet lg:border-t-0 lg:border-l">
+      <aside className="flex flex-col gap-5 border-t border-line-soft p-5 scrollbar-quiet lg:min-h-0 lg:overflow-y-auto lg:border-t-0 lg:border-l">
         <ModelPicker models={models} value={model} onChange={setModelId} />
         <MediaSlotField
           slot={START_SLOT}

@@ -52,7 +52,7 @@ export function Scenes() {
 
   return (
     <div className="h-full overflow-y-auto p-6 scrollbar-quiet">
-      <div className="mb-6 flex max-w-5xl items-end justify-between gap-4">
+      <div className="mb-6 flex max-w-5xl flex-wrap items-end justify-between gap-4">
         <p className="max-w-xl text-sm leading-relaxed text-muted">
           Block a shot in 3D: place figures, props and lights, pose them, frame the camera and move it over time. Render
           the camera&rsquo;s view as pictures, depth or normals to guide image and video models.

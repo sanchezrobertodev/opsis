@@ -16,7 +16,7 @@ import { HistoryDialog } from "@/components/cinema/Editor";
 import { AddModel, AddWorld } from "./AddModel";
 import { RigJobs } from "./AnimationEditor";
 import { Properties } from "./Properties";
-import { Timeline } from "./Timeline";
+import { dropKey, Timeline } from "./Timeline";
 import { type GizmoMode, Viewport, type ViewportHandle } from "./Viewport";
 
 const SAVE_AFTER_MS = 1200;
@@ -147,8 +147,9 @@ export function SceneEditor({ id }: { id: string }) {
 
   const status = save.isPending ? "Saving…" : !dirty ? `Saved, version ${project.version}` : held ? "Not saved" : "Unsaved changes";
   const current = doc.objects.find((o) => o.id === selected) ?? null;
+  const keyHere = current && trackOf(doc, current.id)?.keys.find((k) => Math.abs(k.t - time) < 1e-3);
   return (
-    <div className="flex h-full flex-col">
+    <div className="flex h-full flex-col max-lg:overflow-y-auto">
       <div className="flex flex-wrap items-center gap-3 border-b border-line-soft px-5 py-2.5">
         <input value={title ?? project.title} onChange={(e) => setTitle(e.target.value)} aria-label="Scene title" maxLength={200}
                className="type-title min-w-64 flex-1 bg-transparent text-lg outline-none" />
@@ -166,8 +167,8 @@ export function SceneEditor({ id }: { id: string }) {
         <Button size="sm" tone="ghost" onClick={() => setHistory(true)}><History className="size-4" aria-hidden /> History</Button>
       </div>
 
-      <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[210px_minmax(0,1fr)_300px]">
-        <aside className="flex min-h-0 flex-col gap-4 overflow-y-auto border-b border-line-soft p-4 scrollbar-quiet lg:border-b-0 lg:border-r">
+      <div className="grid grid-cols-1 lg:min-h-0 lg:flex-1 lg:grid-cols-[210px_minmax(0,1fr)_300px]">
+        <aside className="flex flex-col gap-4 border-line-soft p-4 scrollbar-quiet max-lg:border-t lg:min-h-0 lg:overflow-y-auto lg:border-r">
           <section aria-label="Add" className="grid grid-cols-2 gap-1.5">
             {ADD.map((k) => (
               <button key={k} type="button" onClick={() => addObject(newObject(k))}
@@ -203,14 +204,15 @@ export function SceneEditor({ id }: { id: string }) {
               </div>
             ))}
           </section>
-          <p className="mt-auto text-2xs leading-relaxed text-faint">
+          <p className="mt-auto text-2xs leading-relaxed text-faint pointer-coarse:hidden">
             W move, E rotate, R scale, C camera view, K key at the playhead, Space play, Ctrl+Z undo, Ctrl+D duplicate,
             Delete remove.
           </p>
         </aside>
 
-        <div className="flex min-h-0 flex-col">
-          <div className="relative grid min-h-0 min-w-0 flex-1 place-items-center overflow-hidden bg-black/40 [container-type:size]">
+        {/* in a narrow window the page is one scroll that starts with the scene */}
+        <div className="flex flex-col max-lg:order-first lg:min-h-0">
+          <div className="relative grid min-w-0 place-items-center overflow-hidden bg-black/40 [container-type:size] max-lg:h-[50dvh] lg:min-h-0 lg:flex-1">
             {/* through the camera: the largest box of the shot's shape that fits (width capped by height x ratio) */}
             <div className="relative h-full w-full"
                  style={look === "camera" ? { aspectRatio: ASPECT[doc.settings.aspect_ratio], height: "auto",
@@ -227,12 +229,15 @@ export function SceneEditor({ id }: { id: string }) {
               <Button size="sm" tone="ghost" onClick={() => current && keyAt(current.id)} disabled={!current}>
                 Key {current ? current.name : "the selection"}
               </Button>
+              {keyHere && (
+                <Button size="sm" tone="ghost" onClick={() => dropKey(current.id, keyHere.t)}>Remove this key</Button>
+              )}
             </div>
             <Timeline doc={doc} time={time} selected={selected} onTime={(t) => { setPlaying(false); setTime(t); }} />
           </div>
         </div>
 
-        <aside className="min-h-0 overflow-y-auto border-t border-line-soft p-4 scrollbar-quiet lg:border-t-0 lg:border-l">
+        <aside className="border-t border-line-soft p-4 scrollbar-quiet lg:min-h-0 lg:overflow-y-auto lg:border-t-0 lg:border-l">
           <Properties doc={doc} object={current ? evaluate(current, trackOf(doc, current.id), time) : null}
                       onPose={setPose} handleRef={handle} projectId={id} />
         </aside>

@@ -176,8 +176,8 @@ export function Faceless() {
   ].filter(Boolean).join(", ");
 
   return (
-    <div className="grid h-full grid-cols-1 lg:grid-cols-[minmax(0,1fr)_360px]">
-      <div className="min-h-0 overflow-y-auto p-6 scrollbar-quiet">
+    <div className="grid h-full grid-cols-1 max-lg:overflow-y-auto lg:grid-cols-[minmax(0,1fr)_360px]">
+      <div className="p-6 scrollbar-quiet lg:min-h-0 lg:overflow-y-auto">
         <div className="flex max-w-4xl flex-col gap-8">
           <ChannelBar
             channels={channels ?? []}
@@ -193,7 +193,7 @@ export function Faceless() {
           <section className="flex flex-col gap-3">
             <div className="flex flex-wrap items-baseline justify-between gap-3">
               <h2 className="type-title text-lg">What&rsquo;s the episode about?</h2>
-              <div className="w-72 shrink-0">
+              <div className="w-72 max-w-full shrink-0">
                 <Segmented
                   label="Script"
                   value={writeOwn ? "own" : "claude"}
@@ -257,7 +257,7 @@ export function Faceless() {
 
           <section className="flex flex-col gap-3">
             <h2 className="type-title text-lg">Style</h2>
-            <div role="radiogroup" aria-label="Style" className="grid grid-cols-[repeat(auto-fill,minmax(176px,1fr))] gap-3">
+            <div role="radiogroup" aria-label="Style" className="grid grid-cols-[repeat(auto-fill,minmax(min(176px,calc(50%-6px)),1fr))] gap-3">
               {catalog.styles.map((st) => (
                 <StyleCard key={st.id} style={st} selected={st.id === style} onSelect={() => setStyle(st.id)} />
               ))}
@@ -267,7 +267,7 @@ export function Faceless() {
         </div>
       </div>
 
-      <aside className="flex min-h-0 flex-col gap-5 overflow-y-auto border-t border-line-soft p-5 scrollbar-quiet lg:border-t-0 lg:border-l">
+      <aside className="flex flex-col gap-5 border-t border-line-soft p-5 scrollbar-quiet lg:min-h-0 lg:overflow-y-auto lg:border-t-0 lg:border-l">
         <Field label="Format" hint={FORMAT_HINT[s.format]}>
           <Segmented label="Format" value={s.format}
                      options={SONG_THEMES.includes(theme) ? (["stills", "motion", "song"] as const) : (["stills", "motion"] as const)}

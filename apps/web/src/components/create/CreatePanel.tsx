@@ -34,10 +34,11 @@ const PLACEHOLDER: Partial<Record<StudioKind, string>> = {
  * The shared Create form. `models` is already narrowed to the studio; `ops` narrows which of a model's modes
  * show (Create video shows generation modes, Edit video only the chosen edit).
  */
-export function CreatePanel({ studio, models, ops = KINDS[studio].ops }: {
+export function CreatePanel({ studio, models, ops = KINDS[studio].ops, header }: {
   studio: StudioKind;
   models: ModelSummary[];
   ops?: string[];
+  header?: React.ReactNode;
 }) {
   const draft = useDraft((s) => s[studio]);
   const setDraft = useDraft((s) => s.set);
@@ -195,11 +196,17 @@ export function CreatePanel({ studio, models, ops = KINDS[studio].ops }: {
     }
   }
 
-  if (!model && modelError) {
-    return <div className="p-5"><LoadFailed what="the model" error={modelError} retry={reloadModel} className="mt-0" /></div>;
-  }
   if (!model || !mode) {
-    return <div className="p-5 text-sm text-muted">Loading models…</div>;
+    return ( // drawn like the form below, so the header stays put (and keeps the focus) while a model loads
+      <form className="flex h-full flex-col">
+        <div className="flex-1 space-y-6 overflow-y-auto p-5 scrollbar-quiet">
+          {header}
+          {!model && modelError
+            ? <LoadFailed what="the model" error={modelError} retry={reloadModel} className="mt-0" />
+            : <p className="text-sm text-muted">Loading models…</p>}
+        </div>
+      </form>
+    );
   }
 
   const drawn = params.filter((p) => p.type === "paths" && isVisible(p, values));
@@ -222,6 +229,7 @@ export function CreatePanel({ studio, models, ops = KINDS[studio].ops }: {
       }}
     >
       <div className="flex-1 space-y-6 overflow-y-auto p-5 scrollbar-quiet">
+        {header}
         <ModelPicker
           models={models}
           value={model.id}

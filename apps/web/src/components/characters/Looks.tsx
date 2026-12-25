@@ -120,7 +120,7 @@ export function LooksSection({ element, open, onAdd, onStyle }: {
                               onClick={() => removeImage.mutate({ id: element.id, assetId: p.asset.id }, {
                                 onError: (err) => toast.error(err instanceof Error ? err.message : "Couldn't remove it"),
                               })}
-                              className="absolute right-0.5 top-0.5 grid size-5 place-items-center rounded-full bg-bay/85 text-chalk opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100">
+                              className="absolute right-0 top-0 grid size-6 place-items-center rounded-full bg-bay/85 text-chalk opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100 pointer-coarse:opacity-100">
                         <X className="size-3" aria-hidden />
                       </button>
                     </li>

@@ -150,19 +150,21 @@ export function DirectorPanel({
               {moves.map((choice, i) => {
                 const move = moveById.get(choice.id);
                 return (
-                  <li key={`${choice.id}-${i}`} className="flex items-center gap-2 rounded-[var(--radius-control)] bg-bay px-2.5 py-1.5">
+                  <li key={`${choice.id}-${i}`} className="flex items-center gap-2 rounded-[var(--radius-control)] bg-bay px-2.5 py-1.5 max-sm:flex-wrap">
                     <MoveGlyph move={move} small />
                     <span className="min-w-0 flex-1 truncate text-sm">{move?.label ?? choice.id}</span>
                     {move?.speeds && (
-                      <Segmented
-                        label={`${move.label} speed`}
-                        value={choice.speed ?? "normal"}
-                        options={["slow", "normal", "fast"] as const}
-                        render={(s) => s.charAt(0).toUpperCase() + s.slice(1)}
-                        onChange={(speed) =>
-                          onChange({ ...direction, camera_moves: moves.map((m, j) => (j === i ? { ...m, speed } : m)) })
-                        }
-                      />
+                      <div className="max-sm:order-last max-sm:w-full">
+                        <Segmented
+                          label={`${move.label} speed`}
+                          value={choice.speed ?? "normal"}
+                          options={["slow", "normal", "fast"] as const}
+                          render={(s) => s.charAt(0).toUpperCase() + s.slice(1)}
+                          onChange={(speed) =>
+                            onChange({ ...direction, camera_moves: moves.map((m, j) => (j === i ? { ...m, speed } : m)) })
+                          }
+                        />
+                      </div>
                     )}
                     <button
                       type="button"

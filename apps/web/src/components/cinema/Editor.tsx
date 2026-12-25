@@ -107,13 +107,13 @@ export function CinemaEditor({ id }: { id: string }) {
     : refused === edited ? "Not saved" : "Unsaved changes";
   return (
     <div className="flex h-full flex-col">
-      <div className="flex flex-wrap items-center gap-3 border-b border-line-soft px-6 py-3">
+      <div className="flex flex-wrap items-center gap-3 border-b border-line-soft px-6 py-3 max-sm:gap-x-1 max-sm:gap-y-2 max-sm:px-4">
         <input
           value={title}
           onChange={(e) => setEdited({ doc: edited?.doc ?? doc, title: e.target.value })}
           aria-label="Film title"
           maxLength={200}
-          className="type-title min-w-64 flex-1 bg-transparent text-lg outline-none focus:text-chalk"
+          className="type-title min-w-64 flex-1 bg-transparent text-lg outline-none focus:text-chalk max-sm:basis-full"
         />
         <span className={cn("tabular text-2xs", edited ? "text-tungsten" : "text-faint")} aria-live="polite">{status}</span>
         {waiting > 0 && (
@@ -136,7 +136,7 @@ export function CinemaEditor({ id }: { id: string }) {
           <History className="size-4" aria-hidden />
           History
         </Button>
-        <div className="w-80">
+        <div className="w-80 max-sm:w-full">
           <Segmented label="View" value={tab} options={["script", "storyboard", "cut"] as const} render={(t) => TAB_LABEL[t]}
                      onChange={setTab} />
         </div>

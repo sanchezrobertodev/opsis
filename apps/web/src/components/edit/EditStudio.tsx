@@ -21,7 +21,7 @@ export function EditStudio() {
   const current = available.find((o) => o.op === op) ?? available[0];
 
   const header = (
-    <div className="border-b border-line-soft p-4">
+    <div className="-mx-5 -mt-5 border-b border-line-soft p-4">
       <div role="radiogroup" aria-label="Edit" className="flex flex-wrap gap-1.5">
         {available.map((o) => (
           <button

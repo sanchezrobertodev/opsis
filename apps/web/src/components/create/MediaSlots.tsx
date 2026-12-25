@@ -55,7 +55,7 @@ function Chosen({ asset: a, label, onRemove, onFirst }: {
           type="button"
           onClick={() => onRemove(a.id)}
           aria-label={`Remove ${a.title ?? "media"}`}
-          className="absolute top-1 right-1 grid size-6 place-items-center rounded-full bg-bay/85 text-chalk opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100"
+          className="absolute top-1 right-1 grid size-6 place-items-center rounded-full bg-bay/85 text-chalk opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100 pointer-coarse:opacity-100"
         >
           <X className="size-3.5" aria-hidden />
         </button>
@@ -64,7 +64,7 @@ function Chosen({ asset: a, label, onRemove, onFirst }: {
             type="button"
             onClick={onFirst}
             aria-label={`Make ${a.title ?? "this picture"} the first`}
-            className="absolute inset-x-1 bottom-1 rounded-full bg-bay/85 py-0.5 text-2xs text-chalk opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100"
+            className="absolute inset-x-1 bottom-1 rounded-full bg-bay/85 py-0.5 text-2xs text-chalk opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100 pointer-coarse:opacity-100"
           >
             Make first
           </button>

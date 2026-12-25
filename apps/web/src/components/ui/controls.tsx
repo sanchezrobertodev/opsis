@@ -1,6 +1,6 @@
 "use client";
 
-import { Search } from "lucide-react";
+import { Search, X } from "lucide-react";
 import { forwardRef, useEffect, useId, useLayoutEffect, useRef } from "react";
 import { cn } from "@/lib/cn";
 
@@ -44,7 +44,7 @@ export function Field({
   aside?: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex min-w-0 flex-col gap-2">
       <div className="flex items-baseline justify-between gap-3">
         <label htmlFor={htmlFor} className="text-xs text-muted">
           {label}
@@ -349,14 +349,17 @@ export function Dialog({
   keepOpen?: () => boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const bar = useRef<HTMLDivElement>(null);
   const pressed = useRef(false); // the last press began on the backdrop
   const titleId = useId();
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
     if (open && !el.open) {
+      // showModal focuses the first control: the dialog's own, not Close; or the one marked (e.g. the current choice)
+      if (bar.current) bar.current.inert = true;
       el.showModal();
-      // showModal focuses the first control; start on the one marked instead (e.g. the current choice)
+      if (bar.current) bar.current.inert = false;
       el.querySelector<HTMLElement>("[data-autofocus]")?.focus();
     }
     if (!open && el.open) el.close();
@@ -390,15 +393,21 @@ export function Dialog({
         }
       }}
       className={cn(
-        "m-auto w-[calc(100%-2rem)] rounded-[var(--radius-panel)] border border-line bg-sheet p-0 text-chalk backdrop:bg-black/60",
+        "m-auto w-[calc(100%-2rem)] scroll-pt-20 rounded-[var(--radius-panel)] border border-line bg-sheet p-0 text-chalk backdrop:bg-black/60",
         wide === "full" ? "max-w-none" : wide ? "max-w-3xl" : "max-w-md",
       )}
     >
       {open && (
-        <div className="flex flex-col gap-4 p-6">
-          <h2 id={titleId} className="type-title text-lg">
-            {title}
-          </h2>
+        <div className="flex flex-col gap-4 px-6 pb-6">
+          <div ref={bar} className="sticky top-0 z-30 -mx-6 -mb-4 flex items-start justify-between gap-4 bg-sheet px-6 pt-5 pb-4">
+            <h2 id={titleId} className="type-title min-w-0 pt-0.5 text-lg">
+              {title}
+            </h2>
+            <button type="button" aria-label="Close" onClick={() => { if (!keepOpen?.()) onClose(); }}
+                    className="-mr-2 grid size-8 shrink-0 place-items-center rounded-full text-muted hover:bg-raised hover:text-chalk">
+              <X className="size-4" aria-hidden />
+            </button>
+          </div>
           <div className="text-sm text-muted">{children}</div>
           {footer && <div className="flex justify-end gap-2 pt-2">{footer}</div>}
         </div>

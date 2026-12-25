@@ -67,8 +67,8 @@ export function RunDetail({ id }: { id: string }) {
     </ol>
   );
   return (
-    <div className="grid h-full grid-cols-1 lg:grid-cols-[1fr_380px]">
-      <div className="min-h-0 overflow-y-auto p-6 scrollbar-quiet">
+    <div className="grid h-full grid-cols-1 max-lg:overflow-y-auto lg:grid-cols-[1fr_380px]">
+      <div className="p-6 scrollbar-quiet lg:min-h-0 lg:overflow-y-auto">
         <RunHeader run={run} />
         <Output run={run} />
         {list(asking, "mt-4")}

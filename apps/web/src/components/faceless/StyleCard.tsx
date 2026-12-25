@@ -55,7 +55,7 @@ export function StyleCard({
                 className="absolute inset-0 size-full object-cover transition-transform duration-300 group-hover:scale-[1.04]"
               />
             )}
-            <span className="relative text-[15px] leading-tight" style={text}>
+            <span className="relative text-[15px] leading-tight max-sm:text-[11px]" style={text}>
               {SAMPLE.map((w, i) => (
                 <span key={w} style={i === 2 ? { color: look.highlight } : undefined}>
                   {w}
