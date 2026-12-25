@@ -5,13 +5,13 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronDown } from "lucide-react";
 import { useId, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { api, ApiError, isActive, type ModelSummary, noRouteReason, unwrap } from "@/lib/api";
+import { api, ApiError, type ModelSummary, noRouteReason, unwrap } from "@/lib/api";
 import { cn, usd } from "@/lib/cn";
 import { useDraft } from "@/lib/draft";
 import { useElements } from "@/lib/elements";
 import { useDebounced } from "@/lib/hooks";
 import { mentionsIn, picturedMentions } from "@/lib/mentions";
-import { type CreateBody, useBudget, useCreateGeneration, useGenerations, useModel } from "@/lib/queries";
+import { type CreateBody, useBudget, useCreateGeneration, useModel, useRendering } from "@/lib/queries";
 import { KINDS, modeMatches, modelFor, type StudioKind } from "@/lib/studioKinds";
 import { Button, Dialog, Field, LoadFailed, Segmented, Select } from "@/components/ui/controls";
 import { CompareDialog, StylesDialog } from "./CompareDialog";
@@ -50,9 +50,7 @@ export function CreatePanel({ studio, models, ops = KINDS[studio].ops, header }:
   const modelId = (draft.modelId && modelFor(models, draft.modelId)?.id) || defaultModel(models, preferred);
   const { data: model, error: modelError, refetch: reloadModel } = useModel(modelId);
   const { data: elements } = useElements();
-  // the ring on Generate turns while anything renders (same query as the top bar's count)
-  const { data: gens } = useGenerations();
-  const rendering = gens?.items.some((g) => isActive(g.status)) ?? false;
+  const rendering = useRendering() > 0; // the ring on Generate turns meanwhile
 
   const modes = model ? (model.modes.filter((m) => modeMatches(m, ops)).length
     ? model.modes.filter((m) => modeMatches(m, ops))

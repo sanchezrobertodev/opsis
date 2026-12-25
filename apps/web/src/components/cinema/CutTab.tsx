@@ -13,7 +13,7 @@ import { GradeEditor } from "./CutColour";
 import { AddButtons, AddClip, AddSound, ItemEditor, SoundEditor, TextEditor } from "./CutInspector";
 import { CutTimeline, type Selection } from "./CutTimeline";
 import type { Launch } from "./Editor";
-import { FilmPlayer, filmSize, useFilm, usePlayhead } from "./FilmPlayer";
+import { FilmPlayer, filmSize, useFilm, usePlayer } from "./FilmPlayer";
 import { FinishDrafts } from "./FinishDrafts";
 
 const SUBTITLES = {
@@ -35,7 +35,7 @@ export function CutTab({ projectId, title, doc, update, takes, launch }: {
   const { entries, frames } = useMemo(() => sequence(doc, takeAssets), [doc, takeAssets]);
   const cut = useMemo(() => cutOf(doc), [doc]);
   const dialogue = useDialogue(projectId);
-  const { ref: player, playhead, seek } = usePlayhead();
+  const { ref, player, frame, seek } = usePlayer();
   const [selected, setSelected] = useState<Selection>(null);
   const [adding, setAdding] = useState<Track | null>(null);
   const latest = useProjectRuns(projectId, "cinema_export").data?.[0]; // the film's last export, from any visit
@@ -51,11 +51,11 @@ export function CutTab({ projectId, title, doc, update, takes, launch }: {
   const patchSound = (id: string, p: Partial<AudioClip>) => setCut((c) => ({ ...c, audio: c.audio.map((a) => (a.id === id ? { ...a, ...p } : a)) }));
   const patchText = (id: string, p: Partial<CutText>) => setCut((c) => ({ ...c, texts: c.texts.map((t) => (t.id === id ? { ...t, ...p } : t)) }));
   const addSound = useCallback((track: Track, asset: Asset) => {
-    const clip = newSound(track, asset, playhead / FPS);
+    const clip = newSound(track, asset, frame() / FPS);
     update((d) => ({ ...d, cut: { ...cutOf(d), items: itemsOf(sequence(d, takeAssets).entries),
                                   audio: [...cutOf(d).audio, clip] } }));
     setSelected({ kind: "sound", id: clip.id });
-  }, [playhead, update, takeAssets]);
+  }, [frame, update, takeAssets]);
 
   // each shot's own speech on the dialogue track, muting the take where it's the same speech
   const speech = (dialogue.data ?? []).filter((d) => !d.mixed && entries.some((e) => e.shot?.id === d.shot_key)
@@ -100,6 +100,7 @@ export function CutTab({ projectId, title, doc, update, takes, launch }: {
   // what's picked on the picture shows in the preview, so its colour or its words can be judged
   const select = (s: Selection) => {
     setSelected(s);
+    const playhead = frame();
     const e = s?.kind === "item" ? entries.find((x) => x.item.id === s.id) : undefined;
     const t = s?.kind === "text" ? texts.find((x) => x.text.id === s.id) : undefined;
     if (e && (playhead < e.start || playhead >= e.start + e.frames)) seek(e.start + e.overlap);
@@ -109,26 +110,26 @@ export function CutTab({ projectId, title, doc, update, takes, launch }: {
   return (
     <div className="grid h-full grid-cols-1 max-lg:overflow-y-auto lg:grid-cols-[minmax(0,1fr)_380px]">
       <div className="flex flex-col gap-4 p-6 scrollbar-quiet lg:min-h-0 lg:overflow-y-auto">
-        <FilmPlayer ref={player} doc={doc} film={film} />
+        <FilmPlayer ref={ref} doc={doc} film={film} />
         <div className="flex flex-wrap items-center gap-3 text-2xs text-faint">
           <span className="tabular text-xs text-chalk" aria-label="Film length">{timecode(frames / FPS)}</span>
           <span>{entries.length} item{entries.length === 1 ? "" : "s"}{missing ? `; ${missing} shot${missing === 1 ? "" : "s"} without a picked take left out` : ""}</span>
         </div>
-        <CutTimeline entries={entries} texts={texts} sounds={sounds} assets={soundAssets} frames={frames} playhead={playhead}
+        <CutTimeline entries={entries} texts={texts} sounds={sounds} assets={soundAssets} frames={frames} player={player}
                      selected={selected} onSelect={select} onSeek={seek}
                      onMoveText={(id, start) => patchText(id, textAt(entries, start, Boolean(cut.texts.find((t) => t.id === id)?.shot_id)))}
                      onMoveSound={(id, start) => patchSound(id, { start })} />
         <AddButtons onClip={(a) => {
           const shown = entries.filter((e) => e.shot); // it goes after the shot at the playhead
-          const at = shown.findLast((e) => e.start <= playhead) ?? shown[0];
+          const at = shown.findLast((e) => e.start <= frame()) ?? shown[0];
           update((d) => addOwn(d, a, at?.shot?.id));
         }} onCard={() => {
-          const at = entries.findIndex((e) => e.start + e.frames > playhead);
+          const at = entries.findIndex((e) => e.start + e.frames > frame());
           const item = { id: newCutId("i"), card: { ...DEFAULT_CARD }, volume: 1 };
           setCut((c) => { const items = [...c.items]; items.splice(at < 0 ? items.length : at, 0, item); return { ...c, items }; });
           setSelected({ kind: "item", id: item.id });
         }} onText={() => {
-          const from = Math.min(playhead, frames - 1);
+          const from = Math.min(frame(), frames - 1);
           const text: CutText = { id: newCutId("t"), text: "Your words", length: 3, place: "bottom-left", size: "medium",
                                   color: "#ffffff", ...textAt(entries, from / FPS, true) };
           setCut((c) => ({ ...c, texts: [...c.texts, text] }));

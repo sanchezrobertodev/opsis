@@ -10,8 +10,9 @@ import {
   AlertTriangle, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, Clapperboard, Copy, Film, GripVertical, ImageIcon, Link2, LoaderCircle,
   Play, Plus, Scissors, Trash2,
 } from "lucide-react";
-import { type PointerEvent as ReactPointerEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { memo, type PointerEvent as ReactPointerEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { shallow } from "zustand/shallow";
 import { ApiError, type Asset, isActive, mediaUrl } from "@/lib/api";
 import { cn, usd } from "@/lib/cn";
 import {
@@ -20,7 +21,7 @@ import {
 } from "@/lib/cinema";
 import { clipSeconds, engineOf, fitLength, restoreScene, restoreShot, trimsFor, withDeleted } from "@/lib/cut";
 import { draftOf, inFull } from "@/lib/drafts";
-import { useDebounced } from "@/lib/hooks";
+import { useDebounced, useSteady } from "@/lib/hooks";
 import { useLengths, useModel, useRegistry, useRemove } from "@/lib/queries";
 import { useEstimateRun } from "@/lib/runs";
 import type { RunCreate } from "@/lib/runs";
@@ -39,6 +40,10 @@ import { quotePrice, quoteText, sameRequest, useRunQuote } from "@/components/ru
 import { ZoomButton } from "@/components/ui/PictureViewer";
 
 type Update = (fn: (d: CinemaDoc) => CinemaDoc) => void;
+
+// the same objects each time: dnd-kit draws every card again when a sensor's options change
+const POINTER = { activationConstraint: { distance: 6 } };
+const KEYBOARD = { coordinateGetter: sortableKeyboardCoordinates };
 
 /** The choices a direction makes: unset fields and empty lists (moves, lights, feelings) choose nothing. */
 function clean(d: Direction | undefined): Record<string, unknown> {
@@ -159,13 +164,14 @@ export function Storyboard({ projectId, doc, update, takes, launch, busy }: {
   const [selected, setSelected] = useState<string | null>(null);
   // the shot's (or the film's) panel is open; it only counts under lg, where it's a drawer over the storyboard
   const [panel, setPanel] = useState(false);
+  const drawer = useRef<HTMLElement>(null);
   const back = useRef<HTMLButtonElement>(null); // hidden from lg up, where it can't take the focus
   const opener = useRef<Element | null>(null);
-  const show = (id: string | null) => {
-    if (!panel) opener.current = document.activeElement;
+  const show = useCallback((id: string | null) => {
+    if (!drawer.current?.contains(document.activeElement)) opener.current = document.activeElement;
     setSelected(id);
     setPanel(true);
-  };
+  }, []);
   useEffect(() => { if (panel) back.current?.focus(); }, [panel]);
   const shots = allShots(doc);
   const current = shots.find((x) => x.shot.id === selected);
@@ -191,8 +197,7 @@ export function Storyboard({ projectId, doc, update, takes, launch, busy }: {
   const [playing, setPlaying] = useState(false);
   const [dragging, setDragging] = useState<string | null>(null);
   const [overScene, setOverScene] = useState<string | null>(null);
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
-                             useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
+  const sensors = useSensors(useSensor(PointerSensor, POINTER), useSensor(KeyboardSensor, KEYBOARD));
   const sceneOf = (id: string) => (id.startsWith("scene:") ? id.slice(6)
     : doc.scenes.find((sc) => sc.shots.some((s) => s.id === id))?.id ?? null);
   const endDrag = () => { setDragging(null); setOverScene(null); };
@@ -366,7 +371,7 @@ export function Storyboard({ projectId, doc, update, takes, launch, busy }: {
               <SceneShots sceneId={scene.id} ids={scene.shots.map((s) => s.id)} highlight={Boolean(dragging) && overScene === scene.id}>
                 {scene.shots.map((shot) => (
                   <SortableShot key={shot.id} {...face(shot, shots.find((x) => x.shot.id === shot.id)?.index ?? 0)}
-                                selected={selected === shot.id} onSelect={() => show(shot.id)} />
+                                selected={selected === shot.id} onSelect={show} />
                 ))}
                 <li>
                   <button type="button" onClick={() => addShot(scene.id)}
@@ -388,7 +393,7 @@ export function Storyboard({ projectId, doc, update, takes, launch, busy }: {
           Add a scene
         </Button>
       </div>
-      <aside className={cn("overflow-y-auto border-l border-line-soft p-5 scrollbar-quiet lg:min-h-0",
+      <aside ref={drawer} className={cn("overflow-y-auto border-l border-line-soft p-5 scrollbar-quiet lg:min-h-0",
                            "max-lg:absolute max-lg:inset-y-0 max-lg:right-0 max-lg:z-30 max-lg:w-[400px] max-lg:max-w-full max-lg:bg-bay max-lg:shadow-2xl",
                            !panel && "max-lg:hidden")}>
         <div className="sticky -top-5 z-20 -mx-5 -mt-5 mb-4 border-b border-line-soft bg-bay px-2 py-2 lg:hidden">
@@ -489,16 +494,19 @@ function ShotFace({ shot, n, pic, takes, spent, estimate, lengths, selected }: F
   );
 }
 
+type CardProps = FaceProps & { selected: boolean; onSelect: (id: string) => void };
+
 /** A shot card that can be dragged: by the whole card with a mouse, or by its handle with the keyboard or a finger
- * (which scrolls the page anywhere else). */
-function SortableShot({ selected, onSelect, ...face }: FaceProps & { selected: boolean; onSelect: () => void }) {
+ * (which scrolls the page anywhere else). Drawn again only when something on it changed: typing in one shot isn't about
+ * the others. */
+const SortableShot = memo(function SortableShot({ selected, onSelect, ...face }: CardProps) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } =
     useSortable({ id: face.shot.id });
   const onPointerDown = listeners?.onPointerDown as ((e: ReactPointerEvent) => void) | undefined;
   return (
     <li ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition }}
         className={cn("group relative", isDragging && "opacity-40")}>
-      <button type="button" onClick={onSelect} aria-pressed={selected} className="block w-full"
+      <button type="button" onClick={() => onSelect(face.shot.id)} aria-pressed={selected} className="block w-full"
               onPointerDown={(e) => { if (e.pointerType !== "touch") onPointerDown?.(e); }}>
         <ShotFace {...face} selected={selected} />
       </button>
@@ -512,13 +520,13 @@ function SortableShot({ selected, onSelect, ...face }: FaceProps & { selected: b
       </button>
     </li>
   );
-}
+}, (was, now) => (Object.keys(now) as (keyof CardProps)[]).every((k) => shallow(was[k], now[k])));
 
 /** A scene's row of shots: sortable, and a place to drop a shot from another scene. */
 function SceneShots({ sceneId, ids, highlight, children }: { sceneId: string; ids: string[]; highlight: boolean; children: ReactNode }) {
   const { setNodeRef } = useDroppable({ id: `scene:${sceneId}` });
   return (
-    <SortableContext id={sceneId} items={ids} strategy={rectSortingStrategy}>
+    <SortableContext id={sceneId} items={useSteady(ids)} strategy={rectSortingStrategy}>
       <ol ref={setNodeRef} className={cn("grid grid-cols-[repeat(auto-fill,minmax(190px,1fr))] gap-3 rounded-[var(--radius-panel)] transition-colors",
                                          highlight && "bg-tungsten/5 outline outline-1 outline-tungsten/40 outline-offset-4")}>
         {children}

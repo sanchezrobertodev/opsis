@@ -4,7 +4,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { API_URL, type Generation } from "./api";
-import { keys, patchGeneration, refreshPrices } from "./queries";
+import type { Take } from "./cinema";
+import { keys, patchGeneration, refreshLists, refreshPrices } from "./queries";
 import type { Run } from "./runs";
 
 type Connection = "connecting" | "live" | "offline";
@@ -12,6 +13,11 @@ const RealtimeContext = createContext<Connection>("connecting");
 
 export function useConnection() {
   return useContext(RealtimeContext);
+}
+
+/** How often (ms) to ask again for what changes while it renders: `every`, or now and then while live events say when. */
+export function usePolling(every: number) {
+  return useConnection() === "live" ? 15_000 : every;
 }
 
 type EventMessage = {
@@ -29,7 +35,8 @@ type EventMessage = {
 export function RealtimeProvider({ children }: { children: React.ReactNode }) {
   const qc = useQueryClient();
   const [state, setState] = useState<Connection>("connecting");
-  const pending = useRef<Set<string>>(new Set());
+  // what to read again shortly: everything under a key (null), or a list with these items changed
+  const pending = useRef<Map<string, Set<string> | null>>(new Map());
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [retry, setRetry] = useState(0);
   const opened = useRef(false); // across streams: a later open is a reconnect
@@ -38,12 +45,25 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
     let again: ReturnType<typeof setTimeout> | undefined;
     const flush = () => {
       timer.current = null;
-      for (const scope of pending.current) qc.invalidateQueries({ queryKey: [scope] });
+      for (const [scope, ids] of pending.current) {
+        if (ids) refreshLists(qc, scope, ids);
+        else void qc.invalidateQueries({ queryKey: [scope] });
+      }
       pending.current.clear();
     };
-    const invalidate = (...scopes: string[]) => {
-      scopes.forEach((s) => pending.current.add(s));
+    const soon = () => {
       if (!timer.current) timer.current = setTimeout(flush, 250);
+    };
+    const invalidate = (...scopes: string[]) => {
+      scopes.forEach((s) => pending.current.set(s, null));
+      soon();
+    };
+    const changed = (id: string, ...lists: string[]) => {
+      for (const list of lists) {
+        const ids = pending.current.get(list);
+        if (ids !== null) pending.current.set(list, (ids ?? new Set<string>()).add(id));
+      }
+      soon();
     };
 
     const source = new EventSource(`${API_URL}/events/stream`);
@@ -51,7 +71,8 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
       setState("live");
       // whatever happened while it was away (a deploy, a dropped connection) sent no events: read it all again
       if (opened.current) {
-        invalidate("generations", "assets", "asset", "runs", "run", "takes", "budget", "elements", "to-check", "registry");
+        invalidate("generations", "assets", "asset", "runs", "runs-active", "run", "takes", "project-spend", "budget",
+                   "elements", "to-check", "registry");
         refreshPrices(qc);
       }
       opened.current = true;
@@ -92,16 +113,23 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
           ? { ...run, steps: run.steps.map((s) => (s.generation_id !== msg.subject_id ? s
               : { ...s, generation_status: p.status ?? s.generation_status, progress: p.progress ?? s.progress })) }
           : undefined));
-        if (!known || msg.type === "generation.succeeded") invalidate("generations");
-        if (msg.type === "generation.succeeded" || msg.type === "generation.failed") invalidate("budget");
+        // a film's takes: the frame coming in; everything else about one is read again below
+        if (p.preview_url) {
+          qc.setQueriesData<Take[]>({ queryKey: ["takes"] }, (takes) => (takes?.some((t) => t.generation_id === msg.subject_id)
+            ? takes.map((t) => (t.generation_id === msg.subject_id ? { ...t, preview_url: p.preview_url ?? null } : t)) : undefined));
+        }
+        const ended = /\.(succeeded|failed|canceled)$/.test(msg.type);
+        if (!known || ended) changed(msg.subject_id, "generations");
         // what a take may do can turn on one that just ended: a draft is finished once
-        if (/\.(succeeded|failed|canceled)$/.test(msg.type)) invalidate("estimate");
-        if (msg.type !== "generation.progress") invalidate("run", "to-check");
+        if (ended) invalidate("budget", "project-spend", "estimate");
+        if (msg.type !== "generation.progress") invalidate("run", "to-check", "takes");
       } else if (msg.topic === "pipeline") {
         // runs can give a character its picture (portraits, reference sheets)
-        invalidate("runs", "run", "elements");
-      } else if (msg.topic === "asset") {
-        invalidate("assets", "generations", "asset");
+        invalidate("runs", "runs-active", "run", "elements", "takes", "project-spend");
+      } else if (msg.topic === "asset" && msg.subject_id) {
+        changed(msg.subject_id, "assets", "generations");
+        invalidate("takes"); // a take can be a file a run's last step cut or joined
+        void qc.invalidateQueries({ queryKey: keys.asset(msg.subject_id) });
       } else if (msg.type === "system.registry_reloaded") {
         qc.invalidateQueries({ queryKey: keys.registry });
         qc.invalidateQueries({ queryKey: ["model"] });

@@ -5,6 +5,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tansta
 import { toast } from "sonner";
 import { api, ApiError, unwrap } from "./api";
 import { usd } from "./cn";
+import { usePolling } from "./realtime";
 
 export type Run = Schemas["RunOut"];
 export type RunSummary = Schemas["RunSummary"];
@@ -37,10 +38,11 @@ export function useRuns() {
 
 /** Runs made for one project (a film or a 3D scene), newest first; polls while any is still going. */
 export function useProjectRuns(projectId: string, recipe?: string) {
+  const every = usePolling(2000);
   return useQuery({
     queryKey: ["runs", "project", projectId, recipe ?? ""],
     queryFn: () => unwrap(api.GET("/pipelines", { params: { query: { project_id: projectId, recipe, limit: 20 } } })),
-    refetchInterval: (q) => (q.state.data?.some((r) => ["running", "waiting"].includes(r.status)) ? 2000 : false),
+    refetchInterval: (q) => (q.state.data?.some((r) => ["running", "waiting"].includes(r.status)) ? every : false),
   });
 }
 

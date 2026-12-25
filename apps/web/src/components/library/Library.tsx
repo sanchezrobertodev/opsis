@@ -5,7 +5,7 @@ import { LoaderCircle } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { type DragEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { ApiError } from "@/lib/api";
+import { ApiError, type Asset } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { type AssetFilter, type Removal, useAsset, useAssets, useDeleteAssets, useUploads } from "@/lib/queries";
 import { Button, Dialog, LoadFailed, LoadMore, SearchBox, Segmented } from "@/components/ui/controls";
@@ -36,6 +36,8 @@ function go(change: Record<string, string>) {
   }
   window.history.replaceState(null, "", params.size ? `?${params}` : window.location.pathname);
 }
+
+const openFile = (file: Asset) => go({ asset: file.id });
 
 /** Every file: filtered, searched, uploaded here or dropped on the page. `/library?asset=<id>` opens one. */
 export function Library() {
@@ -130,10 +132,10 @@ export function Library() {
             <li key={a.id} style={{ flexGrow: shapeOf(a), flexBasis: `${shapeOf(a) * ROW + 12}px` }}>
               <AssetTile
                 asset={a}
-                onOpen={(file) => go({ asset: file.id })}
+                onOpen={openFile}
                 selecting={selection.selecting}
                 selected={selection.picked.has(a.id)}
-                onToggle={() => selection.toggle(a.id)}
+                onToggle={selection.toggle}
               />
             </li>
           ))}
@@ -141,7 +143,7 @@ export function Library() {
       )}
       <LoadMore query={query} />
 
-      <AssetViewer asset={open} onClose={() => go({ asset: "" })} onOpen={(file) => go({ asset: file.id })} />
+      <AssetViewer asset={open} onClose={() => go({ asset: "" })} onOpen={openFile} />
       <Dialog
         open={confirming}
         onClose={() => setConfirming(false)}

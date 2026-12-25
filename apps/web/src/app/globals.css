@@ -186,18 +186,24 @@
 /*
   Lumen: the footage lights its glass. A take casts a soft glow of its own picture (a blurred copy under it), a
   rendering take breathes the icon's ring instead, and Generate wears the ring, turning while anything renders.
+  What turns, breathes or sweeps is one layer moved with `transform` and `opacity`, which the browser does off the page's
+  thread. Animating the gradient itself, or a layer inside another animated one, draws the page again on every frame.
 */
-@property --ring-angle {
-  syntax: "<angle>";
-  inherits: false;
-  initial-value: -30deg;
-}
-:root {
-  /* the icon's ring, read clockwise from the top */
-  --ring-stops: #0c0403, #698b94 14%, #9f9c97 28%, #fedfb0 44%, #f09e2e 60%, #7c1c04 76%, #0c0403 92%;
-}
-@keyframes ring-turn { to { --ring-angle: 330deg; } }
+@keyframes ring-turn { to { transform: rotate(1turn); } }
 @keyframes glow-breathe { 50% { opacity: 0.2; } }
+/* the icon's ring, read clockwise from the top: a square that covers its box at any angle, up to an upright 9:21 */
+:is(.ring-button, .ring-halo, .lumen-glow-ring) { overflow: hidden; }
+:is(.ring-button, .ring-halo, .lumen-glow-ring)::before {
+  content: "";
+  position: absolute;
+  z-index: -2;
+  top: 50%;
+  left: 50%;
+  width: 260%;
+  aspect-ratio: 1;
+  margin: -130% 0 0 -130%;
+  background: conic-gradient(from -30deg, #0c0403, #698b94 14%, #9f9c97 28%, #fedfb0 44%, #f09e2e 60%, #7c1c04 76%, #0c0403 92%);
+}
 .lumen { position: relative; isolation: isolate; }
 .lumen-glow {
   position: absolute;
@@ -214,22 +220,24 @@
 /* with words under the picture, the glow stops short of them: only its blur reaches past the picture's edge */
 .lumen:not(:last-child) > .lumen-glow:not(.lumen-glow-sm, .ring-halo) { bottom: 12%; transform: none; }
 .lumen-glow-sm { inset: 0; filter: blur(14px) saturate(1.7); transform: translateY(6px); }
-.lumen-glow-ring {
-  background-image: conic-gradient(from var(--ring-angle), var(--ring-stops));
-  opacity: 0.45;
-  animation: glow-breathe 3s ease-in-out infinite, ring-turn 8s linear infinite;
-}
+.lumen-glow-ring { opacity: 1; }
+.lumen-glow-ring::before { opacity: 0.45; animation: ring-turn 8s linear infinite, glow-breathe 3s ease-in-out infinite; }
 .ring-button {
-  --ring-fill: var(--color-raised);
-  border: 2px solid transparent;
-  background:
-    linear-gradient(var(--ring-fill), var(--ring-fill)) padding-box,
-    conic-gradient(from var(--ring-angle), var(--ring-stops)) border-box;
+  position: relative;
+  isolation: isolate;
   box-shadow: 0 0 26px -8px rgb(240 158 46 / 0.5);
 }
-/* solid: a see-through fill would show the ring's gradient through the button */
-.ring-button:hover:not(:disabled) { --ring-fill: #322d2a; }
-.ring-button[data-busy] { animation: ring-turn 6s linear infinite; }
+/* the button's face, 2 px inside the ring; solid, or the ring would show through it */
+.ring-button::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 2px;
+  border-radius: calc(var(--radius-control) - 2px);
+  background: var(--color-raised);
+}
+.ring-button:hover:not(:disabled)::after { background: #322d2a; }
+.ring-button[data-busy]::before { animation: ring-turn 6s linear infinite; }
 /* the page you're on, the chosen option: lit from inside */
 .lumen-selected { box-shadow: inset 0 1px 0 rgb(255 253 248 / 0.12), 0 0 20px -6px rgb(105 139 148 / 0.55); }
 
@@ -299,31 +307,40 @@
 */
 @keyframes halo-breathe { 50% { opacity: 0.7; } }
 .ring-halo { display: none; }
-:root:not([data-motion="off"]) .ring-button { animation: ring-turn 6s linear infinite; }
+:root:not([data-motion="off"]) :is(.ring-button, .ring-halo)::before { animation: ring-turn 6s linear infinite; }
 :root:not([data-motion="off"]) .ring-halo {
   display: block;
   inset: 8px 3% -2px;
   border-radius: var(--radius-control);
-  background-image: conic-gradient(from var(--ring-angle), var(--ring-stops));
   filter: blur(16px) saturate(1.4);
-  opacity: 0.35;
+  opacity: 1;
   transform: none;
-  animation: ring-turn 6s linear infinite;
 }
-:root:not([data-motion="off"]) .lumen:has(> [data-busy]) > .ring-halo {
+.ring-halo::before { opacity: 0.35; }
+:root:not([data-motion="off"]) .lumen:has(> [data-busy]) > .ring-halo::before {
   animation: ring-turn 6s linear infinite, halo-breathe 2.4s ease-in-out infinite;
 }
-.lumen:has(> :disabled) > .ring-halo { opacity: 0.12; }
+.lumen:has(> :disabled) > .ring-halo::before { opacity: 0.12; }
 
-/* The top bar's "N rendering" chip: warm light sweeps across it while anything renders (a 200% gradient moved one
-   width per loop, so it repeats seamlessly). Animations off: still glow, and the loader stops. */
+/* The top bar's "N rendering" chip: warm light sweeps across it while anything renders (a gradient twice its width, laid
+   out one and a half times and moved by one of it per loop, so it repeats seamlessly). Animations off: still glow, and the
+   loader stops. */
 .render-chip {
-  background: linear-gradient(100deg, rgb(240 158 46 / 0.1) 0%, rgb(240 158 46 / 0.1) 30%, rgb(240 158 46 / 0.34) 45%,
-              rgb(124 28 4 / 0.3) 55%, rgb(240 158 46 / 0.1) 70%, rgb(240 158 46 / 0.1) 100%) 0 0 / 200% 100%;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
   box-shadow: 0 0 14px -4px rgb(240 158 46 / 0.45);
 }
-@keyframes render-sweep { from { background-position: 100% 0; } to { background-position: -100% 0; } }
-:root:not([data-motion="off"]) .render-chip { animation: render-sweep 2.2s linear infinite; }
+.render-chip::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 0 -200%;
+  background: linear-gradient(100deg, rgb(240 158 46 / 0.1) 0%, rgb(240 158 46 / 0.1) 30%, rgb(240 158 46 / 0.34) 45%,
+              rgb(124 28 4 / 0.3) 55%, rgb(240 158 46 / 0.1) 70%, rgb(240 158 46 / 0.1) 100%) 0 0 / calc(200% / 3) 100%;
+}
+@keyframes render-sweep { to { transform: translateX(calc(200% / 3)); } }
+:root:not([data-motion="off"]) .render-chip::before { animation: render-sweep 2.2s linear infinite; }
 :root[data-motion="off"] .render-chip svg { animation: none; }
 
 @media (prefers-reduced-motion: reduce) {

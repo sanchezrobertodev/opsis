@@ -8,6 +8,7 @@ import { api, type Asset, isActive, unwrap } from "./api";
 import { allShots, type Cut, cutOf, fitLength, newSound, type Spoken, trackOf, type Transition } from "./cut";
 import type { Grade } from "./grade";
 import { useDebounced } from "./hooks";
+import { usePolling } from "./realtime";
 
 export type Take = Schemas["TakeOut"];
 
@@ -292,10 +293,11 @@ export function useDirector(id: string) {
 /** Hero frames and takes for the project, refreshed while any are being made or a run is still planning them. */
 export function useTakes(id: string, runsActive: boolean) {
   const qc = useQueryClient();
+  const every = usePolling(1500);
   const takes = useQuery({
     queryKey: ["takes", id],
     queryFn: () => unwrap(api.GET("/projects/{project_id}/takes", { params: { path: { project_id: id } } })),
-    refetchInterval: (q) => (runsActive || (q.state.data ?? []).some((t) => isActive(t.status)) ? 1500 : false),
+    refetchInterval: (q) => (runsActive || (q.state.data ?? []).some((t) => isActive(t.status)) ? every : false),
   });
   const was = useRef(runsActive);
   useEffect(() => {
@@ -329,10 +331,11 @@ export function useSubtitles(id: string, speech: Spoken[] | null, tall: boolean)
 /** What the film's generations have cost so far, per shot (refreshed while runs are going). */
 export function useProjectSpend(id: string, active: boolean) {
   const qc = useQueryClient();
+  const every = usePolling(3000);
   const spend = useQuery({
     queryKey: ["project-spend", id],
     queryFn: () => unwrap(api.GET("/projects/{project_id}/spend", { params: { path: { project_id: id } } })),
-    refetchInterval: active ? 3000 : false,
+    refetchInterval: active ? every : false,
   });
   const was = useRef(active);
   useEffect(() => {
@@ -345,11 +348,12 @@ export function useProjectSpend(id: string, active: boolean) {
 
 /** Whether any of these runs is still going (polled until they all settle). */
 export function useRunsActive(ids: string[]) {
+  const every = usePolling(2000);
   const { data } = useQuery({
     queryKey: ["runs-active", ids],
     queryFn: async () => Promise.all(ids.map((id) => unwrap(api.GET("/pipelines/{run_id}", { params: { path: { run_id: id } } })))),
     enabled: ids.length > 0,
-    refetchInterval: (q) => ((q.state.data ?? []).some((r) => r.status === "running") ? 2000 : false),
+    refetchInterval: (q) => ((q.state.data ?? []).some((r) => r.status === "running") ? every : false),
   });
   return ids.length > 0 && (!data || data.some((r) => r.status === "running"));
 }
@@ -357,11 +361,12 @@ export function useRunsActive(ids: string[]) {
 /** The film's runs that aren't done, wherever they started (a region edit in Object swap, too): those still going and
  * those waiting for an answer. */
 export function useProjectRuns(id: string) {
+  const every = usePolling(2000);
   const { data } = useQuery({
     queryKey: ["runs", "underway", id], // under "runs", so starting, answering or canceling one asks again
     queryFn: () => unwrap(api.GET("/pipelines", { params: { query: {
       project_id: id, status: ["running", "waiting"], limit: 20 } } })),
-    refetchInterval: (q) => ((q.state.data ?? []).some((r) => r.status === "running") ? 2000 : 8000),
+    refetchInterval: (q) => ((q.state.data ?? []).some((r) => r.status === "running") ? every : Math.max(every, 8000)),
   });
   return data ?? [];
 }

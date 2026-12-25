@@ -2,7 +2,7 @@
 
 import { Check, ListChecks, Trash2 } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { toast } from "sonner";
 import { cn } from "@/lib/cn";
 import type { Removal } from "@/lib/queries";
@@ -12,6 +12,11 @@ import { Button, Dialog } from "./controls";
 export function useSelection() {
   const [selecting, setSelecting] = useState(false);
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
+  const toggle = useCallback((id: string) => setPicked((was) => {
+    const next = new Set(was);
+    if (!next.delete(id)) next.add(id);
+    return next;
+  }), []);
   return {
     selecting,
     picked,
@@ -20,12 +25,7 @@ export function useSelection() {
       setSelecting(false);
       setPicked(new Set());
     },
-    toggle: (id: string) =>
-      setPicked((was) => {
-        const next = new Set(was);
-        if (!next.delete(id)) next.add(id);
-        return next;
-      }),
+    toggle,
     set: (ids: string[]) => setPicked(new Set(ids)),
   };
 }

@@ -2,7 +2,7 @@
 
 import type { PlayerRef } from "@remotion/player";
 import dynamic from "next/dynamic";
-import { type Ref, useCallback, useEffect, useMemo, useState } from "react";
+import { type Ref, useCallback, useMemo, useState, useSyncExternalStore } from "react";
 import { mediaUrl } from "@/lib/api";
 import type { CinemaDoc } from "@/lib/cinema";
 import { type Cut, type Entry, isFilmed, placeSounds, placeTexts, soundFrames, toFrames } from "@/lib/cut";
@@ -19,18 +19,23 @@ const SIZE: Record<string, [number, number]> = { "16:9": [1280, 720], "9:16": [7
                                                  "21:9": [1344, 576], "4:3": [1024, 768] };
 export const filmSize = (doc: CinemaDoc) => SIZE[doc.settings.aspect_ratio] ?? SIZE["16:9"];
 
-/** Where the player that gets `ref` is, and ways to move and stop it. */
-export function usePlayhead() {
+/** The player that gets `ref`: the frame it's on when asked, and ways to move and stop it. */
+export function usePlayer() {
   const [player, ref] = useState<PlayerRef | null>(null);
-  const [playhead, setPlayhead] = useState(0);
-  useEffect(() => {
-    const on = (e: { detail: { frame: number } }) => setPlayhead(e.detail.frame);
-    player?.addEventListener("frameupdate", on);
-    return () => player?.removeEventListener("frameupdate", on);
-  }, [player]);
-  const seek = useCallback((f: number) => { player?.seekTo(f); setPlayhead(f); }, [player]);
+  const frame = useCallback(() => player?.getCurrentFrame() ?? 0, [player]);
+  const seek = useCallback((f: number) => player?.seekTo(f), [player]);
   const pause = useCallback(() => player?.pause(), [player]);
-  return { ref, playhead, seek, pause };
+  return { ref, player, frame, seek, pause };
+}
+
+/** What `read` makes of the frame a player is on, as it plays. Whatever calls this is drawn again each time that
+ * changes, so keep it to what shows it. */
+export function usePlayhead(player: PlayerRef | null, read = (frame: number) => frame): number {
+  const follow = useCallback((changed: () => void) => {
+    player?.addEventListener("frameupdate", changed);
+    return () => player?.removeEventListener("frameupdate", changed);
+  }, [player]);
+  return useSyncExternalStore(follow, () => read(player?.getCurrentFrame() ?? 0), () => read(0));
 }
 
 /** What the player shows of a film laid out by `sequence`, with its sounds and words where they play. `cues`: subtitles on

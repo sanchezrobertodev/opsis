@@ -2,14 +2,14 @@
 
 import { CircleHelp, History, LoaderCircle, MessageSquareText } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ApiError } from "@/lib/api";
 import { cn, usd } from "@/lib/cn";
 import { type CinemaDoc, useProject, useProjectRuns, useRestoreRevision, useRevisions, useRunsActive, useSaveProject, useTakes } from "@/lib/cinema";
 import { type RunCreate, type RunSummary, useCancelRun, useStartRun } from "@/lib/runs";
 import { libraryPicks, withPicks } from "@/lib/cut";
-import { useAutosave } from "@/lib/hooks";
+import { useAutosave, useSteady } from "@/lib/hooks";
 import { useAssetsById } from "@/lib/queries";
 import { Button, Dialog, LoadFailed, Segmented } from "@/components/ui/controls";
 import { RunAsks } from "@/components/runs/RunDetail";
@@ -46,7 +46,7 @@ export function CinemaEditor({ id }: { id: string }) {
 
   const doc = edited?.doc ?? (project?.document as CinemaDoc | undefined);
   const library = useAssetsById(doc && made ? libraryPicks(doc, made) : []);
-  const takes = useMemo(() => (doc && made ? withPicks(doc, made, library) : []), [doc, made, library]);
+  const takes = useSteady(doc && made ? withPicks(doc, made, library) : []); // typing makes a new `doc`, with the same picks
   const title = edited?.title ?? project?.title ?? "";
   // what's on screen now, for a change that comes in late (an Undo, Claude's answer) and would find an old `doc` here
   const latest = useRef<typeof edited>(null);

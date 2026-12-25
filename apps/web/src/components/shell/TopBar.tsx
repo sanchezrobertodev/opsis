@@ -4,8 +4,7 @@ import { LoaderCircle } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn, usd } from "@/lib/cn";
-import { useBudget, useGenerations, useRegistry } from "@/lib/queries";
-import { isActive } from "@/lib/api";
+import { useBudget, useRegistry, useRendering } from "@/lib/queries";
 import { useConnection } from "@/lib/realtime";
 import { STUDIOS } from "@/lib/studios";
 
@@ -14,9 +13,8 @@ export function TopBar() {
   const studio = STUDIOS.find((s) => pathname === s.href || pathname.startsWith(`${s.href}/`));
   const { data: registry } = useRegistry();
   const { data: budget } = useBudget();
-  const { data: gens } = useGenerations();
+  const running = useRendering();
   const connection = useConnection();
-  const running = gens?.items.filter((g) => isActive(g.status)).length ?? 0;
   const mode = registry?.provider_mode;
   const claudeBilled = mode === "mock" && budget?.llm_mode === "live"; // it has its own switch
   // [before, what a narrow window shows, after]
