@@ -20,6 +20,7 @@ import { Research } from "@/components/faceless/Research";
 import { ScriptReview, WrittenParts } from "@/components/faceless/ScriptReview";
 import { CheckAgain } from "@/components/takes/CheckAgain";
 import { Button, LoadFailed } from "@/components/ui/controls";
+import { Viewers } from "@/components/youtube/Viewers";
 import { ChangeVideo } from "./ChangeVideo";
 import { Files, Posting } from "./Finished";
 import { PicturesReview } from "./PicturesReview";
@@ -73,6 +74,7 @@ export function RunDetail({ id }: { id: string }) {
         <RunHeader run={run} />
         <Output run={run} />
         {list(asking, "mt-4")}
+        {run.output_asset?.kind === "video" && <Viewers run={run} video={run.output_asset} />}
         <Posting run={run} />
         <ChangeVideo run={run} />
         {list(run.steps.filter((s) => !asking.includes(s)), asking.length > 0 && !run.output_asset ? "mt-2" : "mt-8")}

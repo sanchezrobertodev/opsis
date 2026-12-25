@@ -14,12 +14,18 @@ test("Faceless: a channel saved with a voice since retired shows the one that sp
   await request.delete(`${API}/faceless/channels/${channel.id}`);
 });
 
-test("Faceless: suggested topic, edited script, approval, finished captioned episode", async ({ page }) => {
+test("Faceless: suggested topic, edited script, approval, finished captioned episode", async ({ page, request }) => {
   test.setTimeout(180_000);
+  const series = `Lamps ${Date.now()}`;
+  const channel = await (await request.post(`${API}/faceless/channels`, { data: {
+    name: series, theme: "storytelling", style: "poster-vector", notes: "Sober." } })).json();
   await page.addInitScript(() => Object.assign(navigator, { // a phone, which hands files to its apps
     canShare: () => true,
     share: async (d: ShareData) => { document.title = `Shared ${d.files![0].name}, ${d.files![0].type}`; } }));
   await page.goto("/faceless");
+  await page.getByLabel("Channel", { exact: true }).selectOption({ label: series });
+  await expect(page.getByLabel("Notes for the writer")).toHaveValue("Sober.");
+  await page.getByLabel("Notes for the writer").fill("Sober and short.");
 
   await page.getByRole("button", { name: "Suggest" }).click();
   await page.getByRole("button", { name: /^The keeper of the last lighthouse/ }).click();
@@ -48,7 +54,8 @@ test("Faceless: suggested topic, edited script, approval, finished captioned epi
   const read = page.getByRole("listitem").filter({ hasText: "What it’s written from: 3 sources" });
   await expect(read.getByRole("link", { name: "A page on example.net" })).toHaveAttribute("href", "https://example.net/lamps");
   await expect(read.getByText("- The record is incomplete. [3]")).toBeVisible(); // to check the script against
-  await script.fill("The keeper climbed the stairs. She lit the lamp one last time. Then the ships came home.");
+  await script.fill("The keeper climbed the stairs. She lit the lamp one last time. Then the ships came home. "
+    + "Nobody in the harbour ever saw who put it out again. In the morning the stairs were dry.");
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByRole("button", { name: "Save changes" })).toBeHidden();
   await page.getByRole("button", { name: "Use this script" }).click();
@@ -74,12 +81,57 @@ test("Faceless: suggested topic, edited script, approval, finished captioned epi
   await expect(youtube.getByLabel("Tags, with commas between them")).toHaveValue(/^\w+, \w+/);
   await youtube.getByRole("button", { name: /^Or: .*the whole story/ }).click(); // another of its titles
   await expect(youtube.getByLabel("Title")).toHaveValue(/: the whole story$/);
-  await youtube.getByRole("button", { name: "Close" }).click();
+  await youtube.getByRole("radiogroup", { name: "Is it made for kids?" }).getByRole("radio", { name: "No" }).click();
+  await youtube.getByRole("button", { name: "Post it" }).click();
+
+  // then where its viewers leave, and what the series learns from that
+  const viewers = page.getByRole("region", { name: "Where viewers leave" });
+  await expect(viewers.getByText(/^\d+% of the views are still on after the first shot\./)).toBeVisible();
+  const chart = viewers.getByRole("img", { name: /^The share of the views still watching/ });
+  await chart.hover();
+  await expect(viewers.getByText(/^\d+% still watching at 0:\d\d$/)).toBeVisible();
+  await viewers.getByText("Shot by shot").click();
+  await expect(viewers.getByRole("row").filter({ hasText: "The keeper climbed the stairs." })).toHaveCount(1);
+  await viewers.getByRole("button", { name: "What can the next episode learn?" }).click();
+  await viewers.getByLabel(`A lesson for ${series}`).fill("Start with the storm.");
+  await page.reload(); // it was paid for: leaving the page doesn't lose it
+  await expect(viewers.getByLabel(`A lesson for ${series}`)).toHaveValue("Start with the storm.");
+  await viewers.getByRole("button", { name: "Keep it for its next episodes" }).click();
+  await expect(viewers.getByRole("status")).toContainText(`It’s in ${series}’s notes now`);
   await post.getByRole("button", { name: "Write Posting texts again" }).click();
   await page.getByRole("dialog").getByRole("button", { name: /^Write again · \$/ }).click();
   await expect(page.getByRole("dialog")).toBeHidden();
   await expect(page.getByText(/^Done, /)).toBeVisible();
   await expect(post).toBeVisible();
+
+  await page.goto("/faceless"); // what was typed over the channel's notes there learned it too
+  await expect(page.getByLabel("Notes for the writer")).toHaveValue("Sober and short.\nStart with the storm.");
+  const learned = await (await request.get(`${API}/faceless/channels/${channel.id}`)).json();
+  expect(learned.notes).toBe("Sober.\nStart with the storm.");
+
+  // a lesson that's kept while another channel is being set up stays out of that one's notes
+  const other = await (await request.post(`${API}/faceless/channels`, { data: {
+    name: `${series} other`, theme: "storytelling", style: "poster-vector", notes: "" } })).json();
+  await page.goBack(); // which asks the API again: the browser's own copies don't know the other channel
+  await viewers.getByRole("button", { name: "What can the next episode learn?" }).click();
+  await viewers.getByLabel(`A lesson for ${series}`).fill("End on the light.");
+  let go = () => {};
+  const held = new Promise<void>((done) => { go = done; });
+  await page.route(`${API}/faceless/channels/${channel.id}`, async (route) => {
+    if (route.request().method() === "PATCH") await held;
+    await route.continue();
+  });
+  const saving = page.waitForRequest((r) => r.method() === "PATCH");
+  await viewers.getByRole("button", { name: "Keep it for its next episodes" }).click();
+  await saving;
+  await page.getByRole("link", { name: "Faceless studio" }).click();
+  await page.getByLabel("Channel", { exact: true }).selectOption({ label: other.name });
+  await page.getByLabel("Notes for the writer").fill("Loud.");
+  const learnedToo = page.waitForResponse(async (r) => r.url() === `${API}/faceless/channels` && (await r.text()).includes("End on the light."));
+  go();
+  await learnedToo;
+  await expect(page.getByLabel("Notes for the writer")).toHaveValue("Loud.");
+  for (const c of [channel, other]) await request.delete(`${API}/faceless/channels/${c.id}`);
 });
 
 test("Faceless: animated clips wait until you've looked at the pictures", async ({ page }) => {
@@ -161,7 +213,7 @@ test("Faceless: what's set up is kept when you leave, each tab its own, until it
   await expect(page.getByRole("button", { name: "Back to the defaults" })).toHaveCount(0);
 });
 
-test("Faceless: a channel keeps its notes, and is renamed and deleted", async ({ page }) => {
+test("Faceless: a channel keeps its notes, and is renamed and deleted", async ({ page, request }) => {
   const name = `e2e tides ${Date.now()}`;
   await page.goto("/faceless");
   await page.getByLabel("Notes for the writer").fill("Maritime history only.");
@@ -178,11 +230,16 @@ test("Faceless: a channel keeps its notes, and is renamed and deleted", async ({
   await page.reload();
   await page.getByLabel("Channel", { exact: true }).selectOption({ label: `${name} II` });
   await expect(page.getByLabel("Notes for the writer")).toHaveValue("Maritime history only.");
+  const id = await page.getByLabel("Channel", { exact: true }).inputValue(); // changed on another device
+  await request.patch(`${API}/faceless/channels/${id}`, { data: { notes: "Start with the storm." } });
+  await page.reload();
+  await expect(page.getByLabel("Notes for the writer")).toHaveValue("Start with the storm.");
 
   await page.getByRole("button", { name: "Delete" }).click();
   await page.getByRole("button", { name: "Delete the channel" }).click();
   await expect(page.getByLabel("Channel", { exact: true })).toHaveValue("");
   await expect(page.getByRole("option", { name: `${name} II` })).toHaveCount(0);
+  await expect(page.getByLabel("Notes for the writer")).toHaveValue("Start with the storm.");
 });
 
 test("Faceless: animated clips have a size to film at, which stills don't", async ({ page }) => {

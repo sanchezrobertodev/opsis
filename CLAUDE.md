@@ -423,8 +423,9 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
   its typical size (`llm/pricing.py:TYPICAL_CALLS`) on the model Settings picks. That's in `estimate_usd` only while
   Claude is live (its charges count against the run cap), always in `live_estimate_usd`, and shown as `claude_usd` /
   `claude_live_usd`. A new Claude step needs its purpose in `TYPICAL_CALLS` and in its recipe's `claude_calls`.
-- Revising a run while a checkpoint waits updates that checkpoint's question in place; it keeps waiting. A question about
-  something being made again stays on screen but can't be answered until the new one is in.
+- Revising a run while a checkpoint waits updates that checkpoint's question in place, before the next advance, so an
+  answer given right after an edit is about the edit; it keeps waiting. A question about something being made again stays
+  on screen but can't be answered until the new one is in.
 - One take (or the posting texts) again (`POST /pipelines/{id}/steps/{key}/redo`, `engine.redo_step`): with the same words, with others (`prompt`;
   `_edited` in the step's input records the plan's, and the edit holds while the plan's stay the same), or `earlier`, the
   take before it. What a new take replaces is set aside in the step's `_was` (one back): it comes back for free when
@@ -753,8 +754,17 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
   the channel its form showed (null for a stand-in) and is refused when it would go anywhere else by now. Nothing posts by
   itself: each post is a click in `PostToYouTube` (run results and the library's viewer), filled in from the run's `post`
   step, with "made for kids" always asked and the AI label on. There's no MCP tool for it.
-- YouTube's rules for apps bind it: disconnecting revokes the permission and deletes the posts, and whatever else is stored
-  from its API has to be deleted then too, and refreshed or deleted within 30 days.
+- **Where viewers leave** (`domain/viewers.py`, `components/youtube/Viewers.tsx` on the run's page): `post.viewers` looks
+  each hour for a channel not asked for a day and saves YouTube Analytics' totals and retention curve on the post
+  (`viewers`, `viewers_at`; `viewers_note` says why it couldn't be asked). `viewers.shots` lays the curve over the cut's
+  shots, from what its assembly noted: `metadata.starts` and its lineage (`block_NN`, `narration_NN`, a film's `items`), so
+  an assembly that stops noting them loses this. The curve reads one video a request, and comes two or three days late. A
+  stand-in post gets made-up numbers. `POST /youtube/posts/{id}/lesson` asks Claude for one lesson (`faceless.lesson`),
+  which joins the channel's notes only when the user keeps it.
+- YouTube's rules for apps bind it: disconnecting revokes the permission and deletes the posts with their numbers;
+  whatever is stored from its API is refreshed or deleted within 30 days (`viewers.KEPT`), and anything else that's stored
+  from it has to be too. Figures worked out from its numbers are simple arithmetic on them alone and marked as Opsis's own,
+  and the numbers go to Claude only at the user's click, which says so.
 
 ## Library
 - `GET /assets?q=` finds files whose name, prompt, uploaded file name, tags or saved character's name (for a picture of

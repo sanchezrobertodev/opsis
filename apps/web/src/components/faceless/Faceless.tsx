@@ -53,7 +53,7 @@ export function Faceless() {
   const router = useRouter();
   const { data: catalog, error: catalogError, refetch: reloadCatalog } = useFacelessCatalog();
   const { data: registry } = useRegistry();
-  const { data: channels } = useChannels();
+  const { data: channels, isPending: channelsPending } = useChannels();
   const startRun = useStartRun();
 
   // what's set here outlives the page: a pasted script or a series' settings aren't lost by looking elsewhere
@@ -80,23 +80,26 @@ export function Faceless() {
     if (!catalog) return null;
     // a style that could pass for real footage says it isn't, unless that's switched off
     const label = catalog.styles.find((x) => x.id === style)?.lifelike ? AI_LABEL : "";
-    const all = { ...(catalog.defaults as unknown as EpisodeSettings), ai_label: label, ...edited };
+    // a channel's notes are read from it until they're typed over here: a lesson may have joined them since
+    const all = { ...(catalog.defaults as unknown as EpisodeSettings), ai_label: label,
+                  ...(channel && { notes: channel.notes }), ...edited };
     const now = (id: string) => modelFor(registry?.models ?? [], id)?.id ?? id;
     return { ...all, voice_model: now(all.voice_model), image_model: now(all.image_model),
              video_model: now(all.video_model), music_model: now(all.music_model) };
-  }, [catalog, edited, registry, style]);
+  }, [catalog, channel, edited, registry, style]);
   const voiceId = (s?.voice.voice_id as string | undefined) ?? themeInfo?.voice_id;
   const tier = (s?.voice.tier as string | undefined) ?? "standard";
 
   const patch = (p: Partial<EpisodeSettings>) => setEdited((e) => ({ ...e, ...p }));
 
   function applyChannel(c: Channel | undefined) {
+    if (!c && s) patch({ notes: s.notes }); // like its other settings, they stay on screen
     setChannelId(c?.id);
     if (!c) return;
     const defaults = c.defaults as Partial<EpisodeSettings>;
     setTheme(c.theme);
     setStyle(c.style);
-    setEdited({ ...defaults, notes: c.notes });
+    setEdited(defaults);
     setVoiceTouched(Boolean(defaults.voice?.voice_id));
   }
 
@@ -118,7 +121,7 @@ export function Faceless() {
   const notALink = links.find((l) => !WEB_LINK.test(l));
   const linkProblem = notALink ? `Not the link of a public web page: ${notALink}`
     : links.length > MAX_LINKS ? `Claude reads up to ${MAX_LINKS} links.` : null;
-  const ready = s && themeInfo && !linkProblem
+  const ready = s && themeInfo && !linkProblem && !(keptChannel && channelsPending) // its notes aren't here yet
     && (writeOwn ? script.trim().length > 20 : topic.trim().length > 2 || links.length > 0);
   const body: RunCreate | null = useMemo(() => {
     if (!ready || !s) return null;
@@ -197,8 +200,8 @@ export function Faceless() {
             onPick={(id) => applyChannel(channels?.find((c) => c.id === id))}
             current={{ theme, style, notes: s.notes, defaults: { ...s, voice: { ...s.voice, tier,
               ...(voiceTouched && voiceId ? { voice_id: voiceId } : {}) } } }}
-            onSaved={(c) => setChannelId(c.id)}
-            onDeleted={() => setChannelId(undefined)}
+            onSaved={applyChannel}
+            onDeleted={() => applyChannel(undefined)}
             onReset={theme !== THEME || style !== STYLE || voiceTouched || Object.keys(edited).length > 0 ? backToDefaults : undefined}
           />
 

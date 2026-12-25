@@ -78,6 +78,9 @@ Across every studio:
   link arrives through the free [ntfy](https://ntfy.sh) app (Settings > General).
 - **It posts to your YouTube channel.** Once you've looked over the title, the description and who can see it, a finished
   video goes up, now or at a time you pick, through a free Google client of your own (Settings > YouTube).
+- **It shows where viewers leave.** A few days later, the run's page draws how many are still watching over the shots they
+  were watching, and names the one that loses the most. For a series, Claude can turn that into a lesson for the next
+  episodes, kept only if you agree with it.
 - **Characters stay themselves.** A saved character's pictures attach to any prompt that mentions them; models that
   take a LoRA load the identity trained for them instead (FLUX 3 Klein's). A look (`@maya:winter`)
   attaches that outfit's pictures first, and a cast (`@crew`) shares the reference slots among its characters. Claude

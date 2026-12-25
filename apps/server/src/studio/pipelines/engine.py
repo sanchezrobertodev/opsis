@@ -723,14 +723,19 @@ async def revise_run(session: AsyncSession, run: PipelineRun, new_input: dict[st
     old, new = _input_digest(run.input), _input_digest(new_input)
     try:
         settled, reg = settled_outputs(steps), get_registry()
-        before, after = [{sp.key: sp.digest() for sp in recipe.plan(recipe.Input.model_validate(i), settled, reg)}
+        before, after = [{sp.key: sp for sp in recipe.plan(recipe.Input.model_validate(i), settled, reg)}
                          for i in (run.input, new_input)]
     except Exception:  # an unknown recipe, or an input that can't be planned any more: the next advance says so
         before, after = {}, {}
     for key, st in steps.items():
+        if key not in after:
+            continue
         # a step being run holds its row (an ffmpeg op, a rewording): leave it, rather than wait here for it
         busy = st.status == StepStatus.running and (st.kind != StepKind.generate or "_reword" in st.input)
-        if not busy and st.input.get("_run") == old and key in before and before[key] == after.get(key):
+        if st.status == StepStatus.waiting:  # it can be answered before the next advance: ask about the new input now
+            _apply_spec(st, after[key], st.sort, new)
+        elif (not busy and st.input.get("_run") == old and key in before
+              and before[key].digest() == after[key].digest()):
             st.input = {**st.input, "_run": new}
     run.input = new_input
     if run.status in RUN_DONE:  # its output stays until there's a new one: the video there is until then

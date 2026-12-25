@@ -25,6 +25,7 @@ from studio import youtube
 from studio.config import get_settings
 from studio.db.models import Asset, Post, PostStatus, User
 from studio.db.session import session_scope
+from studio.domain import viewers
 from studio.media.ffmpeg import ffmpeg
 from studio.storage.local import get_storage
 
@@ -42,13 +43,14 @@ async def advance(post_id: uuid.UUID) -> float | None:
         post = await s.get(Post, post_id, with_for_update=True)
         if post is None or post.status not in GOING:
             return None
+        asset = await s.get_one(Asset, post.asset_id)
         if post.mock:
             if post.status == PostStatus.processing:
                 post.status = PostStatus.posted
+                post.viewers, post.viewers_at = viewers.stand_in((asset.duration_ms or 0) / 1000), datetime.now(UTC)
                 return None
             post.status, post.sent, post.youtube_id = PostStatus.processing, post.size, f"mock-{post.id.hex[-6:]}"
             return get_settings().mock_run_seconds
-        asset = await s.get_one(Asset, post.asset_id)
         cover = await s.get(Asset, post.cover_asset_id) if post.cover_asset_id else None
     try:
         async with session_scope() as s:

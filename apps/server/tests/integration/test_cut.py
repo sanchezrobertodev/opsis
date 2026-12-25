@@ -13,6 +13,7 @@ from test_pipelines import drain, get, start
 from studio.api.main import app as api
 from studio.db.models import Asset
 from studio.db.session import session_scope
+from studio.domain import viewers
 from studio.media.ffmpeg import ffmpeg, probe
 from studio.media.timeline import FPS, plan
 from studio.storage.local import get_storage
@@ -104,6 +105,13 @@ async def test_the_export_has_the_planned_length_order_and_tracks(client, in_mem
     for got, want in zip(colors, [CARD, RED, GREEN, LATER, BLUE], strict=True):
         assert near(got, want), (got, want)
     assert film_asset.metadata_["starts"] == [seg.start for seg in expected.segments]
+
+    # what its viewers are followed over once it's posted
+    async with session_scope() as s:
+        made = await viewers.shots(s, film_asset)
+    assert [str(shot.picture.id) if shot.picture else shot.said for shot in made] == [
+        "Act one", red["id"], green["id"], "Later", blue["id"]]
+    assert [shot.start for shot in made] == [seg.start / FPS for seg in expected.segments]
 
 
 async def test_a_film_with_subtitles_comes_clean_too_and_with_a_captions_file(client, in_memory_queue, tmp_path):

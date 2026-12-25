@@ -3,9 +3,10 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 from enum import StrEnum
+from typing import Any
 
 from sqlalchemy import BigInteger, ForeignKey, String, Text
-from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from studio.db.base import Base, IdMixin, TimestampMixin
@@ -46,3 +47,9 @@ class Post(IdMixin, TimestampMixin, Base):
     tries: Mapped[int] = mapped_column(default=0)  # in a row without an answer
     youtube_id: Mapped[str | None] = mapped_column(String(40))
     note: Mapped[str | None] = mapped_column(Text)  # why it failed, or what a posted one still needs
+
+    # studio/domain/viewers.py: what YouTube says of its viewers (youtube.Channel.viewers), when it last said so, and why
+    # it couldn't be asked since
+    viewers: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+    viewers_at: Mapped[datetime | None]
+    viewers_note: Mapped[str | None] = mapped_column(Text)
