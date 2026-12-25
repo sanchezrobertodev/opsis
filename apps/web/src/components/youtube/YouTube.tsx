@@ -27,7 +27,8 @@ export function YouTube() {
   });
   const connect = useMutation({
     mutationFn: (body: { code: string; state: string }) => unwrap(api.POST("/youtube/connect", { body })),
-    onSuccess: (now) => {
+    onSuccess: async (now) => {
+      await qc.cancelQueries({ queryKey: ["youtube"] }); // the page's own question may still be out, from before
       qc.setQueryData(["youtube"], now);
       toast(`Connected to ${now.channel}`);
     },

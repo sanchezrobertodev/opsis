@@ -13,8 +13,19 @@ test("YouTube: what Google sends back connects the channel once and leaves the a
     sent.push(route.request().postDataJSON());
     return route.fulfill({ json: CHANNEL });
   });
+  // what the page asked before that is answered after it, and still knows of no channel
+  const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
+  let answered = false;
+  await page.route(`${API}/youtube`, async (route) => {
+    const before = await route.fetch();
+    await pause(500);
+    await route.fulfill({ response: before }).catch(() => {}); // the page gave up on it
+    await pause(200);
+    answered = true;
+  }, { times: 1 });
   await page.goto("/settings/youtube?state=xyz&code=4%2Fabc&scope=youtube.upload");
-  await expect(page.getByText("Griffin Tales", { exact: true })).toBeVisible();
+  await expect.poll(() => answered).toBe(true);
+  await expect(page.getByText("Griffin Tales", { exact: true })).toBeVisible({ timeout: 1000 });
   await expect(page).toHaveURL(/\/settings\/youtube$/);
   expect(sent).toEqual([{ code: "4/abc", state: "xyz" }]);
 
