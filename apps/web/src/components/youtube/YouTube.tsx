@@ -134,7 +134,8 @@ export function YouTube() {
         <a href={TERMS} target="_blank" rel="noreferrer" className={LINK}>YouTube’s Terms of Service</a>;{" "}
         <a href="https://www.google.com/policies/privacy" target="_blank" rel="noreferrer" className={LINK}>Google’s Privacy Policy</a> says
         what Google keeps. What Opsis keeps stays on this server: the permission, encrypted, your channel’s name, what was posted from
-        here and how it’s watched. Disconnecting deletes it all. You can also take the permission back on{" "}
+        here and how it’s watched. Claude is shown how a video did only when you ask it for a lesson. Disconnecting deletes it all.
+        You can also take the permission back on{" "}
         <a href="https://security.google.com/settings/security/permissions" target="_blank" rel="noreferrer" className={LINK}>Google’s page</a>.
       </p>
     </section>

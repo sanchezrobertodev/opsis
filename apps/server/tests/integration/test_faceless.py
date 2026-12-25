@@ -97,7 +97,8 @@ async def test_stills_episode_from_a_topic(client, in_memory_queue):
 
     # once it's posted, its viewers are followed over the shots the cut was made of
     posted = await client.post("/youtube/posts", json={"asset_id": out["asset_id"], "title": "The last lamp",
-                                                       "privacy": "private", "made_for_kids": False, "synthetic": True})
+                                                       "privacy": "private", "made_for_kids": False, "synthetic": True,
+                                                       "channel": None})
     await drain(in_memory_queue)
     seen = (await client.get(f"/youtube/posts/{posted.json()['id']}/viewers")).json()
     assert [shot["said"] for shot in seen["shots"]] == [b["narration"] for b in blocks] and seen["mock"]

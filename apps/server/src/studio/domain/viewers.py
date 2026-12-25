@@ -1,7 +1,8 @@
 """Where a posted video's viewers leave: what YouTube says of them, read once a day, over the shots of the video's cut.
 
-YouTube's rules let the studio keep the numbers for 30 days unless it reads them again
-(https://developers.google.com/youtube/terms/developer-policies, read 2026-12-25), so those it can't read again go.
+YouTube wants it checked every 30 days that the studio may still have the numbers, so those it can't read again for that
+long go; and figures worked out from its numbers have to be marked as the studio's own
+(https://developers.google.com/youtube/terms/developer-policies, III.E.4, read 2026-12-25).
 """
 
 from __future__ import annotations

@@ -23,7 +23,8 @@ const percent = (share: number) => `${Math.round(share * 100)}%`;
 /** How a run's video is watched on YouTube: which of its shots lose viewers, and what its channel can learn from that. */
 export function Viewers({ run, video }: { run: Run; video: Asset }) {
   const id = useId();
-  const post = usePosts(video.id).data?.find((p) => p.status === "posted");
+  const posted = usePosts(video.id).data?.filter((p) => p.status === "posted");
+  const post = posted?.find((p) => !p.mock) ?? posted?.at(0); // a stand-in made since has nothing to say of the real one
   const { data: seen, error, refetch } = useQuery({
     queryKey: ["posts", video.id, "viewers", post?.id],
     queryFn: () => unwrap(api.GET("/youtube/posts/{post_id}/viewers", { params: { path: { post_id: post!.id } } })),
@@ -74,6 +75,9 @@ export function Viewers({ run, video }: { run: Run; video: Asset }) {
                 It keeps its viewers better than {percent(seen.better_than)} of the YouTube videos of its length.
               </span>
             )}
+          </p>
+          <p className="mt-1.5 text-2xs text-faint">
+            The curve and the totals are YouTube’s. What each shot loses and how it compares, Opsis works out from them.
           </p>
           {shots.length > 0 && <Shots shots={shots} />}
           {shots.length > 0 && typeof run.input.channel_id === "string" && (
@@ -226,7 +230,7 @@ function Lesson({ postId, channelId }: { postId: string; channelId: string }) {
         <Button size="sm" disabled={ask.isPending} onClick={() => ask.mutate()}>
           {ask.isPending ? "Asking Claude…" : "What can the next episode learn?"}
         </Button>
-        <span className="text-2xs text-faint">Asks {claude.text}.</span>
+        <span className="text-2xs text-faint">Sends these numbers and each shot’s words to {claude.text}.</span>
       </div>
     );
   }

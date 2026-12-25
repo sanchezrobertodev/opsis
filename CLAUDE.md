@@ -762,7 +762,8 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
   which joins the channel's notes only when the user keeps it.
 - YouTube's rules for apps bind it: disconnecting revokes the permission and deletes the posts with their numbers;
   whatever is stored from its API is refreshed or deleted within 30 days (`viewers.KEPT`), and anything else that's stored
-  from it has to be too.
+  from it has to be too. Figures worked out from its numbers are simple arithmetic on them alone and marked as Opsis's own,
+  and the numbers go to Claude only at the user's click, which says so.
 
 ## Library
 - `GET /assets?q=` finds files whose name, prompt, uploaded file name, tags or saved character's name (for a picture of
