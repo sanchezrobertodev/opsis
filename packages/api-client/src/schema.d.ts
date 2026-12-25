@@ -4084,6 +4084,11 @@ export interface components {
             /** Cover Asset Id */
             cover_asset_id?: string | null;
             /**
+             * Channel
+             * @description Where the form said it goes: the connected channel's name, or null for a stand-in
+             */
+            channel: string | null;
+            /**
              * Again
              * @description Post it even though it was posted before
              * @default false
@@ -9479,7 +9484,7 @@ export interface operations {
                     "application/json": components["schemas"]["PostOut"];
                 };
             };
-            /** @description Not connected, or it was posted before */
+            /** @description Not connected, posted before, or it would go somewhere else now */
             409: {
                 headers: {
                     [name: string]: unknown;

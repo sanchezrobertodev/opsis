@@ -88,7 +88,12 @@ async def _upload(yt: youtube.Channel, post: Post, asset: Asset) -> float | None
             piece = await f.read(youtube.PIECE)
             if not await _sending(post.id, at + len(piece), moved):
                 return None  # stopped meanwhile
-            have = await yt.send(address, piece, at=at, size=post.size)
+            try:
+                have = await yt.send(address, piece, at=at, size=post.size)
+            except youtube.YouTubeError as exc:
+                if type(exc) is youtube.YouTubeError and not exc.again:  # refused, so this piece isn't there
+                    await _sending(post.id, at, moved)
+                raise
             if isinstance(have, int) and have <= at:
                 raise youtube.YouTubeError("YouTube isn't taking the file in", again=True)
             at, moved = have, True
@@ -169,7 +174,7 @@ async def _stumble(post_id: uuid.UUID, exc: youtube.YouTubeError) -> float | Non
         post.session_url = None
         if post.status == PostStatus.processing:
             post.status, post.note = PostStatus.posted, f"it's on YouTube, but the studio can't follow it there: {exc}"
-        elif there and (exc.again or gone):
+        elif there:
             post.status = PostStatus.unknown
             post.note = "YouTube never said whether it got all of it; look in YouTube Studio before you post it again"
         else:

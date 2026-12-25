@@ -747,9 +747,10 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
 - A post is a `posts` row (`domain/posts.py`: uploading -> processing -> posted, failed, canceled or unknown), moved on by
   `post.advance` a stretch at a time and woken by the reaper. **A video is never sent twice:** the address YouTube gives for
   the file is saved before any of it goes there, and after a lost connection the address is asked how much arrived. When all
-  of it may have arrived and the address no longer says, the post is `unknown` and only the user posts it again; so is one
-  that was on its way when a restored backup was made.
-- Only `live` posts for real; in mock and mixed a post is a stand-in (`mock`) that never contacts Google. Nothing posts by
+  of it may have arrived and the address can't say (it's gone, or the permission is), the post is `unknown` and only the
+  user posts it again; so is one that was on its way when a restored backup was made.
+- Only `live` posts for real; in mock and mixed a post is a stand-in (`mock`) that never contacts Google. A request names
+  the channel its form showed (null for a stand-in) and is refused when it would go anywhere else by now. Nothing posts by
   itself: each post is a click in `PostToYouTube` (run results and the library's viewer), filled in from the run's `post`
   step, with "made for kids" always asked and the AI label on. There's no MCP tool for it.
 - YouTube's rules for apps bind it: disconnecting revokes the permission and deletes the posts, and whatever else is stored

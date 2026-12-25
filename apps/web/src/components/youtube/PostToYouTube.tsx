@@ -19,8 +19,8 @@ type Seen = keyof typeof SEEN;
 export function PostToYouTube({ asset }: { asset: Asset }) {
   const [open, setOpen] = useState(false);
   const touchedRef = useRef(false);
-  const { data: posts } = usePosts(asset.id);
-  const last = posts?.[0];
+  const { data: posts = [] } = usePosts(asset.id);
+  const last = posts.find((p) => !p.mock) ?? posts.at(0); // a stand-in made since says nothing of the one that's up
   const close = () => { touchedRef.current = false; setOpen(false); };
   return (
     <>
@@ -31,7 +31,7 @@ export function PostToYouTube({ asset }: { asset: Asset }) {
       {last && <State post={last} />}
       <Dialog open={open} onClose={close} title="Post to YouTube" wide
               keepOpen={() => touchedRef.current && !window.confirm("Close without posting it?")}>
-        <Ready asset={asset} last={last} touchedRef={touchedRef} onDone={close} />
+        <Ready asset={asset} posts={posts} last={last} touchedRef={touchedRef} onDone={close} />
       </Dialog>
     </>
   );
@@ -67,7 +67,9 @@ function State({ post }: { post: Post }) {
 }
 
 /** The form, once what it starts from is here: the channel, and what the video's run wrote to post it with. */
-function Ready({ asset, last, touchedRef, onDone }: { asset: Asset; last?: Post; touchedRef: React.RefObject<boolean>; onDone: () => void }) {
+function Ready({ asset, posts, last, touchedRef, onDone }: {
+  asset: Asset; posts: Post[]; last?: Post; touchedRef: React.RefObject<boolean>; onDone: () => void;
+}) {
   const youtube = useYouTube();
   const madeBy = (asset.metadata as { pipeline_run_id?: string } | null)?.pipeline_run_id;
   const run = useRun(madeBy);
@@ -82,14 +84,15 @@ function Ready({ asset, last, touchedRef, onDone }: { asset: Asset; last?: Post;
     );
   }
   const step = run.data?.steps.find((s) => s.key === "post" && s.status === "succeeded");
-  return <Form asset={asset} last={last} written={(step?.output ?? {}) as Written} thumbnail={run.data?.files.thumbnail}
-               channel={youtube.data.live ? youtube.data.channel : null} touchedRef={touchedRef} onDone={onDone} />;
+  return <Form asset={asset} posts={posts} last={last} written={(step?.output ?? {}) as Written}
+               thumbnail={run.data?.files.thumbnail} channel={youtube.data.live ? youtube.data.channel : null}
+               touchedRef={touchedRef} onDone={onDone} />;
 }
 
 type Written = { titles?: string[]; description?: string; hashtags?: string[] };
 
-function Form({ asset, last, written, thumbnail, channel, touchedRef, onDone }: {
-  asset: Asset; last?: Post; written: Written; thumbnail?: Asset; channel: string | null;
+function Form({ asset, posts, last, written, thumbnail, channel, touchedRef, onDone }: {
+  asset: Asset; posts: Post[]; last?: Post; written: Written; thumbnail?: Asset; channel: string | null;
   touchedRef: React.RefObject<boolean>; onDone: () => void;
 }) {
   const qc = useQueryClient();
@@ -106,19 +109,23 @@ function Form({ asset, last, written, thumbnail, channel, touchedRef, onDone }: 
   const [cover, setCover] = useState(true);
 
   // one that's up already, or may be: posting makes another
-  const there = last && !last.mock && ["processing", "posted", "unknown"].includes(last.status);
+  const there = channel ? posts.find((p) => !p.mock && ["processing", "posted", "unknown"].includes(p.status)) : undefined;
   const post = useMutation({
     mutationFn: () => unwrap(api.POST("/youtube/posts", { body: {
       asset_id: asset.id, title: title.trim(), description, tags: tagsOf(tags), made_for_kids: kids!, synthetic,
       privacy: seen === "later" ? "private" : seen, publish_at: seen === "later" ? new Date(when).toISOString() : null,
-      cover_asset_id: cover && thumbnail ? thumbnail.id : null, again: Boolean(last),
+      cover_asset_id: cover && thumbnail ? thumbnail.id : null, channel, again: Boolean(there),
     } })),
     onSuccess: (made) => {
       qc.setQueryData<Post[]>(["posts", asset.id], (old) => [made, ...(old ?? [])]);
       toast(made.mock ? "Made a stand-in: nothing went to YouTube" : "It’s on its way to YouTube. You can close this page");
       onDone();
     },
-    onError: (e) => toast.error(e instanceof Error ? e.message : "Couldn’t post it"),
+    onError: (e) => {
+      toast.error(e instanceof Error ? e.message : "Couldn’t post it");
+      void qc.invalidateQueries({ queryKey: ["youtube"] }); // the form may be behind: say where it goes now
+      void qc.invalidateQueries({ queryKey: ["posts", asset.id] });
+    },
   });
 
   const over = bytes(description) - DESCRIPTION_BYTES;
@@ -130,7 +137,7 @@ function Form({ asset, last, written, thumbnail, channel, touchedRef, onDone }: 
           onSubmit={(e) => { e.preventDefault(); if (!missing) post.mutate(); }}>
       {there && (
         <p className="text-tungsten">
-          {last.status === "unknown" ? "It may be on YouTube already: look in YouTube Studio first. " : "It’s on YouTube already. "}
+          {there.status === "unknown" ? "It may be on YouTube already: look in YouTube Studio first. " : "It’s on YouTube already. "}
           Posting it again makes a second video there.
         </p>
       )}

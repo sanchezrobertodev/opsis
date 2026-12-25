@@ -47,6 +47,7 @@ class PostIn(ApiModel):
     made_for_kids: bool
     synthetic: bool = Field(description="Show YouTube's label for realistic pictures made with AI")
     cover_asset_id: uuid.UUID | None = None
+    channel: str | None = Field(description="Where the form said it goes: the connected channel's name, or null for a stand-in")
     again: bool = Field(False, description="Post it even though it was posted before")
 
     # YouTube's own limits (read 2026-12-25), refused here before any of the file goes
@@ -169,7 +170,7 @@ async def list_posts(asset_id: uuid.UUID, session: AsyncSession = Depends(get_se
 
 
 @router.post("/posts", response_model=PostOut, status_code=201,
-             responses={409: {"description": "Not connected, or it was posted before"}})
+             responses={409: {"description": "Not connected, posted before, or it would go somewhere else now"}})
 async def create_post(body: PostIn, session: AsyncSession = Depends(get_session),
                       user: User = Depends(current_user)) -> PostOut:
     """Send a finished video to your channel. The worker does it, so the page can be closed."""
@@ -177,21 +178,26 @@ async def create_post(body: PostIn, session: AsyncSession = Depends(get_session)
     asset = await _asset(session, user, body.asset_id, AssetKind.video, lock=True)
     cover = await _asset(session, user, body.cover_asset_id, AssetKind.image) if body.cover_asset_id else None
     live = await _live(session, user)
-    if live and youtube.channel_of(user) is None:
+    goes_to = (youtube.channel_of(user) or {}).get("title") if live else None
+    if live and goes_to is None:
         raise HTTPException(409, str(youtube.NotConnected()))
+    if body.channel != goes_to:  # Generation or the channel was switched in another tab since the form was read
+        raise HTTPException(409, f"it would go to {goes_to} on YouTube now; look it over, then post it again" if goes_to
+                            else "Generation isn't live any more, so nothing would go to YouTube")
     before = await session.scalar(select(Post.status).where(
         Post.asset_id == asset.id, Post.mock == (not live),
         Post.status.not_in([PostStatus.failed, PostStatus.canceled])).order_by(Post.created_at.desc()).limit(1))
     if before == PostStatus.uploading:
         raise HTTPException(409, "it's already on its way to YouTube")
-    if before and not body.again:
+    if live and before and not body.again:
         raise HTTPException(409, "it may be on YouTube already" if before == PostStatus.unknown
                             else "it's already on YouTube")
     file = get_storage().path_for(asset.storage_key)
     if not file.exists():
         raise HTTPException(409, "its file is missing from the disk")
     post = Post(user_id=user.id, asset_id=asset.id, cover_asset_id=cover.id if cover else None, mock=not live,
-                size=file.stat().st_size, sent=0, tries=0, **body.model_dump(exclude={"asset_id", "cover_asset_id", "again"}))
+                size=file.stat().st_size, sent=0, tries=0, 
+                **body.model_dump(exclude={"asset_id", "cover_asset_id", "channel", "again"}))
     session.add(post)
     await session.commit()
     await defer_post(post.id)
