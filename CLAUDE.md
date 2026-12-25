@@ -807,8 +807,9 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
   A `grade` on a shot and one on the film (four sliders, -1 to 1) make one matrix (`web/src/lib/grade.ts`), drawn with
   `feColorMatrix` and exported as a LUT (`timeline.write_cube`); `matchGrade` sets a shot's sliders to look like another.
 - A film's subtitles (`cut.subtitles`: off, burn, file) are what its speech says (`cinema/subtitles.py`: each recording's
-  word times, or a shot's own lines spread over it; `POST /projects/{id}/subtitles` for the preview). Burned in, the
-  export is that film with the clean one and the `.srt` beside it (`files.master`, `files.captions`).
+  word times, or a shot's own lines spread over it, up only while heard; `POST /projects/{id}/subtitles` for the
+  preview). Burned in, the export is that film with the clean one and the `.srt` beside it (`files.master`,
+  `files.captions`).
 - More takes from a take: `cinema_scene` films a scene's shots in one multi-shot call and `split_shots` cuts it back
   into a take per shot; `cinema_extend` continues a take from its last frame (`after`) or draws a frame from a moment
   earlier and animates it into the take's first frame (`before`, needs a start+end-frame mode), then `join_takes`;
@@ -820,9 +821,10 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
   is how the takes list finds them and shows what each was made from. The film's header lists its runs that are
   rendering or waiting for an answer, which is given there (`RunDetail.tsx:RunAsks`).
 - `cinema_finish` makes drafts (Kling 4.5 at 480p) in full, each a new take of its shot, and says lines lip-synced onto
-  a draft over the finished clip again. The shot's panel and the cut offer it for the drafts that are picked
-  (`FinishDrafts.tsx`, `lib/drafts.ts:inFull`) and then put the finished takes in their places. A size the film's
-  model doesn't make is filmed at the nearest one it does (`recipes/common.py:fit_size`, `lib/studioKinds.ts:fitSize`).
+  a draft over the finished clip again (shots with other lines over one draft share the clip it became). The shot's panel
+  and the cut offer it for the drafts that are picked (`FinishDrafts.tsx`, `lib/drafts.ts:inFull`) and then put the
+  finished takes in their places. A size the film's model doesn't make is filmed at the nearest one it does
+  (`recipes/common.py:fit_size`, `lib/studioKinds.ts:fitSize`).
 - A shot's frames and take can be any picture or clip of yours: "From library" on its three lists, or "Clip from library"
   in the cut, which adds a shot for it (`lib/cinema.ts:addOwn`). The takes list knows only what the film made, so the
   editor lists the rest itself: `lib/cut.ts:withPicks` puts a stand-in take ahead of the shot's own. The export has the

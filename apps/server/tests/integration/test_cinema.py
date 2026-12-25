@@ -437,6 +437,37 @@ async def test_a_films_drafts_are_finished_as_new_takes(client, in_memory_queue)
     assert "one take of a shot at a time" in await refused(body["takes"][0], body["takes"][0])
 
 
+async def test_shots_that_say_other_lines_over_one_draft_share_its_finish(client, in_memory_queue):
+    p = await new_project(client)
+    pid = p["id"]
+    film = {"project_id": pid, "model_id": "kling-4.5", "takes": 1, "params": {"resolution": "480p"}}
+    shot = {"prompt": "Nova turns from the window", "duration": 3}
+    run = await start(client, "cinema_takes", **film, shots=[{"key": "sone", **shot}])
+    await drain(in_memory_queue)
+    (draft,) = (await get(client, run["id"]))["output"]["takes"]["sone"]
+    run = await start(client, "cinema_takes", **film, shots=[
+        {"key": key, **shot, "take_asset_id": draft, "direction": {"dialogue": [line]}}
+        for key, line in zip(("stwo", "sthree"), DIALOGUE, strict=True)])
+    await drain(in_memory_queue)
+    spoken = [{"shot_key": k, "take_asset_id": v[0]} for k, v in (await get(client, run["id"]))["output"]["takes"].items()]
+
+    body = {"project_id": pid, "takes": [*spoken, {"shot_key": "sone", "take_asset_id": draft}]}
+    for takes in (spoken, body["takes"]):  # one finish and two lip syncs, whether or not a shot plays the draft itself
+        est = (await client.post("/pipelines/estimate", json={
+            "recipe": "cinema_finish", "input": {**body, "takes": takes}})).json()
+        assert est["generations"] == 3, est
+    run = await start(client, "cinema_finish", **body)
+    await drain(in_memory_queue)
+    run = await get(client, run["id"])
+    assert run["status"] == "succeeded" and {s["key"]: s["status"] for s in run["steps"]} == {
+        "finish[sone]": "succeeded", "lip[stwo:1]": "succeeded", "lip[sthree:1]": "succeeded"}, run["error"]
+    full = (await made_by(client, pid, "sone"))["finish"]
+    assert full["parent_asset_id"] == draft and run["output"]["takes"]["sone"] == [full["asset"]["id"]]
+    for t in spoken:
+        new = (await made_by(client, pid, t["shot_key"]))["lipsync"]
+        assert new["parent_asset_id"] == full["asset"]["id"] and run["output"]["takes"][t["shot_key"]] == [new["asset"]["id"]]
+
+
 async def test_one_moment_of_a_take_changes_and_the_rest_stays(client, in_memory_queue):
     p = await new_project(client)
     pid = p["id"]

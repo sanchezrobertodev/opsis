@@ -3,6 +3,7 @@ export writes, so neither listens to the film."""
 
 from __future__ import annotations
 
+import itertools
 import math
 import uuid
 
@@ -42,8 +43,14 @@ async def film_cues(session: AsyncSession, user_id: uuid.UUID, speech: list[Spok
             untimed += not words
         end = s.trim_in + s.length if s.length else math.inf
         heard = [w for w in words if s.trim_in <= (w["start"] + w["end"]) / 2 < end]
-        out += cues(place_words([heard], [s.start - s.trim_in]), max_chars=film_look(tall).max_chars)
-    return sorted(out, key=lambda c: c.start), untimed
+        told = cues(place_words([heard], [s.start - s.trim_in]), max_chars=film_look(tall).max_chars)
+        for c in told:  # a word cut through, or a caption held past its last one, doesn't show over the shots around it
+            c.start, c.end = max(c.start, s.start), min(c.end, s.start + (s.length or math.inf))
+        out += told
+    out.sort(key=lambda c: c.start)
+    for a, b in itertools.pairwise(out):  # held only until the next one, whoever says it
+        a.end = min(a.end, max(b.start, a.words[-1]["end"]))
+    return out, untimed
 
 
 async def _words(session: AsyncSession, user_id: uuid.UUID, asset_id: uuid.UUID) -> list[Word]:

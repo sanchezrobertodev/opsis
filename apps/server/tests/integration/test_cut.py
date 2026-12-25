@@ -132,7 +132,7 @@ async def test_a_film_with_subtitles_comes_clean_too_and_with_a_captions_file(cl
     said = " ".join(c["text"].replace("\n", " ") for c in told["cues"])
     assert said.startswith("The lamp has burned for forty years. Nobody knows who") and "why" not in said
     assert said.endswith("Is anyone up there?")
-    assert told["cues"][0]["start"] == 1.0 and told["cues"][-1]["start"] == 6.0 and told["cues"][-2]["end"] <= 5.5
+    assert told["cues"][0]["start"] == 1.0 and told["cues"][-1]["start"] == 6.0 and told["cues"][-2]["end"] <= 5.0
     assert all(len(row) <= 42 for c in told["cues"] for row in c["text"].split("\n"))
     # a take cut in two says half of its line in each part
     line = "One two three four, five six seven eight."
@@ -140,6 +140,18 @@ async def test_a_film_with_subtitles_comes_clean_too_and_with_a_captions_file(cl
     cut_up = (await client.post(f"/projects/{p['id']}/subtitles", json={"speech": halves})).json()["cues"]
     first, second = (" ".join(c["text"].replace("\n", " ") for c in cut_up if (c["start"] < 4) == early) for early in (True, False))
     assert f"{first} {second}" == line and len(first.split()) in (3, 4, 5), (first, second)
+
+    async def shown(*speech: dict) -> list[tuple[float, float]]:
+        told = (await client.post(f"/projects/{p['id']}/subtitles", json={"speech": speech})).json()["cues"]
+        return [(c["start"], c["end"]) for c in told]
+
+    # a word cut through at both ends doesn't show over the shots around it
+    fog = {"lines": ["Fog."], "take_length": 1, "start": 5}
+    assert await shown({**fog, "trim_in": 0.2, "length": 0.6}) == [(5, 5.6)]
+    # one that's heard whole stays up a moment longer, until another's line comes
+    assert await shown(fog) == [(5, 6.4)]
+    assert await shown(fog, {**fog, "start": 6.2}) == [(5, 6.2), (6.2, 7.6)]
+    assert await shown(fog, {**fog, "start": 5.5}) == [(5, 6), (5.5, 6.9)]  # both talk at once
     phone = (await client.post(f"/projects/{p['id']}/subtitles", json={"speech": speech, "tall": True})).json()
     assert all(len(row) <= 30 for c in phone["cues"] for row in c["text"].split("\n"))
 

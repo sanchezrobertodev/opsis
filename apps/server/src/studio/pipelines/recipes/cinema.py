@@ -734,7 +734,7 @@ class CinemaFinishRecipe(Recipe):
         for t in inp.takes:
             mode, label = self._mode(t, reg), called(t.prompt)
             assert mode is not None and t.model_id is not None
-            if t.finished_asset_id is None:
+            if t.finished_asset_id is None and self._finish(inp, t) == finish_key(t.shot_key):
                 out.append(PlannedJob(t.model_id, mode.id, {}, ("draft",), media=(("draft", str(t.draft_asset_id)),),
                                       key=t.shot_key, label=label))
             if lip := t.lipsync:
@@ -748,30 +748,37 @@ class CinemaFinishRecipe(Recipe):
         for t in inp.takes:
             mode, tags = self._mode(t, reg), {"project_id": str(inp.project_id), "shot_key": t.shot_key}
             assert mode is not None
+            finish = self._finish(inp, t)
             # sent without words: they're the draft's, so a refused one can't be worded anew and paid for again
-            if t.finished_asset_id is None:
-                specs.append(StepSpec(finish_key(t.shot_key), StepKind.generate, f"Finish: {t.prompt[:60]}", {
+            if t.finished_asset_id is None and finish == finish_key(t.shot_key):
+                specs.append(StepSpec(finish, StepKind.generate, f"Finish: {t.prompt[:60]}", {
                     "model_id": t.model_id, "mode": mode.id, "prompt": "", "params": {},
                     "media": [{"role": "draft", "asset_id": str(t.draft_asset_id)}], **tags}, optional=True))
-            full = self._full(t, settled)
+            full = self._full(inp, t, settled)
             if (lip := t.lipsync) and full is not None:
                 specs.append(StepSpec(lip_key(t.shot_key, 1), StepKind.generate, f"{t.shot_key}: lip sync", {
                     "model_id": lip["model_id"], "mode": lip["mode"], "prompt": "", "params": lip["params"],
                     "media": [{"role": "input_video", "asset_id": full},
                               {"role": "input_audio", "asset_id": lip["audio"]}], **tags},
-                    () if t.finished_asset_id else (finish_key(t.shot_key),), optional=True))
+                    () if t.finished_asset_id else (finish,), optional=True))
         return specs
 
     @staticmethod
-    def _full(t: DraftTake, settled: Settled) -> str | None:
+    def _finish(inp: CinemaFinishInput, t: DraftTake) -> str:
+        """The step that finishes a take's draft: one for all the shots that say other lines over it. The clip is a take of
+        the shot that plays the draft itself, else of the first."""
+        same = [o for o in inp.takes if o.draft_asset_id == t.draft_asset_id]
+        return finish_key(min(same, key=lambda o: o.lipsync is not None).shot_key)
+
+    def _full(self, inp: CinemaFinishInput, t: DraftTake, settled: Settled) -> str | None:
         """The clip in full: made before this run, or by it."""
-        done = ok(settled, finish_key(t.shot_key))
+        done = ok(settled, self._finish(inp, t))
         return str(t.finished_asset_id) if t.finished_asset_id else done["asset_id"] if done else None
 
     def result(self, inp: CinemaFinishInput, settled: Settled) -> dict[str, Any] | None:
         out: dict[str, list[str]] = {}
         for t in inp.takes:
-            last = lip_key(t.shot_key, 1) if t.lipsync and self._full(t, settled) else finish_key(t.shot_key)
+            last = lip_key(t.shot_key, 1) if t.lipsync and self._full(inp, t, settled) else self._finish(inp, t)
             if last not in settled:
                 return None
             done = ok(settled, last)
