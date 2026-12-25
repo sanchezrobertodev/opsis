@@ -64,6 +64,33 @@ test("a running take can be canceled", async ({ page }) => {
   await expect(take.getByText("Canceled")).toBeVisible();
 });
 
+test("a take that's checked again counts as rendering", async ({ page, request }) => {
+  const prompt = `e2e: lost on the way [[mock:ambiguous]] ${Date.now()}`;
+  await generate(page, prompt);
+  const find = async () => (await (await request.get(`${API}/generations?output_type=video&limit=20`)).json()).items
+    .find((g: { request: { prompt: string } }) => g.request.prompt === prompt);
+  await expect.poll(async () => (await find())?.status).toBe("unknown");
+  const { id } = await find();
+
+  // the mock has no job to ask about again, so what the server says then is played here
+  let say!: (event: string) => void;
+  const said = new Promise<string>((r) => { say = r; });
+  let streams = 0;
+  await page.route(`${API}/events/stream`, async (r) => {
+    if (!streams++) await r.fulfill({ contentType: "text/event-stream", body: await said }); // a second one is left waiting
+  });
+  let rendering: object[] = [];
+  await page.route(/\/generations\?.*status=active/, (r) => r.fulfill({ json: { items: rendering, next_cursor: null } }));
+  await page.reload();
+  await expect(page.getByRole("article").filter({ hasText: prompt })).toBeVisible();
+  const count = page.getByTitle("Generations rendering now");
+  await expect(count).toHaveCount(0);
+  rendering = [{ id, status: "in_progress", created_at: "2026-12-25T00:00:00Z" }];
+  say(`data: ${JSON.stringify({ id: 1, topic: "generation", type: "generation.in_progress", subject_id: id, payload: { status: "in_progress" } })}\n\n`);
+  await expect(count).toContainText("1");
+  await request.post(`${API}/generations/${id}/resolve-unknown`, { headers: { origin: "http://localhost:3000" } });
+});
+
 test("a pinned provider reaches the estimate and says why it can't run in mock mode; Auto runs on the mock", async ({ page }) => {
   // a pin kept from Mixed or Live, as the form remembers it
   await page.addInitScript(() => {

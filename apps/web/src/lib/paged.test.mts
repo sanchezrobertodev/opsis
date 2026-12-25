@@ -28,6 +28,13 @@ test("a first page that is the whole list replaces it", () => {
   assert.equal(ids(withTop(list([9, 8, 7], [6, 5, 4]), { items: [], next_cursor: null })), "");
 });
 
+test("an item pushed past the newest page that then changed isn't kept as it was", () => {
+  const pushed = withTop(list([9, 8, 7], [6, 5, 4]), { items: rows(10, 9, 8), next_cursor: "after8" })!; // 7 is still in pages[0]
+  const top = { items: rows(10, 9, 8), next_cursor: "after8" };
+  assert.equal(withTop(pushed, top, (x) => x.id === "r7"), null);
+  assert.equal(ids(withTop(pushed, top, (x) => x.id === "r9")), "r10 r9 r8 r7 r6 r5 r4"); // in the page just read
+});
+
 test("a page that doesn't meet what was loaded can't be joined to it", () => {
   assert.equal(withTop(list([9, 8, 7], [6, 5, 4]), { items: rows(30, 29, 28), next_cursor: "after28" }), null);
 });

@@ -91,10 +91,12 @@ export function useGenerations(outputType: "video" | "image", ops?: string[]) {
 
 const rendering = (d: Paged<Generation>) => flat(d).items.filter((g) => isActive(g.status)).length;
 
+const RENDERING = [...keys.generations("active"), ""];
+
 /** How many takes are rendering now. */
 export function useRendering(): number {
   const { data } = useInfiniteQuery({
-    queryKey: [...keys.generations("active"), ""],
+    queryKey: RENDERING,
     queryFn: () => unwrap(api.GET("/generations", { params: { query: { status: "active", limit: 100 } } })),
     ...paged,
     select: rendering,
@@ -506,7 +508,7 @@ export function refreshLists(qc: QueryClient, list: string, ids: ReadonlySet<str
     const first = q.options.queryFn as (at: { pageParam: null }) => Promise<Paged<Asset | Generation>["pages"][number]>;
     first({ pageParam: null }).then((top) => {
       const now = loaded();
-      const joined = now && q.state.fetchStatus === "idle" ? withTop(now, top) : null; // another page may be loading by now
+      const joined = now && q.state.fetchStatus === "idle" ? withTop(now, top, changed) : null; // another page may be loading by now
       if (joined) qc.setQueryData(q.queryKey, joined);
       else all();
     }, all);
@@ -527,6 +529,7 @@ export function prependGeneration(qc: ReturnType<typeof useQueryClient>, gen: Ge
   }
 }
 
+/** Patches a take in every list that has it. False when one of them should have it and doesn't. */
 export function patchGeneration(
   qc: ReturnType<typeof useQueryClient>,
   id: string,
@@ -538,5 +541,8 @@ export function patchGeneration(
     found = true;
     qc.setQueryData<Page>(key, withPages(data, (items) => items.map((g) => (g.id === id ? { ...g, ...patch } : g))));
   }
-  return found;
+  // one that's checked again is in its history, but not among those rendering (a page of them is all that's counted)
+  const active = qc.getQueryData<Page>(RENDERING);
+  const uncounted = active && !active.pages[0].next_cursor && patch.status && isActive(patch.status) && !holds(active, id);
+  return found && !uncounted;
 }
