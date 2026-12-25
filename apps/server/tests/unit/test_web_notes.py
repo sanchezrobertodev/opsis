@@ -9,8 +9,9 @@ from types import SimpleNamespace
 import pytest
 from anthropic.types.beta import BetaMessage
 
+from studio.budget.guard import BudgetBlocked
 from studio.llm import client as llm_client
-from studio.llm import web
+from studio.llm import pricing, web
 from studio.llm.client import LLMError
 
 LINK = "https://example.org/bees"
@@ -48,7 +49,7 @@ def answer(*content: dict, stop: str = "end_turn", searches: int = 1) -> BetaMes
 def claude(monkeypatch):
     """Claude live and giving these answers in turn. Returns what it was asked and what was booked."""
     def install(*answers: BetaMessage):
-        asked, booked, left = [], [], list(answers)
+        asked, booked, checked, left = [], [], [], list(answers)
 
         async def create(**request):
             asked.append({**request, "messages": list(request["messages"])})
@@ -58,14 +59,14 @@ def claude(monkeypatch):
             return False
 
         async def fits(_session, _user, ceiling):
-            assert Decimal("0.05") < ceiling < Decimal("1")
+            checked.append(ceiling)
 
         monkeypatch.setattr(web, "is_mock", free)
         monkeypatch.setattr(web, "check_budget", fits)
         for module in (web, llm_client):
             monkeypatch.setattr(module, "get_client",
                                 lambda: SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(create=create))))
-        return asked, SimpleNamespace(add=booked.append), booked
+        return asked, SimpleNamespace(add=booked.append, checked=checked), booked
     return install
 
 
@@ -95,6 +96,24 @@ async def test_notes_number_their_sources_and_say_what_wasnt_opened(claude):
     turn = (1_000 * 2 + 8_000 * Decimal("2.5") + 500 * 10) / Decimal(1_000_000)
     assert [b.amount_usd for b in booked] == [turn + Decimal("0.01"), turn] and res.cost_usd == 2 * turn + Decimal("0.01")
     assert booked[0].basis["web_searches"] == 1 and booked[0].basis["purpose"] == "faceless.research"
+
+
+async def test_a_link_has_to_fit_the_budget_as_a_pdf_that_fills_the_context(claude, monkeypatch):
+    _, session, _ = claude(answer(text("- They dance.", from_search())), answer(OPENED, PAGE, text("- Scouts.", from_page())))
+    await read(session, links=[])
+    await read(session, search=False)
+    searched, linked = session.checked
+    whole = pricing.cost("claude-sonnet-5-6", input_tokens=0, output_tokens=web.MAX_TOKENS, cache_write=pricing.CONTEXT)
+    assert searched < Decimal("0.5") and whole < linked < 2 * whole
+
+    async def full(*_):
+        raise BudgetBlocked("daily cap $2.00 would be exceeded")
+
+    monkeypatch.setattr(web, "check_budget", full)
+    with pytest.raises(BudgetBlocked, match=r"daily cap \$2.00 would be exceeded\. A link .* needs \$4\.\d\d of room"):
+        await read(session)
+    with pytest.raises(BudgetBlocked, match=r"exceeded$"):
+        await read(session, links=[])
 
 
 async def test_two_pages_with_one_title_are_told_apart_by_their_place(claude):

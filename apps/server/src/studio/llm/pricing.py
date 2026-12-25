@@ -41,6 +41,7 @@ RATES: dict[str, TokenRates] = {
 # 5.6 keeps data for 30 days, so an organization with zero data retention can't call it.
 CHOICES = ("claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5", "claude-opus-5-5", "claude-sonnet-5-5")
 MILLION = Decimal(1_000_000)
+CONTEXT = 1_000_000  # tokens a request can hold, on every model above
 SEARCH_USD = Decimal("0.01")  # a web search, over the tokens of what it finds; opening a page is only its tokens
 
 

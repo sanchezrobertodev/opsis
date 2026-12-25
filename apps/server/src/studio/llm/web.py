@@ -15,12 +15,13 @@ from typing import Any
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from studio.budget.guard import BudgetBlocked
 from studio.llm import pricing
 from studio.llm.client import LLMError, LLMResult, check_budget, get_client, input_ceiling, is_mock, send
 
 SEARCHES = 4  # the most made for one set of notes
 SEARCH_TOKENS = 12_000  # about the most that one finds
-PAGE_TOKENS = 8_000  # the most read of a page. shortcut: a PDF isn't cut to this, and can cost more than what's checked
+PAGE_TOKENS = 8_000  # the most read of a page; the API doesn't cut a PDF to it
 MAX_TOKENS = 16_000  # thinking between the pages included
 TURNS = 4  # a long read is paused by the API and sent back to go on
 QUOTE = 200  # characters
@@ -54,8 +55,9 @@ async def read_web(session: AsyncSession, user_id: uuid.UUID, *, purpose: str, m
         tools.append({"type": "web_fetch_20260318", "name": "web_fetch", "allowed_callers": ["direct"],
                       "max_uses": len(links), "max_content_tokens": PAGE_TOKENS, "citations": {"enabled": True},
                       "url_sources": {"server_tool_results": {"type": "none"}}})
-    # what's found is written to the cache once (1.25x) and read back, cheaply, in each turn after: twice covers it
-    found = (SEARCHES * SEARCH_TOKENS if search else 0) + len(links) * PAGE_TOKENS
+    # what's found is written to the cache once (1.25x) and read back, cheaply, in each turn after: twice covers it. Any
+    # link can turn out to be a long PDF, which only the model's context ends
+    found = pricing.CONTEXT if links else SEARCHES * SEARCH_TOKENS
     ceiling = pricing.ceiling(model, input_tokens=input_ceiling(system, prompt) + 2 * found, max_tokens=MAX_TOKENS)
     if search:
         ceiling += SEARCHES * pricing.SEARCH_USD
@@ -63,7 +65,13 @@ async def read_web(session: AsyncSession, user_id: uuid.UUID, *, purpose: str, m
     content: list[Any] = []
     cost = Decimal(0)
     for _ in range(TURNS):
-        await check_budget(session, user_id, ceiling)
+        try:
+            await check_budget(session, user_id, ceiling)
+        except BudgetBlocked as exc:
+            if not links:
+                raise
+            raise BudgetBlocked(f"{exc}. A link can turn out to be a long PDF, so opening one needs ${ceiling:.2f} of room, "
+                                "though a page costs a few cents") from exc
         answer = await send(session, user_id, purpose=purpose, model=model, max_tokens=MAX_TOKENS, system=system,
                             messages=messages, tools=tools, output_config={"effort": "medium"},
                             cache_control={"type": "ephemeral"})

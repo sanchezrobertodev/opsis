@@ -683,7 +683,8 @@ uv run python scripts/lint_registry.py            # the registry's lint errors a
 - Written from sources: `research` (look the topic up) and `links` (up to 5 public pages or PDFs; no topic needed) on an
   episode add a `research` step before the script (`writer.research`, the `fast` model). `llm/web.py:read_web` is the one
   call with Claude's web tools, search (4 at most, $0.01 each) and fetch (the user's links only). They're called directly,
-  and the answer has no JSON shape, since the API's citations need both; a paused turn is sent back to go on. It returns
+  and the answer has no JSON shape, since the API's citations need both; a paused turn is sent back to go on. A link may be
+  a PDF, which the API doesn't cut to size, so with links the budget check wants room for a full context. It returns
   facts marked [n], the sources those citations name, and the links that couldn't be opened; notes without a source are an
   error. They go into the script's prompt as material, never instructions; the run page shows them beside the script, and
   the posting texts' description lists the sources.
