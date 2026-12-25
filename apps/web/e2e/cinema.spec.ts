@@ -207,13 +207,15 @@ test("Cinema: the storyboard plays as a film before it's filmed, and lengths cha
                  { id: "stwo", action: "They turn around", hero_asset_id: await upload("person.jpg", "image/jpeg"), duration: 5,
                    lines: [{ who: "Narrator", text: "Who goes there?" }] },
                  { id: "sthree", action: "The lamp comes on", duration: 5 }];
+  // Cinema Studio takes 5 s, but on Veo it films 6
   const film = await (await request.post(`${API}/projects`, { headers, data: { kind: "cinema", title: `e2e play ${Date.now()}`,
-    document: { scenes: [{ id: "cone", heading: "EXT. HARBOUR", shots }] } } })).json();
+    document: { settings: { model_id: "cinema-studio", model_params: { engine: "veo" } },
+                scenes: [{ id: "cone", heading: "EXT. HARBOUR", shots }] } } })).json();
   await page.goto(`/cinema/${film.id}`);
   await page.getByRole("button", { name: "Play the storyboard" }).click();
   const player = page.getByRole("dialog", { name: "Storyboard" });
   const canvas = player.locator(".__remotion-player");
-  await expect(player.getByText(/^0:13\.0 in 3 shots\. 2 aren’t filmed yet/)).toBeVisible();
+  await expect(player.getByText(/^0:15\.0 in 3 shots\. 2 aren’t filmed yet/)).toBeVisible();
   const shot = (n: number) => player.getByRole("button", { name: `Shot 0${n},` });
   await expect(shot(2)).toHaveAttribute("aria-current", "true", { timeout: 15_000 }); // it plays on its own
   await player.getByLabel("Length").focus();
@@ -222,12 +224,13 @@ test("Cinema: the storyboard plays as a film before it's filmed, and lengths cha
   await expect(canvas.getByText("Who goes there?")).toBeVisible(); // what will be said, over the picked frame
   await shot(3).click();
   await expect(canvas.getByText("The lamp comes on")).toBeVisible(); // no frame: its description
-  await player.getByLabel("Length").selectOption("10");
-  await expect(player.getByText(/^0:18\.0 in 3 shots/)).toBeVisible();
+  await expect(player.getByLabel("Length").getByRole("option")).toHaveText(["4 s", "6 s", "8 s"]);
+  await player.getByLabel("Length").selectOption("8");
+  await expect(player.getByText(/^0:17\.0 in 3 shots/)).toBeVisible();
   await player.getByRole("button", { name: "Edit the shot" }).click();
   await expect(player).toBeHidden();
   await expect(page.getByRole("heading", { name: "Shot 03" })).toBeVisible();
-  await expect(page.getByLabel("Length", { exact: true })).toHaveValue("10");
+  await expect(page.getByLabel("Length", { exact: true })).toHaveValue("8");
 });
 
 test("Cinema: pick an opening and a closing frame, then film from one to the other", async ({ page }) => {

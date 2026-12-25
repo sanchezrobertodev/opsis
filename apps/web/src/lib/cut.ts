@@ -64,6 +64,11 @@ export function lengthsOf(model: { parameters: Param[] } | undefined): number[] 
   return Array.from({ length: Math.floor((p.max - p.min) / (p.step ?? 1)) + 1 }, (_, i) => p.min + i * (p.step ?? 1));
 }
 
+/** The engine that films for a studio model (Cinema Studio): the one its params pick, else its first. */
+export function engineOf(virtual: Schemas["VirtualSpec"] | null | undefined, params: Record<string, unknown> | undefined) {
+  return virtual?.engines.find((e) => e.id === params?.[virtual.engine_param]) ?? virtual?.engines[0];
+}
+
 /** The length filmed for `seconds`: the shortest offered that covers them, else the longest (the server's
  * `fit_duration`). A length picked for one model stays with the shot when the film moves to another. */
 export function fitLength(offered: number[], seconds: number): number {

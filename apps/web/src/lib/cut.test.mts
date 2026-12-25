@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Asset } from "./api.ts";
 import type { CinemaDoc, Shot, Take } from "./cinema.ts";
-import { cutOf, exportInput, fitLength, lengthsOf, libraryPicks, linesOf, placeTexts, restoreScene, restoreShot, sequence,
+import { cutOf, engineOf, exportInput, fitLength, lengthsOf, libraryPicks, linesOf, placeTexts, restoreScene, restoreShot, sequence,
          speechOf, textAt, trimsFor, withDeleted, withPicks } from "./cut.ts";
 
 const shot = (id: string, action = id) => ({ id, action }) as Shot;
@@ -23,6 +23,10 @@ test("a length another model made is the nearest this one makes that covers it",
   assert.deepEqual([3, 5, 6, 20].map((s) => fitLength(veo, s)), [4, 6, 6, 8]);
   assert.deepEqual(lengthsOf(model({ type: "int", min: 5, max: 15, step: 5 })), [5, 10, 15]);
   assert.equal(fitLength(lengthsOf({ parameters: [] }), 5), 5); // a model with no lengths to pick from
+  const engines = [{ id: "seedance", label: "Seedance", modes: {} }, { id: "veo", label: "Veo", modes: {} }];
+  const studio = { engine_param: "engine", engines, director: [] }; // it films on the engine picked, whose lengths count
+  assert.deepEqual([{ engine: "veo" }, { engine: "gone" }, undefined].map((p) => engineOf(studio, p)?.id), ["veo", "seedance", "seedance"]);
+  assert.equal(engineOf(null, {}), undefined);
 });
 
 test("a deleted scene goes back to its place with the shots it had, not ones deleted before it", () => {
