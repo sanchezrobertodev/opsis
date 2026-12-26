@@ -1,0 +1,45 @@
+{
+ "endpoint": "pixverse/v7/image-to-video",
+ "variant": null,
+ "input": {
+  "duration": {
+   "type": "integer",
+   "default": 5,
+   "minimum": 3,
+   "maximum": 60
+  },
+  "enable_safety_checker": {
+   "type": "boolean",
+   "default": true
+  },
+  "generate_audio_switch": {
+   "type": "boolean"
+  },
+  "image_url": {
+   "type": "string"
+  },
+  "prompt": {
+   "type": "null|string"
+  },
+  "resolution": {
+   "type": "string",
+   "enum": [
+    "480p",
+    "720p",
+    "1080p",
+    "2k"
+   ],
+   "default": "720p"
+  },
+  "seed": {
+   "type": "integer|null"
+  }
+ },
+ "required": [
+  "image_url"
+ ],
+ "output": [
+  "video"
+ ],
+ "deprecated": false
+}

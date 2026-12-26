@@ -190,8 +190,9 @@ model APIs (fal.ai, Google, Runway, ElevenLabs…), open models on RunPod, and a
 - `prompt.dialogue: true` marks models that speak lines written in their prompt;
   the director writes `direction.dialogue` into their prompt dialect and warns on other models.
 - `elements: {voice_role: audio_references, voice_token: "Audio {n}"}` marks models that speak in a voice from a
-  recording (MiniMax H3 and H3 Max reference, Seedance 2.6 omni): a mentioned character's voice sample attaches to that
-  slot within its limits (and a rule's `max_input_seconds`), and the mention reads "Nova (Image 1; voice Audio 1)".
+  recording (MiniMax H3 and H3 Max reference, Seedance 2.6 omni, Muse Video 2 reference): a mentioned character's voice
+  sample attaches to that slot within its limits (and a rule's `max_input_seconds`), and the mention reads "Nova (Image
+  1; voice Audio 1)".
   The model summary's `voices` flag says so to the web.
 
 ## Adding a preset (effects gallery)

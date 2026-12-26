@@ -1,0 +1,57 @@
+{
+ "endpoint": "text_to_image",
+ "variant": "muse_image_2",
+ "input": {
+  "model": {
+   "type": "str",
+   "enum": [
+    "muse_image_2"
+   ]
+  },
+  "outputCount": {
+   "type": "integer",
+   "minimum": 1,
+   "maximum": 10
+  },
+  "outputFormat": {
+   "type": "string",
+   "enum": [
+    "webp",
+    "png",
+    "jpeg"
+   ]
+  },
+  "promptText": {
+   "type": "string"
+  },
+  "ratio": {
+   "type": "string",
+   "enum": [
+    "2464:1056",
+    "2048:1152",
+    "1920:1280",
+    "1792:1344",
+    "1760:1408",
+    "1600:1600",
+    "1408:1760",
+    "1344:1792",
+    "1280:1920",
+    "1152:2048",
+    "1056:2464",
+    "auto"
+   ]
+  },
+  "referenceImages": {
+   "type": "array<object<MuseImage2ReferenceImage>>",
+   "minItems": 0,
+   "maxItems": 10
+  }
+ },
+ "required": [
+  "model",
+  "promptText",
+  "ratio"
+ ],
+ "output": [],
+ "deprecated": false
+}

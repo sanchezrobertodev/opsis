@@ -1,0 +1,49 @@
+{
+ "endpoint": "meta/muse-video-2/reference-to-video",
+ "variant": null,
+ "input": {
+  "aspect_ratio": {
+   "type": "string",
+   "enum": [
+    "16:9",
+    "9:16",
+    "1:1",
+    "4:3",
+    "3:4",
+    "21:9"
+   ],
+   "default": "16:9"
+  },
+  "duration": {
+   "type": "integer",
+   "default": 5,
+   "minimum": 4,
+   "maximum": 30
+  },
+  "prompt": {
+   "type": "string"
+  },
+  "reference_audio_urls": {
+   "type": "array<string>",
+   "maxItems": 5
+  },
+  "reference_image_urls": {
+   "type": "array<string>",
+   "maxItems": 20
+  },
+  "resolution": {
+   "type": "str",
+   "enum": [
+    "720p"
+   ],
+   "default": "720p"
+  }
+ },
+ "required": [
+  "prompt"
+ ],
+ "output": [
+  "video"
+ ],
+ "deprecated": false
+}

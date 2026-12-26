@@ -1,0 +1,142 @@
+# yaml-language-server: $schema=../../schema/model.schema.json
+# Verified 2026-12-25 against fal's per-endpoint OpenAPI (meta/muse-video-2/*) and Runway's OpenAPI and guides
+# (muse_video_2).
+id: muse-video-2
+name: Muse Video 2
+family: muse
+vendor: meta
+description: >-
+  Meta's video model: 4–30 second clips at 720p with sound and dialogue, from text, a first frame, or reference
+  pictures, clips and voices. It also edits a clip from words, and continues one: you get the new part on its own.
+output_type: video
+status: active
+license_tier: commercial_api
+tags: [long, references, edit, extend, audio]
+prompt: {max_chars: 31964, dialect: default, dialogue: true}  # fal's image to video; 32,000 everywhere else
+aspect_ratios: &aspects ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"]
+duration: {min: 4, max: 30, default: 5}
+
+parameters:
+  - {name: duration, label: Duration (s), type: int, min: 4, max: 30, default: 5, ui: slider,
+     modes: [t2v, i2v, reference, extend]}  # an edit is as long as its clip
+  - {name: resolution, label: Resolution, type: enum, options: ["720p"], default: "720p", ui: segmented}
+  - {name: aspect_ratio, label: Aspect, type: enum, options: *aspects, default: "16:9", ui: aspect, modes: [t2v, reference]}
+
+modes:
+  - id: t2v
+    label: Text to video
+    ops: [t2v]
+  - id: i2v
+    label: Image to video
+    ops: [i2v]
+    medias:
+      - {role: start_image, kinds: [image], label: Start frame, required: true}
+  - id: reference
+    label: References
+    ops: [multi_ref]
+    medias:
+      - {role: image_references, kinds: [image], label: Pictures to keep, max: 20}
+      - {role: video_references, kinds: [video], label: "Clips to follow (4–30 s each)", max: 5, min_duration_s: 4,
+         max_duration_s: 30}
+      - {role: audio_references, kinds: [audio], label: "Voices or music (first 30 s of each)", max: 5}
+  - id: video_edit
+    label: Edit a video
+    ops: [instruction_edit, restyle, relight, object_replace]
+    medias:
+      - {role: input_video, kinds: [video], label: Clip to edit, required: true, min_duration_s: 4, max_duration_s: 30}
+      - {role: image_references, kinds: [image], label: Reference images, max: 20}
+  - id: extend
+    label: Extend
+    ops: [extend]
+    medias:
+      - {role: input_video, kinds: [video], label: Clip to continue, required: true, min_duration_s: 4}
+      - {role: image_references, kinds: [image], label: Reference images, max: 20}
+      - {role: audio_references, kinds: [audio], label: "Voices or music (first 30 s of each)", max: 5}
+
+rules:
+  - when: {mode: reference}
+    max_input_seconds: {video_references: 30}
+    message: Muse Video 2 takes up to 30 s of reference clips in all.
+
+# a mentioned character's voice sample goes in as reference audio, so Muse speaks with it
+elements: {strategy: refs_native, ref_role: image_references, token: "@Image{n}",
+           voice_role: audio_references, voice_token: "@Audio{n}"}
+
+routes:
+  - id: muse-video-2@fal
+    provider: fal
+    modes:
+      t2v: {endpoint: meta/muse-video-2/text-to-video}
+      i2v: {endpoint: meta/muse-video-2/image-to-video}
+      reference: {endpoint: meta/muse-video-2/reference-to-video}
+      video_edit: {endpoint: meta/muse-video-2/video-to-video, media: {input_video: "video_urls[]"}}
+      extend: {endpoint: meta/muse-video-2/continue-video}
+    map:
+      negative_prompt: null
+      media: {start_image: image_url, image_references: reference_image_urls, audio_references: reference_audio_urls,
+              video_references: _clips, input_video: video_url}
+    constraints:
+      media.video_references: {max: 0}  # fal takes clips to edit or continue; ones to follow go to Runway
+    transform: studio.providers.transforms.fal:edit_length
+    pricing:
+      basis: per_output_second
+      # the clip an edit or a continuation starts from bills as well (of a longer one, its last 30 s)
+      quantity: "min(input_video_seconds, 30) + (round(input_video_seconds) if mode == 'video_edit' else duration)"
+      rates: [{usd: 0.08}]
+      verified: 2026-12-25
+      source: https://fal.ai/models/meta/muse-video-2/video-to-video and /continue-video
+    output: {path: video.url, kind: video}
+
+  - id: muse-video-2@runway
+    provider: runway
+    modes:
+      t2v: {endpoint: text_to_video, fixed: {model: muse_video_2}}
+      reference: {endpoint: text_to_video, fixed: {model: muse_video_2}}
+    map:
+      prompt: promptText
+      negative_prompt: null
+      params:
+        resolution: {to: null}  # `ratio` is the size
+        aspect_ratio: {to: ratio, transform: enum_map, args: {values:
+          {"16:9": "1280:720", "9:16": "720:1280", "1:1": "720:720", "4:3": "960:720", "3:4": "720:960",
+           "21:9": "1680:720"}}}
+      media: {image_references: references, video_references: referenceVideos, audio_references: referenceAudio}
+    transform: studio.providers.transforms.runway:references
+    pricing:
+      basis: per_output_second
+      rates: [{usd: 0.08}]  # 8 credits a second; references are free
+      verified: 2026-12-25
+      source: https://docs.dev.runwayml.com/guides/pricing/
+    charges_on_failure: true  # Runway charges for accepted tasks that fail input moderation.
+    output: {path: output, kind: video}
+
+examples:
+  - name: t2v_smoke
+    mode: t2v
+    prompt: 'A lighthouse keeper opens the door to the storm and shouts: "Is anybody out there?"'
+    params: {duration: 4}
+    smoke: true
+    expect: {cost_usd_range: [0.32, 0.32]}
+  - name: i2v
+    mode: i2v
+    prompt: The lighthouse lamp flares to life as the storm rolls in.
+    params: {duration: 4}
+    media: {start_image: "fixture:images/keyframe.png"}
+    expect: {cost_usd_range: [0.32, 0.32]}
+  - name: reference
+    mode: reference
+    prompt: The person in @Image1 walks along the pier at dawn.
+    params: {duration: 4}
+    media: {image_references: ["fixture:images/person.jpg"]}
+    expect: {cost_usd_range: [0.32, 0.32]}
+  - name: edit
+    mode: video_edit
+    prompt: Turn @Video1 into a snowy winter night, keeping the camera move.
+    media: {input_video: "fixture:videos/person_5s.mp4"}
+    expect: {cost_usd_range: [0, 0.80]}  # $0.80 with the clip's 5 s
+  - name: extend
+    mode: extend
+    prompt: The person turns around and waves.
+    params: {duration: 4}
+    media: {input_video: "fixture:videos/person_5s.mp4"}
+    expect: {cost_usd_range: [0.32, 0.72]}  # $0.72 with the clip's 5 s

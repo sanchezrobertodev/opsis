@@ -1,0 +1,48 @@
+{
+ "endpoint": "meta/muse-image-2",
+ "variant": null,
+ "input": {
+  "aspect_ratio": {
+   "type": "null|string"
+  },
+  "image_size": {
+   "type": "null|object<ImageSize>|string",
+   "enum": [
+    "square_hd",
+    "square",
+    "portrait_4_3",
+    "portrait_16_9",
+    "landscape_4_3",
+    "landscape_16_9"
+   ]
+  },
+  "num_images": {
+   "type": "integer",
+   "default": 1,
+   "minimum": 1,
+   "maximum": 10
+  },
+  "output_format": {
+   "type": "string",
+   "enum": [
+    "jpeg",
+    "png",
+    "webp"
+   ],
+   "default": "webp"
+  },
+  "prompt": {
+   "type": "string"
+  },
+  "sync_mode": {
+   "type": "boolean"
+  }
+ },
+ "required": [
+  "prompt"
+ ],
+ "output": [
+  "images"
+ ],
+ "deprecated": false
+}

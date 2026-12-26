@@ -1,0 +1,56 @@
+{
+ "endpoint": "pixverse/v7/text-to-video",
+ "variant": null,
+ "input": {
+  "aspect_ratio": {
+   "type": "string",
+   "enum": [
+    "16:9",
+    "4:3",
+    "3:2",
+    "21:9",
+    "1:1",
+    "9:16",
+    "3:4",
+    "2:3"
+   ],
+   "default": "16:9"
+  },
+  "duration": {
+   "type": "integer",
+   "default": 5,
+   "minimum": 3,
+   "maximum": 60
+  },
+  "enable_safety_checker": {
+   "type": "boolean",
+   "default": true
+  },
+  "generate_audio_switch": {
+   "type": "boolean"
+  },
+  "prompt": {
+   "type": "string"
+  },
+  "resolution": {
+   "type": "string",
+   "enum": [
+    "480p",
+    "720p",
+    "1080p",
+    "2k"
+   ],
+   "default": "720p"
+  },
+  "seed": {
+   "type": "integer|null"
+  }
+ },
+ "required": [
+  "prompt"
+ ],
+ "output": [
+  "video"
+ ],
+ "deprecated": false
+}

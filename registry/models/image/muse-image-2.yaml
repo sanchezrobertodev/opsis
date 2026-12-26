@@ -1,0 +1,86 @@
+# yaml-language-server: $schema=../../schema/model.schema.json
+# Verified 2026-12-25 against fal's per-endpoint OpenAPI (meta/muse-image-2, /edit) and Runway's OpenAPI and guides
+# (muse_image_2).
+id: muse-image-2
+name: Muse Image 2
+family: muse
+vendor: meta
+description: Meta's image model. Pictures and edits from up to ten references, about 2.4 megapixels each, for a cent.
+output_type: image
+status: active
+license_tier: commercial_api
+tags: [keyframes, edit, references, budget]
+prompt: {max_chars: 32000, dialect: default}
+aspect_ratios: &aspects ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "21:9", "9:21", "4:5", "5:4", "auto"]
+
+parameters:
+  - {name: aspect_ratio, label: Aspect, type: enum, options: *aspects, default: "16:9", ui: aspect,
+     help: "Auto lets the model choose the shape."}
+  - {name: num_images, label: Images, type: int, min: 1, max: 10, default: 1, ui: slider}
+
+modes:
+  - id: t2i
+    label: Text to image
+    ops: [t2i]
+  - id: edit
+    label: Edit with references
+    ops: [i2i, multi_ref]
+    medias:
+      - {role: image_references, kinds: [image], label: Images, required: true, min: 1, max: 10}
+
+elements: {strategy: refs_native, ref_role: image_references}
+
+routes:
+  - id: muse-image-2@fal
+    provider: fal
+    modes:
+      t2i: {endpoint: meta/muse-image-2, fixed: {output_format: png}}  # WebP unless asked
+      edit: {endpoint: meta/muse-image-2/edit, fixed: {output_format: png}}
+    map:
+      negative_prompt: null
+      params:
+        aspect_ratio: {to: aspect_ratio, transform: enum_map, args: {values: {auto: null}}}
+      media: {image_references: image_urls}
+    pricing:
+      basis: per_image
+      rates: [{usd: 0.01}]
+      verified: 2026-12-25
+      source: https://fal.ai/models/meta/muse-image-2 and /edit
+    output: {path: images, kind: image, multiple: true}
+
+  - id: muse-image-2@runway
+    provider: runway
+    modes:
+      t2i: {endpoint: text_to_image, fixed: {model: muse_image_2}}
+      edit: {endpoint: text_to_image, fixed: {model: muse_image_2}}
+    map:
+      prompt: promptText
+      negative_prompt: null
+      params:
+        num_images: outputCount
+        aspect_ratio: {to: ratio, transform: enum_map, args: {values:
+          {"1:1": "1600:1600", "16:9": "2048:1152", "9:16": "1152:2048", "4:3": "1792:1344", "3:4": "1344:1792",
+           "3:2": "1920:1280", "2:3": "1280:1920", "21:9": "2464:1056", "9:21": "1056:2464", "4:5": "1408:1760",
+           "5:4": "1760:1408"}}}
+      media: {image_references: referenceImages}
+    transform: studio.providers.transforms.runway:references
+    pricing:
+      basis: per_image
+      rates: [{usd: 0.01}]  # 1 credit; references are free
+      verified: 2026-12-25
+      source: https://docs.dev.runwayml.com/guides/pricing/
+    charges_on_failure: true  # Runway charges for accepted tasks that fail input moderation.
+    output: {path: output, kind: image, multiple: true}
+
+examples:
+  - name: t2i_smoke
+    mode: t2i
+    prompt: A fisherman mending nets on a quiet harbour at dawn, soft mist, photoreal.
+    smoke: true
+    expect: {cost_usd_range: [0.01, 0.01]}
+  - name: edit
+    mode: edit
+    prompt: Make it a stormy night, the lamp lit.
+    params: {aspect_ratio: auto}
+    media: {image_references: ["fixture:images/keyframe.png"]}
+    expect: {cost_usd_range: [0.01, 0.01]}

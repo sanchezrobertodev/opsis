@@ -1,0 +1,51 @@
+{
+ "endpoint": "image_to_video",
+ "variant": "pixverse_v7",
+ "input": {
+  "audio": {
+   "type": "boolean",
+   "default": true
+  },
+  "duration": {
+   "type": "integer",
+   "default": 5,
+   "minimum": 3,
+   "maximum": 60
+  },
+  "model": {
+   "type": "str",
+   "enum": [
+    "pixverse_v7"
+   ]
+  },
+  "promptImage": {
+   "type": "array<object<PromptImage>>|string",
+   "minItems": 1,
+   "maxItems": 1
+  },
+  "promptText": {
+   "type": "string"
+  },
+  "resolution": {
+   "type": "string",
+   "enum": [
+    "480p",
+    "720p",
+    "1080p",
+    "2k"
+   ],
+   "default": "720p"
+  },
+  "seed": {
+   "type": "integer",
+   "minimum": 0,
+   "maximum": 2147483647
+  }
+ },
+ "required": [
+  "model",
+  "promptImage"
+ ],
+ "output": [],
+ "deprecated": false
+}

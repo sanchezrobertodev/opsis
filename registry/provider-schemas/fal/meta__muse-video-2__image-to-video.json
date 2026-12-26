@@ -1,0 +1,44 @@
+{
+ "endpoint": "meta/muse-video-2/image-to-video",
+ "variant": null,
+ "input": {
+  "aspect_ratio": {
+   "type": "null|string",
+   "enum": [
+    "16:9",
+    "9:16",
+    "1:1",
+    "4:3",
+    "3:4",
+    "21:9"
+   ]
+  },
+  "duration": {
+   "type": "integer",
+   "default": 5,
+   "minimum": 4,
+   "maximum": 30
+  },
+  "image_url": {
+   "type": "string"
+  },
+  "prompt": {
+   "type": "string"
+  },
+  "resolution": {
+   "type": "str",
+   "enum": [
+    "720p"
+   ],
+   "default": "720p"
+  }
+ },
+ "required": [
+  "image_url",
+  "prompt"
+ ],
+ "output": [
+  "video"
+ ],
+ "deprecated": false
+}

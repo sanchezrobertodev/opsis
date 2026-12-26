@@ -1,0 +1,75 @@
+{
+ "endpoint": "text_to_video",
+ "variant": "pixverse_v7",
+ "input": {
+  "audio": {
+   "type": "boolean",
+   "default": true
+  },
+  "duration": {
+   "type": "integer",
+   "default": 5,
+   "minimum": 3,
+   "maximum": 60
+  },
+  "model": {
+   "type": "str",
+   "enum": [
+    "pixverse_v7"
+   ]
+  },
+  "promptText": {
+   "type": "string"
+  },
+  "ratio": {
+   "type": "string",
+   "enum": [
+    "auto",
+    "16:9",
+    "4:3",
+    "3:2",
+    "21:9",
+    "1:1",
+    "9:16",
+    "3:4",
+    "2:3"
+   ]
+  },
+  "referenceAudio": {
+   "type": "array<object<AudioReference>>",
+   "minItems": 0,
+   "maxItems": 5
+  },
+  "referenceVideos": {
+   "type": "array<object<VideoReference>>",
+   "minItems": 0,
+   "maxItems": 5
+  },
+  "references": {
+   "type": "array<object<PixVerseV7ReferenceImage>>",
+   "minItems": 0,
+   "maxItems": 30
+  },
+  "resolution": {
+   "type": "string",
+   "enum": [
+    "480p",
+    "720p",
+    "1080p",
+    "2k"
+   ],
+   "default": "720p"
+  },
+  "seed": {
+   "type": "integer",
+   "minimum": 0,
+   "maximum": 2147483647
+  }
+ },
+ "required": [
+  "model",
+  "promptText"
+ ],
+ "output": [],
+ "deprecated": false
+}
