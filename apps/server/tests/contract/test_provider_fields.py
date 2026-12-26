@@ -150,6 +150,7 @@ def test_sound_is_made_for_the_whole_clip():
     req = normalize(spec, "add_sound", "", {}, [clip], None)
     _, p, _ = build_payload(spec, spec.route("mirelo-sfx-2.1@fal"), req, {"input_video": [IMG]})
     assert p["duration"] == 7.4 and p["preserve_speech"] is True and p["num_samples"] == 1
+    assert price("mirelo-sfx-2.1", "mirelo-sfx-2.1@fal", "add_sound", {}, [clip]) == pytest.approx(8 * 0.02)
 
 
 def test_runway_gen45_payload():
@@ -278,7 +279,8 @@ def test_seedance_edit_and_extend_are_tasks_with_a_video_list():
 def test_flux_3_edit_and_extend():
     endpoint, p, _ = payload("flux-3-video", "flux-3-video@fal", "extend", {"duration": 8}, {"input_video": 1})
     assert endpoint == "blackforestlabs/flux-3/extend-video" and p["duration"] == "8" and p["aspect_ratio"] == "auto"
-    assert price("flux-3-video", "flux-3-video@fal", "edit", {}, [clip(seconds=12)]) == pytest.approx(0.36)
+    for seconds, usd in ((12, 0.36), (3, 0.09), (2, 0.09)):  # an edit bills at least 3 s
+        assert price("flux-3-video", "flux-3-video@fal", "edit", {}, [clip(seconds=seconds)]) == pytest.approx(usd)
 
 
 def test_kling_avatar_bills_whole_seconds():

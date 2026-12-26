@@ -157,6 +157,18 @@ async def test_unknown_mentions_are_left_alone(client):
     assert any("@nobody" in w for w in e["warnings"])
 
 
+async def test_a_models_own_name_for_a_picture_is_nobodys_handle(client):
+    """Kling calls the first reference @Image1: a prompt can say so without a warning that no such character exists."""
+    own = [{"role": "image_references", "asset_id": await upload(client)}]
+    e = await estimate(client, model_id="kling-4.5", mode="reference", prompt="@Image1 waves to @Image2", media=own)
+    assert e["compiled_prompt"].startswith("@Image1 waves to @Image2")
+    assert [w for w in e["warnings"] if "called @" in w] == [
+        "no saved character, location or prop called @image2; left as written"]  # only one picture was given
+    # a model that calls it something else gets told
+    e = await estimate(client, model_id="nano-banana-3", mode="edit", prompt="@Image1 waves", media=own)
+    assert any("@image1" in w for w in e["warnings"])
+
+
 async def test_references_respect_the_slot_limit(client):
     many = await make_element(client, "Crowd", images=2)
     other = await make_element(client, "Plaza", kind="location", images=1)
