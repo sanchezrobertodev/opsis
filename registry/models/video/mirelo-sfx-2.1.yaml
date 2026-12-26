@@ -38,11 +38,12 @@ routes:
       media: {input_video: video_url}
     pricing:
       basis: per_output_second
-      quantity: input_video_seconds   # $0.02 a second for each version; one is made
+      # $0.02 a second for each version, and one is made; in whole seconds: a 4.04 s clip was billed $0.10 (2026-12-25)
+      quantity: ceil(input_video_seconds)
       rates: [{usd: 0.02}]
       minimum_usd: 0.02
       verified: 2026-12-24
-      source: https://fal.ai/models/mirelo-ai/sfx2.1/video-to-video
+      source: https://fal.ai/models/mirelo-ai/sfx2.1/video-to-video; fal billing events
     output: {path: video, kind: video}
 
 examples:

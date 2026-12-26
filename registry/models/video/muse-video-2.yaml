@@ -82,7 +82,7 @@ routes:
       basis: per_output_second
       # the clip an edit or a continuation starts from bills as well (of a longer one, its last 30 s)
       quantity: "min(input_video_seconds, 30) + (round(input_video_seconds) if mode == 'video_edit' else duration)"
-      rates: [{usd: 0.08}]
+      rates: [{usd: 0.08}]  # half that until 2027-01-01 (fal's launch offer: a 4 s clip was billed $0.16)
       verified: 2026-12-25
       source: https://fal.ai/models/meta/muse-video-2/video-to-video and /continue-video
     output: {path: video.url, kind: video}

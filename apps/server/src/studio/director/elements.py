@@ -23,6 +23,7 @@ from __future__ import annotations
 import re
 import unicodedata
 import uuid
+from collections import Counter
 from dataclasses import dataclass, field
 from typing import Annotated, Any, Literal
 
@@ -189,6 +190,15 @@ async def cast_members(session: AsyncSession, cast_ids: list[uuid.UUID]) -> dict
     return out
 
 
+def _own_names(spec: ModelSpec, mode_id: str, media: list[dict[str, str]]) -> set[str]:
+    """What a model that calls its files `@Image1`, `@Video1` calls the ones on the request: not anybody's handle."""
+    mode = spec.mode(mode_id)
+    if not mode or not str((spec.elements or {}).get("token") or "").startswith("@"):
+        return set()
+    given = Counter(str(m.get("role")) for m in media)
+    return {f"{kind}{n}" for slot in mode.medias for kind in slot.kinds for n in range(1, given[slot.role] + 1)}
+
+
 async def resolve_mentions(
     session: AsyncSession,
     user_id: uuid.UUID,
@@ -207,8 +217,9 @@ async def resolve_mentions(
         Element.user_id == user_id, Element.slug.in_(slugs), Element.deleted_at.is_(None)))).scalars().all()
     by_slug = {e.slug: e for e in rows}
     res = Resolution(prompt=prompt, names={s: f"@{s}" for s in slugs})
+    own = _own_names(spec, mode_id, existing_media)
     for slug in slugs:
-        if slug not in by_slug:
+        if slug not in by_slug and slug not in own:
             res.warnings.append(f"no saved character, location or prop called @{slug}; left as written")
     members = await cast_members(session, [e.id for e in rows if e.kind == ElementKind.cast])
     people = list({e.id: e for e in [*rows, *(m for crew in members.values() for m in crew)]}.values())
